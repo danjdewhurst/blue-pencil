@@ -4,18 +4,19 @@ The SVGs have their text converted to outlines, so they render the same
 everywhere without web fonts. Fonts are downloaded once from the Google Fonts
 repository (all SIL Open Font License) into ~/.cache/blue-pencil/fonts.
 
-    uv run --with fonttools --with uharfbuzz scripts/brand.py
+    uv run --with fonttools==4.69.1 --with uharfbuzz==0.57.0 scripts/brand.py
 
-PNGs are rendered with headless Chrome if it is on the PATH (or in CHROME).
+The social preview PNG is rendered with headless Chrome, found on the PATH or
+named by the CHROME environment variable.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -29,13 +30,20 @@ from fontTools.varLib import instancer
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 CACHE = Path.home() / ".cache" / "blue-pencil" / "fonts"
-FONT_BASE = "https://github.com/google/fonts/raw/main/ofl/"
+# Pinned to one commit of google/fonts, and checked, so a rebuild gives the
+# same outlines.
+FONT_BASE = "https://github.com/google/fonts/raw/1179807583d55291a13604e30b6affd988d08bb4/ofl/"
 FONT_FILES = {
-    "serif": ("instrumentserif/InstrumentSerif-Regular.ttf", {}),
-    "serif-italic": ("instrumentserif/InstrumentSerif-Italic.ttf", {}),
-    "hand": ("caveat/Caveat%5Bwght%5D.ttf", {"wght": 600}),
-    "sans": ("inter/Inter%5Bopsz,wght%5D.ttf", {"wght": 450, "opsz": 22}),
-    "mono": ("ibmplexmono/IBMPlexMono-Regular.ttf", {}),
+    "serif": ("instrumentserif/InstrumentSerif-Regular.ttf", {},
+              "498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88"),
+    "serif-italic": ("instrumentserif/InstrumentSerif-Italic.ttf", {},
+                     "08939b8bdf534afec24ae0ef5e03f948940cd9a8fe08e7fecbad040e62327385"),
+    "hand": ("caveat/Caveat%5Bwght%5D.ttf", {"wght": 600},
+             "0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988"),
+    "sans": ("inter/Inter%5Bopsz,wght%5D.ttf", {"wght": 450, "opsz": 22},
+             "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031"),
+    "mono": ("ibmplexmono/IBMPlexMono-Regular.ttf", {},
+             "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46"),
 }
 
 PAPER = "#F7F2E8"
@@ -52,13 +60,19 @@ LEAD = "#0F2563"
 
 class Font:
     def __init__(self, key: str) -> None:
-        rel, axes = FONT_FILES[key]
+        rel, axes, digest = FONT_FILES[key]
         path = CACHE / Path(rel.replace("%5B", "[").replace("%5D", "]")).name
-        if not path.exists():
-            CACHE.mkdir(parents=True, exist_ok=True)
+        data = path.read_bytes() if path.exists() else b""
+        if hashlib.sha256(data).hexdigest() != digest:
             with urllib.request.urlopen(FONT_BASE + rel, timeout=60) as resp:
-                path.write_bytes(resp.read())
-        tt = TTFont(path)
+                data = resp.read()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise SystemExit(f"{path.name}: download does not match its SHA-256")
+            CACHE.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".part")
+            tmp.write_bytes(data)
+            tmp.replace(path)
+        tt = TTFont(io.BytesIO(data))
         if axes:
             tt = instancer.instantiateVariableFont(tt, axes)
         buf = io.BytesIO()
@@ -309,8 +323,7 @@ def find_chrome() -> str | None:
 def render(svg_path: Path, png_path: Path, w: int, h: int, scale: int = 1) -> None:
     chrome = find_chrome()
     if not chrome:
-        print(f"skip {png_path.name}: no Chrome found", file=sys.stderr)
-        return
+        raise SystemExit(f"{png_path.name}: no Chrome found; set CHROME to its path")
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "page.html"
         page.write_text(
@@ -338,7 +351,6 @@ def main() -> None:
     (skill_assets / "icon.svg").write_text(outputs["logo.svg"])
     print("wrote skills/blue-pencil/assets/icon.svg")
     render(ASSETS / "social-preview.svg", ASSETS / "social-preview.png", 1280, 640)
-    render(ASSETS / "logo.svg", ASSETS / "logo.png", 512, 512)
 
 
 if __name__ == "__main__":
