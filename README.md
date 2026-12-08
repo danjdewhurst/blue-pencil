@@ -1,16 +1,28 @@
-<div align="center">
+<p align="center">
+  <a href="https://github.com/danjdewhurst/blue-pencil">
+    <img src="./assets/banner.svg" width="100%" alt="Blue Pencil. An agent skill that edits prose so it reads clear, specific, and human. It cuts the habits. It keeps the facts.">
+  </a>
+</p>
 
-# Blue Pencil
+<p align="center">
+  <a href="https://github.com/danjdewhurst/blue-pencil/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/danjdewhurst/blue-pencil?style=flat-square&label=release&color=2459D8"></a>
+  <a href="https://github.com/danjdewhurst/blue-pencil/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/danjdewhurst/blue-pencil/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <a href="./skills/blue-pencil/SKILL.md"><img alt="Agent Skill" src="https://img.shields.io/badge/agent%20skill-blue--pencil-173E9F?style=flat-square"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-17191F?style=flat-square"></a>
+</p>
 
-An agent skill that edits prose so it reads clear, specific, and human, without inventing facts or flattening the writer's voice.
-
-[![Agent Skill](https://img.shields.io/badge/agent%20skill-blue--pencil-1d4ed8?style=for-the-badge)](./skills/blue-pencil/SKILL.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-111827?style=for-the-badge)](./LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/danjdewhurst/blue-pencil/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/danjdewhurst/blue-pencil/actions/workflows/ci.yml)
-
-</div>
+<p align="center">
+  <a href="#install">Install</a> &middot;
+  <a href="#use">Use</a> &middot;
+  <a href="#before-and-after">Before and after</a> &middot;
+  <a href="#the-script">The script</a> &middot;
+  <a href="#evals">Evals</a> &middot;
+  <a href="./CHANGELOG.md">Changelog</a>
+</p>
 
 Editors once marked copy with a blue pencil because the mark did not show up when the page was photographed for print. The reader saw the writer, not the edit. That is the aim here.
+
+Blue Pencil is an [Agent Skill](https://agentskills.io): a folder of instructions, references, and a small script that your coding or chat agent loads when you ask it to edit, review, or draft prose. It removes the habits that make text read as generic or machine-made, and it checks its own work so that no fact is lost or invented on the way.
 
 ## Install
 
@@ -26,6 +38,8 @@ As a Claude Code plugin:
 /plugin marketplace add danjdewhurst/blue-pencil
 /plugin install blue-pencil@blue-pencil
 ```
+
+In the Claude apps: download [`blue-pencil-skill.zip`](https://github.com/danjdewhurst/blue-pencil/releases/latest/download/blue-pencil-skill.zip) from the latest release and upload it on the Skills page of Claude's settings.
 
 By hand: copy `skills/blue-pencil/` into your agent's skills folder, for example `~/.claude/skills/blue-pencil/`.
 
@@ -142,9 +156,13 @@ It will not fact-check, either. If something in your draft looks wrong, it flags
 
 New patterns, false-positive reports, and fixtures are welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
+Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org). [release-please](https://github.com/googleapis/release-please) reads them, keeps a release PR open with the next version and changelog entry, and publishes the release with the skill zip attached when that PR is merged.
+
 ## Credits
 
 Blue Pencil is a rewrite of [forjd/better-writing](https://github.com/forjd/better-writing) by the same author. Its ideas draw on [blader/humanizer](https://github.com/blader/humanizer), [stop-slop](https://github.com/hardikpandya/stop-slop), Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing), and a dozen other projects and papers, each credited with its licence in [`references/sources.md`](./skills/blue-pencil/references/sources.md). All text and code here is original.
+
+The logo and banner are set in [Instrument Serif](https://github.com/Instrument/instrument-serif), [Caveat](https://github.com/googlefonts/caveat), [Inter](https://github.com/rsms/inter), and [IBM Plex Mono](https://github.com/IBM/plex), all under the SIL Open Font License. [`scripts/brand.py`](./scripts/brand.py) rebuilds them.
 
 ## License
 
