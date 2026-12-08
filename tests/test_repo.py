@@ -73,18 +73,18 @@ class TestRelease(unittest.TestCase):
                 self.assertTrue(path.exists())
                 if entry["type"] == "generic":
                     # The generic updater only rewrites lines with this marker.
-                    marked = [line for line in path.read_text().splitlines() if "x-release-please-version" in line]
+                    marked = [line for line in path.read_text(encoding="utf-8").splitlines() if "x-release-please-version" in line]
                     self.assertEqual(len(marked), 1)
                     self.assertIn('"%s"' % version, marked[0])
                 else:
-                    data = json.loads(path.read_text())
+                    data = json.loads(path.read_text(encoding="utf-8"))
                     keys = re.findall(r"\.(\w+)|\[(\d+)\]", entry["jsonpath"])
                     for key, index in keys:
                         data = data[int(index)] if index else data[key]
                     self.assertEqual(data, version)
 
     def test_pr_title_rule(self):
-        workflow = (ROOT / ".github" / "workflows" / "pr-title.yml").read_text()
+        workflow = (ROOT / ".github" / "workflows" / "pr-title.yml").read_text(encoding="utf-8")
         pattern = re.compile(re.search(r"pattern='([^']+)'", workflow).group(1))
         good = ["feat: add P9", "fix(script): skip URLs in A3", "feat!: rename modes", "chore: release 0.2.0", "docs: fix typo"]
         bad = ["Add P9", "feat:add P9", "feature: add P9", "fix(Script): x", "feat:  two spaces", "WIP"]
@@ -112,6 +112,10 @@ class TestBrand(unittest.TestCase):
                 # viewer's fonts, and nothing is fetched from elsewhere.
                 self.assertNotIn("<text", text)
                 self.assertNotIn("href=", text)
+                # The icon ships inside the skill, so nothing in it may run.
+                for el in root.iter():
+                    self.assertNotIn(el.tag.rsplit("}", 1)[-1].lower(), {"script", "foreignobject", "iframe"})
+                    self.assertFalse([a for a in el.attrib if a.rsplit("}", 1)[-1].lower().startswith("on")], el.tag)
 
     def test_social_preview_size(self):
         import struct
@@ -126,7 +130,7 @@ class TestBrand(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for name in re.findall(r'src="\./([^"]+)"', readme):
             self.assertTrue((ROOT / name).exists(), name)
-        openai = (SKILL / "agents" / "openai.yaml").read_text()
+        openai = (SKILL / "agents" / "openai.yaml").read_text(encoding="utf-8")
         for name in re.findall(r'icon_\w+: "\./([^"]+)"', openai):
             self.assertTrue((SKILL / name).exists(), name)
 

@@ -39,9 +39,12 @@ PR titles follow [Conventional Commits](https://www.conventionalcommits.org), an
 | `feat` | a new pattern, mode, genre card, or script feature | minor |
 | `fix` | a false positive, a wrong instruction, a script bug | patch |
 | `perf` | a faster script with the same output | patch |
+| `revert` | undoing an earlier change; rename GitHub's `Revert "..."` title to `revert: ...` | patch |
 | `docs`, `test`, `ci`, `build`, `refactor`, `style`, `chore` | changes that do not alter what the skill does | none |
 
-Add `!` after the type, as in `feat!: rename the modes`, for a change that breaks how people call the skill or read its output. Do not edit version numbers or `CHANGELOG.md` by hand; the release PR does both.
+Add `!` after the type, as in `feat!: rename the modes`, for a change that breaks how people call the skill or read its output. Before 1.0 a breaking change bumps the minor version, as `feat` does, and the changelog marks it as breaking. Do not edit version numbers or `CHANGELOG.md` by hand; the release PR does both.
+
+The release PR is opened by a bot token, so CI does not run on it. The release workflow tests `main` before it updates the PR or publishes a release. To run CI on the release PR itself, close it and open it again.
 
 ## Before you open a pull request
 

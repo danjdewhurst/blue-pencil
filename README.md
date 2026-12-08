@@ -156,7 +156,7 @@ It will not fact-check, either. If something in your draft looks wrong, it flags
 
 New patterns, false-positive reports, and fixtures are welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org). [release-please](https://github.com/googleapis/release-please) reads them, keeps a release PR open with the next version and changelog entry, and publishes the release with the skill zip attached when that PR is merged.
+PR titles follow [Conventional Commits](https://www.conventionalcommits.org). [release-please](https://github.com/googleapis/release-please) reads the squash-merged commits, keeps a release PR open with the next version and changelog entry, and publishes the release with the skill zip attached when that PR is merged.
 
 ## Credits
 
