@@ -38,9 +38,12 @@ class TestSkill(unittest.TestCase):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
         openai = (SKILL / "agents" / "openai.yaml").read_text()
+        manifest = json.loads((ROOT / ".release-please-manifest.json").read_text())
         self.assertEqual(plugin["version"], version)
         self.assertEqual(market["plugins"][0]["version"], version)
         self.assertIn('version: "%s"' % version, openai)
+        self.assertEqual(manifest["."], version)
+        self.assertEqual((ROOT / "version.txt").read_text().strip(), version)
 
     def test_referenced_files_exist(self):
         for name in set(re.findall(r"`((?:references|scripts)/[\w./-]+)`", SKILL_MD)):
@@ -55,6 +58,77 @@ class TestSkill(unittest.TestCase):
         # the skill gives reasons instead.
         for word in ("MUST", "NEVER", "ALWAYS", "IMPORTANT", "CRITICAL"):
             self.assertNotIn(word, SKILL_MD)
+
+
+class TestRelease(unittest.TestCase):
+    """release-please can find and bump every version string."""
+
+    CONFIG = json.loads((ROOT / "release-please-config.json").read_text())
+
+    def test_extra_files_carry_the_version(self):
+        version = frontmatter(SKILL_MD)["version"]
+        for entry in self.CONFIG["packages"]["."]["extra-files"]:
+            path = ROOT / entry["path"]
+            with self.subTest(path=entry["path"]):
+                self.assertTrue(path.exists())
+                if entry["type"] == "generic":
+                    # The generic updater only rewrites lines with this marker.
+                    marked = [line for line in path.read_text().splitlines() if "x-release-please-version" in line]
+                    self.assertEqual(len(marked), 1)
+                    self.assertIn('"%s"' % version, marked[0])
+                else:
+                    data = json.loads(path.read_text())
+                    keys = re.findall(r"\.(\w+)|\[(\d+)\]", entry["jsonpath"])
+                    for key, index in keys:
+                        data = data[int(index)] if index else data[key]
+                    self.assertEqual(data, version)
+
+    def test_pr_title_rule(self):
+        workflow = (ROOT / ".github" / "workflows" / "pr-title.yml").read_text()
+        pattern = re.compile(re.search(r"pattern='([^']+)'", workflow).group(1))
+        good = ["feat: add P9", "fix(script): skip URLs in A3", "feat!: rename modes", "chore: release 0.2.0", "docs: fix typo"]
+        bad = ["Add P9", "feat:add P9", "feature: add P9", "fix(Script): x", "feat:  two spaces", "WIP"]
+        for title in good:
+            self.assertRegex(title, pattern)
+        for title in bad:
+            self.assertNotRegex(title, pattern)
+        release = json.loads((ROOT / "release-please-config.json").read_text())
+        self.assertRegex(release["pull-request-title-pattern"].replace("${version}", "1.2.3"), pattern)
+
+
+class TestBrand(unittest.TestCase):
+    """The logo, banner, and social preview are self-contained and the right size."""
+
+    def test_svgs_need_no_fonts(self):
+        import xml.etree.ElementTree as ET
+
+        for path in sorted((ROOT / "assets").glob("*.svg")) + [SKILL / "assets" / "icon.svg"]:
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding="utf-8")
+                root = ET.fromstring(text)
+                self.assertTrue(root.tag.endswith("svg"))
+                self.assertIsNotNone(root.get("viewBox"))
+                # Text is outlined, so the image does not depend on the
+                # viewer's fonts, and nothing is fetched from elsewhere.
+                self.assertNotIn("<text", text)
+                self.assertNotIn("href=", text)
+
+    def test_social_preview_size(self):
+        import struct
+
+        data = (ROOT / "assets" / "social-preview.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = struct.unpack(">II", data[16:24])
+        self.assertEqual((width, height), (1280, 640))
+        self.assertLess(len(data), 1_000_000)
+
+    def test_linked_images_exist(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for name in re.findall(r'src="\./([^"]+)"', readme):
+            self.assertTrue((ROOT / name).exists(), name)
+        openai = (SKILL / "agents" / "openai.yaml").read_text()
+        for name in re.findall(r'icon_\w+: "\./([^"]+)"', openai):
+            self.assertTrue((SKILL / name).exists(), name)
 
 
 class TestCatalogue(unittest.TestCase):
