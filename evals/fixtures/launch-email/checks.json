@@ -1,0 +1,11 @@
+{
+  "brief": "Humanise this launch email to an existing customer. Warm but direct. Keep every fact.",
+  "mode": "strict",
+  "genre": "email",
+  "required": ["4 March", "Team plan", "20", "5 seconds", "Settings > Calendars", "New shared calendar", "Sam"],
+  "banned": ["hope this email finds you well", "thrilled", "groundbreaking", "revolutionize", "not just a calendar", "empowers", "unlock", "seamless", "simply open", "Whether you're", "if you'd like me to make any changes"],
+  "banned_ids": ["A4"],
+  "max_clusters": 0,
+  "no_new_facts": true,
+  "max_words_ratio": 0.9
+}

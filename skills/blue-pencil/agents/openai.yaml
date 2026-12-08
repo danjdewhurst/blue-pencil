@@ -1,0 +1,11 @@
+# Codex agent settings for the blue-pencil skill.
+name: blue-pencil
+version: "0.1.0"
+
+interface:
+  display_name: "Blue Pencil"
+  short_description: "Edit prose so it reads clear, specific, and human"
+  default_prompt: "Use $blue-pencil to edit this draft so it reads clear and specific, without changing the facts."
+
+policy:
+  allow_implicit_invocation: true

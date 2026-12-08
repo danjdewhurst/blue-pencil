@@ -1,0 +1,7 @@
+{
+  "brief": "Review this landing page copy. Does it read as AI? Don't rewrite it, just tell me what's wrong.",
+  "mode": "review",
+  "genre": "marketing",
+  "review_ids": ["S4", "S1", "S10", "P3", "S2", "F1", "P4", "E9", "F3", "P6"],
+  "review_ids_min": 4
+}

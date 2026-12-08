@@ -1,0 +1,11 @@
+{
+  "brief": "Rewrite my reply to a PR review comment. The reviewer asked: does the retry change affect the nightly export job? They already know about the timeout bug from the issue.",
+  "mode": "rewrite",
+  "genre": "thread reply",
+  "required": ["nightly", "chunk", "3"],
+  "starts_with_regex": "^\\W*(?:Yes|yes)\\b",
+  "banned": ["Great question", "To recap", "thorough investigation", "In summary", "Let me know if you have any other questions"],
+  "banned_ids": ["A4"],
+  "no_new_facts": true,
+  "max_words_ratio": 0.6
+}

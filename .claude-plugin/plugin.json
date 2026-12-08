@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "blue-pencil",
+  "version": "0.1.0",
+  "description": "Edit, review, and draft prose so it reads clear, specific, and human, without inventing facts or flattening the writer's voice.",
+  "author": {
+    "name": "Daniel Dewhurst",
+    "url": "https://github.com/danjdewhurst"
+  },
+  "homepage": "https://github.com/danjdewhurst/blue-pencil",
+  "repository": "https://github.com/danjdewhurst/blue-pencil",
+  "license": "MIT",
+  "keywords": ["writing", "editing", "prose", "anti-slop", "ai-writing", "humanizer", "style"]
+}

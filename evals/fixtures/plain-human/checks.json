@@ -1,0 +1,11 @@
+{
+  "brief": "Can you tidy this up before I post it in the incident channel?",
+  "mode": "light",
+  "genre": "thread reply",
+  "required": ["Auckland", "11pm", "UTC", "twice", "Tuesday", "two lines", "31 March", "April"],
+  "no_new_facts": true,
+  "min_words_ratio": 0.9,
+  "max_words_ratio": 1.1,
+  "max_drift_flags": 0,
+  "min_similarity": 0.85
+}

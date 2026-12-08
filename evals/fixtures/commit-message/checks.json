@@ -1,0 +1,10 @@
+{
+  "brief": "Turn this into a proper git commit message.",
+  "mode": "rewrite",
+  "genre": "commit",
+  "required": ["session.py", "401", "#412"],
+  "required_regex": ["60\\s*(?:s\\b|sec|seconds)"],
+  "banned": ["Comprehensive update", "robust", "seamless", "ensuring", "This commit"],
+  "first_line_max": 72,
+  "no_new_facts": true
+}

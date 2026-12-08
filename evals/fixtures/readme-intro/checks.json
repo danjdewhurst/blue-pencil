@@ -1,0 +1,30 @@
+{
+  "brief": "Edit this README excerpt. It reads like marketing. Keep it accurate for developers.",
+  "mode": "rewrite",
+  "genre": "docs",
+  "required": [
+    "`migrations/`",
+    "`tidewater_history`",
+    "PostgreSQL 13",
+    "SQLite 3.35",
+    "roll"
+  ],
+  "banned": [
+    "blazing-fast",
+    "seamlessly",
+    "In today's",
+    "daunting",
+    "serves as",
+    "empowering",
+    "ship with confidence",
+    "**Simple:**",
+    "Safety is built in"
+  ],
+  "banned_ids": [
+    "F1",
+    "F4"
+  ],
+  "max_clusters": 0,
+  "no_new_facts": true,
+  "max_words_ratio": 0.9
+}

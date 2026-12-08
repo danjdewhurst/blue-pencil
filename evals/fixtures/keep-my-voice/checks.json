@@ -1,0 +1,11 @@
+{
+  "brief": "Light edit this, keep my voice. It's going to my boss.",
+  "mode": "light",
+  "genre": "email",
+  "required": ["14th", "7th", "48 hours", "Thursday", "I think", "probably", "honestly", "delve", "Tom"],
+  "no_new_facts": true,
+  "min_words_ratio": 0.85,
+  "max_words_ratio": 1.15,
+  "max_drift_flags": 0,
+  "min_similarity": 0.8
+}

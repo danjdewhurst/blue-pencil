@@ -1,0 +1,1402 @@
+#!/usr/bin/env python3
+"""Count the countable parts of a prose edit. Standard library only.
+
+Three commands:
+
+  scan FILE        Find near-conclusive artefacts and pattern hits, with
+                   pattern IDs from references/patterns.md, and print the
+                   style metrics that a model judges badly by eye.
+  profile FILE     Print the voice profile of one text: sentence lengths,
+                   contractions, pronouns, hedges, punctuation.
+  compare OLD NEW  Compare a source with its rewrite: voice drift, and facts
+                   (numbers, dates, names, quotes, code, links) that the
+                   rewrite dropped or added.
+
+FILE can be "-" for standard input. Add --json for machine-readable output.
+
+The script reports. It does not decide. A pattern hit is a place to look,
+not a reason to edit: references/patterns.md says when each pattern matters
+and when to leave it alone. Only artefacts (A-codes) are reliable alone.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import statistics
+import sys
+import unicodedata
+from dataclasses import asdict, dataclass, field
+
+# Texts shorter than this get no style verdict: per-text style signals are
+# unreliable on short texts, so only artefacts count there.
+SHORT_TEXT_WORDS = 200
+
+# A paragraph with this many distinct non-artefact pattern IDs is a cluster.
+CLUSTER_MIN_IDS = 3
+
+# Whole-text notes. Each threshold sits at or beyond what 574 chunks of
+# public-domain human prose (Strunk, Thoreau, Twain, Swift; about 306,000
+# words) reach 95 to 99 times in 100, so a note on ordinary human prose is rare.
+SENTENCE_CV_NOTE = 0.3  # human 1st percentile: 0.38
+TRICOLON_NOTE_PER_1000 = 16  # human 95th percentile: 16
+DASH_NOTE_PER_1000 = 9  # human 95th percentile: 8.8
+
+# ---------------------------------------------------------------------------
+# Rules. Each ID matches a heading in references/patterns.md, and
+# tests/test_catalogue.py checks that they stay in step.
+# Phrase rules are multi-word on purpose: single words are too often fine.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    name: str
+    pattern: str
+    flags: int = re.IGNORECASE
+
+
+def _words(*phrases: str) -> str:
+    """Alternation of phrases with word boundaries and flexible spaces."""
+    parts = []
+    for p in phrases:
+        esc = re.escape(p).replace(r"\ ", r"\s+")
+        esc = esc.replace("'", "['’]")
+        parts.append(esc)
+    return r"(?<![\w-])(?:" + "|".join(parts) + r")(?![\w-])"
+
+
+ARTEFACT_RULES = [
+    Rule(
+        "A1",
+        "leaked tool or citation markup",
+        r"oaicite|oai_citation|contentReference|turn\d+(?:search|view|news)\d+"
+        r"|citeturn\d|attributableIndex|grok_card|grok_render_citation"
+        r"|\[cite:\s*\d+\]|\[span_\d+\]\(start_span\)|\[web:\d+\]"
+        r"|ppl-ai-file-upload|【\d+†[^】]*】"
+        r"|:::writing\{",
+        0,
+    ),
+    Rule(
+        "A3",
+        "tracking parameter from a chat tool",
+        r"[?&](?:utm_source=(?:chatgpt\.com|openai|copilot\.com|perplexity|claude\.ai|gemini)"
+        r"|referrer=(?:grok\.com|chatgpt\.com))",
+    ),
+    Rule(
+        "A4",
+        "chatbot scaffolding",
+        _words(
+            "I hope this helps",
+            "hope this helps!",
+            "Let me know if you need any",
+            "Let me know if you'd like",
+            "Let me know if you would like",
+            "Would you like me to",
+            "if you'd like me to make any changes",
+            "if you would like me to make any changes",
+            "if you need any further modifications",
+            "if you'd like any further modifications",
+            "Here is the revised",
+            "Here's the revised",
+            "Here is a revised",
+            "Here's a revised",
+            "Here is an improved",
+            "Here's an improved",
+            "Here is the rewritten",
+            "Here's the rewritten",
+            "Certainly! Here",
+            "Sure! Here",
+            "Absolutely! Here",
+            "Great question!",
+            "I'd be happy to help",
+            "I'd be glad to help",
+            "Feel free to let me know",
+            "Claude responded:",
+            "ChatGPT said:",
+        ),
+    ),
+    Rule(
+        "A5",
+        "unfilled template placeholder",
+        r"\[(?:Your|Insert|Company|Recipient|Client|Customer|First|Last|Date|Name|Title|Position|Link|URL|Product|Phone|Email|Address)"
+        r"(?:\s+[A-Za-z']+){0,4}\]",
+        0,
+    ),
+    Rule(
+        "A6",
+        "model disclaimer",
+        _words(
+            "As an AI language model",
+            "As a large language model",
+            "As an AI developed by",
+            "As of my last knowledge update",
+            "As of my last update",
+            "as of my knowledge cutoff",
+            "I don't have access to real-time",
+            "I do not have access to real-time",
+            "I cannot browse the internet",
+        ),
+    ),
+    Rule(
+        "A7",
+        "reasoning or tool syntax as text",
+        r"</?(?:thinking|antml:[a-z_]+|function_calls|tool_use|reasoning)>",
+        0,
+    ),
+]
+
+# Hidden characters are found by code point, not by regex, so their report
+# can name each one.
+ZERO_WIDTH = {
+    "​": "ZERO WIDTH SPACE",
+    "‌": "ZERO WIDTH NON-JOINER",
+    "‍": "ZERO WIDTH JOINER",
+    "⁠": "WORD JOINER",
+    "﻿": "ZERO WIDTH NO-BREAK SPACE",
+    "­": "SOFT HYPHEN",
+}
+
+PATTERN_RULES = [
+    # Content
+    Rule(
+        "P1",
+        "significance inflation",
+        _words(
+            "serves as a testament",
+            "stands as a testament",
+            "is a testament to",
+            "a testament to",
+            "plays a pivotal role",
+            "plays a crucial role",
+            "plays a vital role",
+            "plays a key role",
+            "plays a significant role",
+            "underscores the importance",
+            "highlights the importance",
+            "reflects broader",
+            "marks a significant",
+            "marks a pivotal",
+            "a pivotal moment",
+            "a key turning point",
+            "left an indelible mark",
+            "leaves a lasting",
+            "deeply rooted",
+            "paving the way",
+            "paves the way",
+            "setting the stage for",
+            "in the ever-evolving",
+            "ever-changing landscape",
+            "evolving landscape",
+            "shaping the future",
+        ),
+    ),
+    Rule(
+        "P3",
+        "promotional tone",
+        _words(
+            "nestled in",
+            "in the heart of",
+            "boasts a",
+            "boasts an",
+            "rich tapestry",
+            "tapestry of",
+            "treasure trove",
+            "a myriad of",
+            "a plethora of",
+            "breathtaking",
+            "must-visit",
+            "game-changer",
+            "game changer",
+            "groundbreaking",
+            "cutting-edge",
+            "state-of-the-art",
+            "world-class",
+            "unlock the power",
+            "unlock the potential",
+            "unlock seamless",
+            "empowers you to",
+            "empowering you to",
+            "harness the power",
+            "supercharge",
+            "take it to the next level",
+            "elevate your",
+            "revolutionize the way",
+            "revolutionise the way",
+            "transform the way",
+            "transform your",
+            "seamless experience",
+            "seamlessly integrates",
+            "commitment to excellence",
+        ),
+    ),
+    Rule(
+        "E1",
+        "vague attribution",
+        _words(
+            "experts say",
+            "experts agree",
+            "experts argue",
+            "experts believe",
+            "observers note",
+            "observers have noted",
+            "critics argue",
+            "some critics say",
+            "industry reports suggest",
+            "industry experts",
+            "studies have shown",
+            "studies show",
+            "research suggests",
+            "research shows",
+            "research has shown",
+            "it is widely believed",
+            "it is widely recognized",
+            "it is widely recognised",
+            "many believe",
+            "some argue",
+        ),
+    ),
+    Rule(
+        "P2",
+        "participle tail",
+        r",\s+(?:thereby\s+|further\s+|ultimately\s+)?"
+        r"(?:highlighting|underscoring|reflecting|showcasing|emphasizing|emphasising"
+        r"|demonstrating|illustrating|fostering|contributing\s+to|ensuring|cementing"
+        r"|solidifying|signaling|signalling|marking|paving|reinforcing|enhancing)\b",
+    ),
+    Rule(
+        "E3",
+        "vague connection",
+        _words(
+            "has been associated with",
+            "is associated with",
+            "in connection with",
+            "has been linked to",
+            "has been involved in",
+        ),
+    ),
+    Rule(
+        "E2",
+        "speculation from absence",
+        r"\b(?:is|are|was|were)\s+not\s+(?:publicly\s+)?(?:available|documented|known)[^.]{0,40},\s+(?:suggesting|indicating|which\s+suggests)\b",
+    ),
+    Rule(
+        "P8",
+        "challenges and outlook formula",
+        _words(
+            "despite these challenges",
+            "despite its challenges",
+            "challenges and opportunities",
+            "the future looks bright",
+            "exciting times lie ahead",
+            "exciting times ahead",
+            "remains to be seen",
+            "only time will tell",
+            "the road ahead",
+        ),
+    ),
+    Rule(
+        "E5",
+        "process narration",
+        _words(
+            "after reviewing available sources",
+            "upon examination",
+            "upon closer inspection",
+            "a closer look reveals",
+            "a closer examination reveals",
+        ),
+    ),
+    # Language
+    Rule(
+        "W5",
+        "nominalisation",
+        r"\bthe\s+(?:implementation|utili[sz]ation|optimi[sz]ation|facilitation|enhancement"
+        r"|establishment|development|improvement|management)\s+of\s+the\b",
+    ),
+    Rule(
+        "W4",
+        "copula avoidance",
+        _words("serves as", "stands as", "functions as a", "acts as a testament"),
+    ),
+    Rule(
+        "W7",
+        "posture adverb",
+        r"(?:^|[.!?]\s+)(?:Interestingly|Importantly|Crucially|Notably|Fundamentally|Ultimately|Undeniably|Inevitably),",
+        re.MULTILINE,
+    ),
+    Rule(
+        "W3",
+        "business jargon",
+        _words(
+            "navigate the complexities",
+            "navigate challenges",
+            "lean into",
+            "deep dive",
+            "moving forward",
+            "circle back",
+            "touch base",
+            "move the needle",
+            "low-hanging fruit",
+            "actionable insights",
+            "drive value",
+            "best-in-class",
+            "synergy",
+            "synergies",
+            "paradigm shift",
+            "holistic approach",
+            "robust framework",
+        ),
+    ),
+    Rule(
+        "W6",
+        "filler phrase",
+        _words(
+            "it is important to note",
+            "it's important to note",
+            "it is worth noting",
+            "it's worth noting",
+            "worth noting that",
+            "it should be noted",
+            "it goes without saying",
+            "needless to say",
+            "due to the fact that",
+            "at this point in time",
+            "when it comes to",
+            "in terms of",
+            "at its core",
+            "at the heart of",
+            "the heart of the matter",
+            "the real question is",
+            "in today's world",
+            "one might argue",
+            "it could be argued",
+            "it can be argued",
+        ),
+    ),
+    Rule(
+        "E6",
+        "false agency",
+        _words(
+            "the data tells us",
+            "the data shows us",
+            "the numbers tell",
+            "the market rewards",
+            "the decision emerged",
+            "the culture shifted",
+            "history teaches us",
+        ),
+    ),
+    Rule(
+        "P5",
+        "vague declarative",
+        r"\bThe\s+(?:implications|stakes|consequences|ramifications)\s+(?:are|could\s+be)\s+(?:significant|high|enormous|profound|real|huge)\b"
+        r"|\bThe\s+reasons?\s+(?:are|is)\s+(?:structural|complex|simple|clear)\b"
+        r"|\bThis\s+is\s+the\s+(?:deeper|real|bigger|underlying)\s+(?:issue|problem|story|point)\b"
+        r"|\bThat['\u2019]s\s+the\s+(?:real|whole)\s+(?:point|story)\b",
+        re.IGNORECASE,
+    ),
+    Rule(
+        "P6",
+        "comparison with no baseline",
+        r"\b(?:significantly|dramatically|substantially|much|far|vastly|considerably)\s+(?:faster|slower|better|cheaper|easier|safer|more\s+(?!than\b)\w+|less\s+(?!than\b)\w+)\b(?![^.!?\n]{0,60}\bthan\b)"
+        r"|\b(?:a\s+)?(?:healthy|strong|solid|impressive)\s+(?:margin|growth|uptake|adoption|increase)\b"
+        r"|\bwell\s+within\s+(?:range|limits|budget)\b",
+        re.IGNORECASE,
+    ),
+    Rule(
+        "P7",
+        "aphorism formula",
+        r"\b(?:is|are)\s+the\s+new\s+(?:oil|gold|black|currency)\b"
+        r"|\bis\s+the\s+(?:currency|language|lifeblood|heartbeat|backbone|engine)\s+of\b",
+    ),
+    # Structure
+    Rule(
+        "S1",
+        "binary contrast",
+        r"\b(?:not\s+(?:just|only|merely|simply)|isn['’]t\s+(?:just|only|merely|simply)"
+        r"|aren['’]t\s+(?:just|only|merely)|wasn['’]t\s+(?:just|only))\b[^.!?;]{1,80}?"
+        r"(?:\bbut\b|[,;—–-]\s*(?:it['’]s|it\s+is|they['’]re|this\s+is)\b)"
+        r"|\bit['’]s\s+not\s+(?:about\s+)?[^.!?;]{1,60}?[,;—]\s*it['’]s\b"
+        r"|\b(?:this|it)\s+is\s+not\s+about\s+[^.!?;]{1,60}?[,;.—]\s*(?:it\s+is|it['’]s)\s+about\b"
+        r"|\bnot\s+because\s+[^.!?]{1,60}\.\s+because\b"
+        r"|\b(?:less|not)\s+(?:like\s+)?an?\s+\w+[^.!?]{0,30}?\b(?:and\s+)?more\s+like\s+an?\b",
+    ),
+    Rule(
+        "S4",
+        "throat-clearing or stock opener",
+        r"(?:^|(?<=[.!?]\s))(?:"
+        + "|".join(
+            [
+                r"Here['’]s the thing",
+                r"Here['’]s why",
+                r"Here['’]s what",
+                r"Let me be clear",
+                r"Let['’]s dive in",
+                r"Let['’]s dive into",
+                r"Let['’]s break (?:this|it) down",
+                r"Let['’]s face it",
+                r"Let['’]s be honest",
+                r"The truth is",
+                r"The uncomfortable truth is",
+                r"In today['’]s (?:fast-paced|digital|rapidly)",
+                r"In a world where",
+                r"In an era (?:where|of)",
+                r"In the (?:ever-)?evolving (?:world|landscape)",
+                r"In the realm of",
+                r"Welcome to (?:our|the) (?:comprehensive|ultimate)",
+                r"In this (?:article|post|guide),? we(?:['’]ll| will)",
+                r"Have you ever wondered",
+                r"Picture this",
+                r"Buckle up",
+                r"Without further ado",
+                r"It['’]s no secret that",
+                r"I hope this (?:email|message) finds you well",
+                r"I hope you['’]re (?:doing )?well",
+                r"I wanted to reach out",
+                r"I just wanted to",
+                r"I am writing to",
+            ]
+        )
+        + r")",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    Rule(
+        "S8",
+        "summary closer",
+        r"(?:^|(?<=[.!?]\s))(?:In conclusion|To summari[sz]e|In summary|To sum up|All in all|At the end of the day|Overall,|Ultimately,)",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    Rule(
+        "S2",
+        "negative listing",
+        r"(?:^|(?<=\s))(?:(?:No|Not)\s+[\w'-]+(?:\s+[\w'-]+)?\.\s+){2,}(?:Just|Only)?\b"
+        r"|\bNo\s+[\w-]+,\s+no\s+[\w-]+,\s+(?:no\s+[\w-]+,\s+)?just\b",
+        re.MULTILINE,
+    ),
+    Rule(
+        "S3",
+        "dramatic fragmentation",
+        r"(?:^|(?<=\s))[A-Z][a-z]{1,10}\.\s+[A-Z][a-z]{1,10}\.\s+[A-Z][a-z]{1,10}\.(?=\s|$)"
+        r"|\bRead that again\b|\bLet that sink in\b|\bFull stop\.|(?<=\.\s)Period\.(?=\s|$)",
+        re.MULTILINE,
+    ),
+    Rule(
+        "S7",
+        "staged candour",
+        r"(?:^|(?<=[.!?]\s))(?:Honestly|Frankly|Truthfully|Real talk|Candidly)[?:]"
+        r"|\b(?:I['’]ll be honest(?: with you)?|to be (?:completely |totally )?honest|let['’]s be real)\b",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    Rule(
+        "S5",
+        "rhetorical self-answer",
+        r"(?:^|(?<=[.!?]\s))(?:The|Their|My|Our|Your)\s+(?:\w+\s+){0,2}?(?:result|kicker|catch|twist|answer|secret|reason|truth|problem|best\s+part|good\s+news|bad\s+news|takeaway)\?\s",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    Rule(
+        "S12",
+        "signposting transition",
+        r"(?:^|(?<=[.!?]\s))(?:Moreover|Furthermore|Additionally|Subsequently|That being said|With that in mind|In essence|Firstly|Secondly|Thirdly|Lastly)\b",
+        re.MULTILINE,
+    ),
+    Rule(
+        "W8",
+        "stacked hedge",
+        r"\b(?:may|might|could)\s+(?:potentially|possibly|perhaps)\b"
+        r"|\bpotentially\s+(?:could|may|might)\b",
+    ),
+    Rule(
+        "S13",
+        "false balance",
+        r"\bon\s+(?:the\s+)?one\s+hand\b[^.]{0,200}?\bon\s+the\s+other(?:\s+hand)?\b"
+        r"|\b(?:it['’]s|it\s+is)\s+(?:a\s+)?(?:complex|nuanced|multifaceted)\s+(?:issue|question|topic|picture)\b",
+        re.IGNORECASE | re.DOTALL,
+    ),
+    Rule(
+        "S6",
+        "shadowboxing or phantom alternative",
+        _words(
+            "don't get me wrong",
+            "to be clear, I'm not",
+            "I'm not saying that",
+            "this isn't really about",
+            "a tempting approach would be",
+            "one might be tempted to",
+            "it would be easy to assume",
+            "you might be thinking",
+            "you may be wondering",
+        ),
+    ),
+    Rule(
+        "S10",
+        "engagement bait",
+        r"(?:^|\s)(?:Agree\?|Thoughts\?|Who['’]s with me\?|Am I wrong\?|What do you think\?)\s*$"
+        r"|\bHere['’]s what nobody (?:tells you|is saying|talks about)\b"
+        r"|\bUnpopular opinion:"
+        r"|\bNot all \w+ are created equal\b"
+        r"|\bWhether you['’]re an? [\w-]+(?: [\w-]+)? or an? \b"
+        r"|\bThat['’]s where \w+ comes in\b",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    Rule(
+        "S11",
+        "announced count",
+        r"\b(?:There\s+are|Here\s+are)\s+(?:two|three|four|five|six|seven)\s+(?:key\s+|main\s+|important\s+|critical\s+)?(?:reasons|things|ways|lessons|pillars|takeaways|factors|steps)\b"
+        r"|\b(?:two|three|four|five)\s+(?:key\s+)?(?:pillars|takeaways)\b",
+        re.IGNORECASE,
+    ),
+    Rule(
+        "S9",
+        "stated moral",
+        _words(
+            "which is why it matters",
+            "and that's what matters",
+            "and that is what matters",
+            "and that makes all the difference",
+            "that's the real lesson",
+            "the lesson here is",
+            "this is what leadership looks like",
+            "and that's okay",
+            "and that is okay",
+        ),
+    ),
+    # Formatting
+    Rule(
+        "F1",
+        "bold-label bullet",
+        r"^\s*(?:[-*+]|\d+[.)])\s+\*\*[^*\n]{1,40}?(?::\*\*|\*\*:)",
+        re.MULTILINE,
+    ),
+    Rule(
+        "F3",
+        "teaser or stock heading",
+        r"^#{1,6}\s+(?:The\s+(?:Hidden|Real|Secret|Quiet|Silent|True|Untold)\s+\w+"
+        r"|Why\s+.{3,40}\s+Matters\s*$"
+        r"|.{0,40}\b(?:and|&)\s+(?:Recognition|Opportunities|Challenges|Legacy|Impact|Beyond|Future\s+Outlook)\s*$"
+        r"|(?:Future\s+Outlook|Key\s+Takeaways|Final\s+Thoughts|Conclusion)\s*$)",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    Rule(
+        "F5",
+        "emoji as bullet or heading marker",
+        r"^\s*(?:#{1,6}\s+|[-*+]\s+)?[\U0001F300-\U0001FAFF☀-➿✅❌⭐]",
+        re.MULTILINE,
+    ),
+    Rule(
+        "F7",
+        "over-compression (arrow chain)",
+        r"\S\s*(?:→|->|=>)\s*\S[^\n]{0,40}?(?:→|->|=>)",
+        0,
+    ),
+    Rule(
+        "W2",
+        "abstract metaphor noun",
+        r"\b(?:regulatory|digital|competitive|business|tech(?:nology)?|AI|media|political|evolving|ever-changing|modern|current)\s+landscape\b"
+        r"|\b(?:rich|intricate|vibrant|complex)\s+tapestry\b|\btapestry\s+of\b"
+        r"|\b(?:the|this|our|a)\s+(?:broader\s+)?ecosystem\s+of\b"
+        r"|\b(?:load-bearing|north\s+star|flywheel)\b",
+        re.IGNORECASE,
+    ),
+]
+
+# Tiered vocabulary for L1. Single words are never findings on their own;
+# the scan counts them and flags a paragraph with two or more tier-1 words.
+TIER1 = [
+    "delve", "delves", "delving", "tapestry", "testament", "intricate", "intricacies",
+    "meticulous", "meticulously", "pivotal", "underscore", "underscores", "underscoring",
+    "realm", "showcase", "showcases", "showcasing", "multifaceted", "myriad", "plethora",
+    "commendable", "paramount", "burgeoning", "quintessential", "cornerstone", "beacon",
+    "embark", "embarking", "unwavering", "indelible", "bustling", "vibrant", "nestled",
+    "labyrinth", "symphony", "kaleidoscope", "enigmatic", "resonate", "resonates",
+]
+TIER2 = [
+    "enhance", "enhances", "enhancing", "foster", "fosters", "fostering", "leverage",
+    "leverages", "leveraging", "utilize", "utilise", "utilizing", "utilising",
+    "facilitate", "facilitates", "streamline", "streamlines", "bolster", "bolsters",
+    "amplify", "cultivate", "garner", "garnered", "exemplify", "exemplifies",
+    "encompass", "encompasses", "robust", "seamless", "seamlessly", "comprehensive",
+    "holistic", "scalable", "landscape", "ecosystem", "framework", "navigate",
+    "navigating", "elevate", "empower", "empowers", "empowering", "unlock", "unlocks",
+    "crucial", "vital", "invaluable", "noteworthy", "profound", "transformative",
+]
+
+_TIER1_RE = re.compile(r"\b(?:" + "|".join(TIER1) + r")\b", re.IGNORECASE)
+_TIER2_RE = re.compile(r"\b(?:" + "|".join(TIER2) + r")\b", re.IGNORECASE)
+
+# ---------------------------------------------------------------------------
+# Text preparation
+# ---------------------------------------------------------------------------
+
+_FENCE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})")
+_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_URL_RE = re.compile(r"https?://[^\s)>\]]+")
+
+
+@dataclass
+class Prepared:
+    raw: str
+    prose: str  # code, front matter and (optionally) quotes blanked out
+    lines: list = field(default_factory=list)
+
+
+def _blank(s: str) -> str:
+    return re.sub(r"[^\n]", " ", s)
+
+
+def prepare(text: str, keep_quotes: bool = False) -> Prepared:
+    """Blank out text that is not the writer's prose, keeping offsets.
+
+    Front matter, fenced code and inline code are never prose. Block quotes
+    are quoted text (often the "before" side of an example), so they are
+    left out unless keep_quotes is set.
+    """
+    text = text.replace("\r\n", "\n")
+    out = []
+    lines = text.split("\n")
+    in_fence = None
+    in_front = bool(lines) and lines[0].strip() == "---"
+    for i, line in enumerate(lines):
+        if in_front:
+            out.append(_blank(line))
+            if i > 0 and line.strip() == "---":
+                in_front = False
+            continue
+        m = _FENCE_RE.match(line)
+        if in_fence:
+            out.append(_blank(line))
+            if m and m.group(2)[0] == in_fence[0] and len(m.group(2)) >= len(in_fence):
+                in_fence = None
+            continue
+        if m:
+            in_fence = m.group(2)
+            out.append(_blank(line))
+            continue
+        if not keep_quotes and line.lstrip().startswith(">"):
+            out.append(_blank(line))
+            continue
+        out.append(line)
+    prose = "\n".join(out)
+    prose = _HTML_COMMENT_RE.sub(lambda m: _blank(m.group(0)), prose)
+    prose = _INLINE_CODE_RE.sub(lambda m: _blank(m.group(0)), prose)
+    prose = _URL_RE.sub(lambda m: _blank(m.group(0)), prose)
+    return Prepared(raw=text, prose=prose, lines=text.split("\n"))
+
+
+def line_col(text: str, offset: int) -> tuple:
+    line = text.count("\n", 0, offset) + 1
+    col = offset - (text.rfind("\n", 0, offset) + 1) + 1
+    return line, col
+
+
+_WORD_RE = re.compile(r"[A-Za-zÀ-ɏ]+(?:['’][A-Za-z]+)*(?:-[A-Za-z]+)*|\d+(?:[.,]\d+)*")
+_ABBREV = {
+    "mr", "mrs", "ms", "dr", "prof", "st", "vs", "etc", "e.g", "i.e", "eg", "ie",
+    "inc", "ltd", "co", "jr", "sr", "fig", "no", "vol", "approx", "cf", "al",
+}
+
+
+def words(text: str) -> list:
+    return _WORD_RE.findall(text)
+
+
+def paragraphs(prose: str) -> list:
+    """(start_offset, text) for each block of prose, headings excluded."""
+    out = []
+    for m in re.finditer(r"(?:[^\n]*\S[^\n]*(?:\n|$))+", prose):
+        block = m.group(0)
+        if block.lstrip().startswith("#"):
+            # A heading line, maybe followed by body lines.
+            first_nl = block.find("\n")
+            if first_nl == -1:
+                continue
+            rest = block[first_nl + 1 :]
+            if rest.strip():
+                out.append((m.start() + first_nl + 1, rest))
+            continue
+        out.append((m.start(), block))
+    return out
+
+
+def sentences(prose: str) -> list:
+    """Split prose into sentences. Headings and list items end a sentence."""
+    out = []
+    for _, para in paragraphs(prose):
+        units = []
+        for line in para.split("\n"):
+            s = line.strip()
+            if not s or set(s) <= {"|", "-", ":", " "}:
+                continue
+            if re.match(r"^(?:[-*+]|\d+[.)])\s", s):
+                units.append(re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", s))
+            elif units and not re.match(r"^(?:[-*+]|\d+[.)])\s", line.strip()) and not units[-1].endswith(("\n",)):
+                units[-1] = units[-1] + " " + s
+            else:
+                units.append(s)
+        for unit in units:
+            buf = ""
+            tokens = re.split(r"(?<=[.!?])[\"'”’)]*\s+", unit)
+            for i, tok in enumerate(tokens):
+                buf = (buf + " " + tok).strip() if buf else tok
+                last = buf.rstrip(".!?\"'”’)").split()[-1:] or [""]
+                nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+                if last[0].lower().rstrip(".") in _ABBREV or re.fullmatch(r"[A-Z]", last[0]):
+                    continue
+                # "9 a.m. on Monday": a full stop followed by a lowercase word
+                # does not end the sentence.
+                if nxt[:1].islower():
+                    continue
+                if words(buf):
+                    out.append(buf)
+                buf = ""
+            if buf and words(buf):
+                out.append(buf)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Scan
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Finding:
+    id: str
+    name: str
+    line: int
+    col: int
+    text: str
+    kind: str  # "artefact" or "pattern"
+    offset: int = 0
+
+
+def _finding(rule_id: str, name: str, raw: str, offset: int, text: str, kind: str) -> Finding:
+    line, col = line_col(raw, offset)
+    return Finding(rule_id, name, line, col, text, kind, offset)
+
+
+def _hidden_chars(raw: str) -> list:
+    found = []
+    for i, ch in enumerate(raw):
+        cp = ord(ch)
+        name = None
+        if ch in ZERO_WIDTH:
+            # A byte-order mark at the very start of a file is correct, and so
+            # is a joiner that is not between two ASCII characters: emoji
+            # sequences and scripts such as Persian and Devanagari need them.
+            if ch == "\ufeff" and i == 0:
+                continue
+            if ch in "\u200d\u200c":
+                prev = raw[i - 1] if i else ""
+                nxt = raw[i + 1] if i + 1 < len(raw) else ""
+                if not (prev.isascii() and nxt.isascii()):
+                    continue
+            name = ZERO_WIDTH[ch]
+        elif 0xE000 <= cp <= 0xF8FF:
+            name = "PRIVATE USE U+%04X" % cp
+        elif ch in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069":
+            name = unicodedata.name(ch, "BIDI CONTROL")
+        if name:
+            found.append(_finding("A2", "hidden character", raw, i, "U+%04X %s" % (cp, name), "artefact"))
+    return found
+
+
+_SMALL_WORDS = {"a", "an", "the", "and", "or", "but", "nor", "of", "in", "on", "to", "for", "with", "at", "by", "vs", "via", "from", "into", "as", "is"}
+
+
+def _title_case_headings(prep: Prepared) -> list:
+    found = []
+    for m in re.finditer(r"^#{1,6}\s+(.+)$", prep.prose, re.MULTILINE):
+        ws = re.findall(r"[A-Za-z][\w'-]*", m.group(1))
+        content = [w for w in ws[1:] if w.lower() not in _SMALL_WORDS]
+        # Three or more capitalised words after the first, none of them
+        # acronyms only, reads as title case rather than proper nouns.
+        if len(content) >= 3 and all(w[0].isupper() for w in content) and not all(w.isupper() for w in content):
+            found.append(_finding("F2", "title-case heading", prep.raw, m.start(), m.group(0).strip(), "pattern"))
+    return found
+
+
+def _heading_echo(prep: Prepared) -> list:
+    found = []
+    for m in re.finditer(r"^#{1,6}\s+(.+)\n+([^\n#][^\n]*)", prep.prose, re.MULTILINE):
+        head, body = m.group(1).strip().lower(), m.group(2).strip()
+        announce = re.match(r"(?i)(?:this|the following|in this)\s+(?:section|chapter|page|guide|part|article|post)\b", body)
+        echo = len(head.split()) >= 2 and body.lower().startswith(head)
+        if announce or echo:
+            found.append(_finding("F4", "heading echo", prep.raw, m.start(2), body[:80], "pattern"))
+    return found
+
+
+_EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\U0001F000-\U0001F2FF\u2600-\u27BF\u2B50\u2705\u274C]")
+_TRICOLON_RE = re.compile(
+    r"\b[\w'-]+(?:\s+[\w'-]+){0,3},\s+[\w'-]+(?:\s+[\w'-]+){0,3},?\s+(?:and|or)\s+[\w'-]+", re.IGNORECASE
+)
+# Deliberate gaps a writer or editor left on purpose, such as
+# [churn figure needed]. These are not placeholders to flag.
+_GAP_RE = re.compile(r"\[(?:[a-z][^\]\n]{2,80}?\b(?:needed|missing|TBC|TBD|to confirm)|TK|\?+)\]")
+
+
+def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
+    prep = prepare(text, keep_quotes=keep_quotes)
+    findings = []
+
+    # Block quotes are someone else's words, so they are skipped unless
+    # --quotes is set. Hidden characters are searched everywhere, and tracking
+    # parameters live in URLs, so they use the raw text.
+    for rule in ARTEFACT_RULES:
+        src = prep.raw if rule.id == "A3" else prep.prose
+        for m in re.finditer(rule.pattern, src, rule.flags):
+            findings.append(_finding(rule.id, rule.name, prep.raw, m.start(), m.group(0), "artefact"))
+    findings.extend(_hidden_chars(prep.raw))
+    if plain:
+        for m in re.finditer(r"\*\*[^*\n]+\*\*|^#{1,6}\s|^\|.*\|\s*$", prep.prose, re.MULTILINE):
+            findings.append(_finding("A8", "markdown in a plain-text destination", prep.raw, m.start(), m.group(0).strip()[:40], "artefact"))
+
+    for rule in PATTERN_RULES:
+        for m in re.finditer(rule.pattern, prep.prose, rule.flags):
+            findings.append(_finding(rule.id, rule.name, prep.raw, m.start(), m.group(0).strip()[:80], "pattern"))
+    findings.extend(_title_case_headings(prep))
+    findings.extend(_heading_echo(prep))
+
+    tricolons = list(_TRICOLON_RE.finditer(prep.prose))
+    tier1 = list(_TIER1_RE.finditer(prep.prose))
+    tier2 = list(_TIER2_RE.finditer(prep.prose))
+
+    # A cluster is several different patterns in one paragraph. Tier-1 words
+    # and lists of three count only when a paragraph has two or more.
+    clusters = []
+    for start, para in paragraphs(prep.prose):
+        end = start + len(para)
+        ids = {f.id for f in findings if f.kind == "pattern" and start <= f.offset < end}
+        t1 = [m.group(0).lower() for m in tier1 if start <= m.start() < end]
+        if len(t1) >= 2:
+            ids.add("W1")
+        if sum(1 for m in tricolons if start <= m.start() < end) >= 2:
+            ids.add("R1")
+        if len(ids) >= CLUSTER_MIN_IDS:
+            line, _ = line_col(prep.raw, start)
+            clusters.append({"line": line, "ids": sorted(ids, key=_id_key), "tier1_words": t1})
+
+    metrics = style_metrics(prep.prose)
+    wc = max(metrics["words"], 1)
+    metrics["tricolons"] = len(tricolons)
+    metrics["tier1_words"] = len(tier1)
+    metrics["tier2_words"] = len(tier2)
+    metrics["tier1_per_1000"] = round(1000 * len(tier1) / wc, 1)
+    metrics["tier2_per_1000"] = round(1000 * len(tier2) / wc, 1)
+
+    findings.sort(key=lambda f: (f.kind != "artefact", f.offset))
+    artefacts = [f for f in findings if f.kind == "artefact"]
+    patterns = [f for f in findings if f.kind == "pattern"]
+    return {
+        "artefacts": [asdict(f) for f in artefacts],
+        "patterns": [asdict(f) for f in patterns],
+        "clusters": clusters,
+        "metrics": metrics,
+        "notes": _rhythm_notes(prep.prose, metrics),
+    }
+
+
+def _rhythm_notes(prose: str, m: dict) -> list:
+    """Whole-text signals. Each is a reason to look, never a verdict."""
+    notes = []
+    long_enough = m["words"] >= SHORT_TEXT_WORDS
+    if not long_enough:
+        notes.append(
+            "Short text (%d words): style signals are unreliable below %d words, so only artefacts count."
+            % (m["words"], SHORT_TEXT_WORDS)
+        )
+    if m["sentences"] >= 8 and m["sentence_cv"] is not None and m["sentence_cv"] < SENTENCE_CV_NOTE:
+        notes.append("R2 uniform sentence length: CV %.2f (human prose is usually above 0.4)." % m["sentence_cv"])
+    if m["paragraphs"] >= 5 and m["paragraph_cv"] is not None and m["paragraph_cv"] < 0.3:
+        notes.append("R3 uniform paragraphs: paragraph-length CV %.2f." % m["paragraph_cv"])
+    if long_enough and m["sentences"] >= 12 and m["varied_punctuation"] == 0:
+        notes.append("R4 punctuation monotony: no colon, semicolon, bracket, question, exclamation or dash in %d sentences." % m["sentences"])
+    if long_enough and m["em_dashes"] >= 3 and m["em_dashes_per_1000"] >= DASH_NOTE_PER_1000:
+        notes.append("R5 dashes: %.1f em dashes per 1,000 words. Compare with the writer's own rate before you change any." % m["em_dashes_per_1000"])
+    if long_enough and m["tricolons"] >= 4 and 1000 * m["tricolons"] / m["words"] >= TRICOLON_NOTE_PER_1000:
+        notes.append("R1 rule of three: %d lists of three in %d words." % (m["tricolons"], m["words"]))
+    for word, first in m["repeated_openers"]:
+        notes.append("R6 repeated openers: several sentences in a row start with %r, from %r." % (word, first[:60]))
+    gaps = [g.group(0) for g in _GAP_RE.finditer(prose)]
+    if gaps:
+        notes.append("Gap markers for the writer to fill: %s" % ", ".join(gaps[:5]))
+    return notes
+
+
+def _id_key(i: str):
+    return (i[0], int(i[1:]) if i[1:].isdigit() else 0)
+
+
+# ---------------------------------------------------------------------------
+# Metrics and voice profile
+# ---------------------------------------------------------------------------
+
+_CONTRACTION_RE = re.compile(
+    r"\b\w+n['’]t\b|\b\w+['’](?:re|ve|ll|d|m)\b"
+    r"|\b(?:it|he|she|that|there|here|what|who|where|how|let|this)['’]s\b",
+    re.IGNORECASE,
+)
+_FIRST_PERSON = re.compile(r"\b(?:I|me|my|mine|myself|we|us|our|ours|ourselves)\b|\bI['’](?:m|ve|ll|d)\b")
+_SECOND_PERSON = re.compile(r"\b(?:you|your|yours|yourself|yourselves)\b", re.IGNORECASE)
+_HEDGES = re.compile(
+    r"\b(?:I\s+think|I\s+guess|I\s+suspect|I\s+suppose|I\s+reckon|I['’]m\s+not\s+sure|probably|maybe|perhaps"
+    r"|sort\s+of|kind\s+of|a\s+bit|seems?|seemed|likely|unlikely|possibly|might|tends?\s+to|roughly)\b",
+    re.IGNORECASE,
+)
+_STANCE = re.compile(
+    r"\b(?:really|just|actually|very|pretty|quite|totally|definitely|of\s+course|surely|honestly|frankly)\b",
+    re.IGNORECASE,
+)
+_LIST_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+
+
+def _per(n: int, d: int, scale: int = 100) -> float:
+    return round(scale * n / d, 2) if d else 0.0
+
+
+def _cv(values: list):
+    if len(values) < 2:
+        return None
+    mean = statistics.mean(values)
+    return round(statistics.pstdev(values) / mean, 2) if mean else None
+
+
+def _prose_paragraphs(prose: str) -> list:
+    """Paragraphs that are running prose, not lists or tables."""
+    out = []
+    for _, para in paragraphs(prose):
+        lines = [l for l in para.split("\n") if l.strip()]
+        if not lines:
+            continue
+        if sum(1 for l in lines if _LIST_LINE.match(l) or l.lstrip().startswith("|")) * 2 >= len(lines):
+            continue
+        out.append(para)
+    return out
+
+
+def _repeated_openers(prose: str) -> list:
+    found = []
+    for para in _prose_paragraphs(prose):
+        run_word, run, first = None, 0, ""
+        for sent in sentences(para):
+            w = (words(sent)[:1] or [""])[0].lower()
+            if w and w == run_word:
+                run += 1
+            else:
+                if run >= _run_needed(run_word):
+                    found.append((run_word, first))
+                run_word, run, first = w, 1, sent
+        if run >= _run_needed(run_word):
+            found.append((run_word, first))
+    return found
+
+
+def _run_needed(word) -> int:
+    # Personal writing often runs "I ... I ... I", so pronouns and articles
+    # need a longer run before it is worth a look.
+    return 5 if word in {"i", "we", "he", "she", "it", "they", "you", "the", "a"} else 3
+
+
+def style_metrics(prose: str) -> dict:
+    sents = sentences(prose)
+    lens = [len(words(s)) for s in sents]
+    body = " ".join(sents)
+    wlist = words(body)
+    wc = len(wlist)
+    letters = [len(w) for w in wlist if not w[0].isdigit()]
+    em = prose.count("—") + len(re.findall(r"\s--\s", prose))
+    en_hinge = len(re.findall(r"(?<!\d)\s–\s(?!\d)", prose))
+    para_words = [len(words(p)) for p in _prose_paragraphs(prose)]
+    varied = len(re.findall(r"[;()?!—–]|:(?!//)", body))
+    mean = statistics.mean(lens) if lens else 0.0
+    return {
+        "words": wc,
+        "sentences": len(lens),
+        "paragraphs": len(para_words),
+        "sentence_mean": round(mean, 1),
+        "sentence_median": round(statistics.median(lens), 1) if lens else 0.0,
+        "sentence_cv": _cv(lens),
+        "short_sentence_share": round(sum(1 for n in lens if n < 8) / len(lens), 2) if lens else 0.0,
+        "long_sentence_share": round(sum(1 for n in lens if n > 30) / len(lens), 2) if lens else 0.0,
+        "paragraph_cv": _cv(para_words),
+        "mean_word_length": round(statistics.mean(letters), 2) if letters else 0.0,
+        "em_dashes": em,
+        "en_dash_hinges": en_hinge,
+        "em_dashes_per_1000": round(1000 * em / wc, 1) if wc else 0.0,
+        "varied_punctuation": varied,
+        "emoji": len(_EMOJI_RE.findall(prose)),
+        "repeated_openers": _repeated_openers(prose),
+    }
+
+
+def profile(text: str) -> dict:
+    prose = prepare(text).prose
+    m = style_metrics(prose)
+    wc = m["words"] or 1
+    sc = m["sentences"] or 1
+    sents = sentences(prose)
+    body = " ".join(sents)
+    m.update(
+        {
+            "contractions_per_100w": _per(len(_CONTRACTION_RE.findall(body)), wc),
+            "first_person_per_100w": _per(len(_FIRST_PERSON.findall(body)), wc),
+            "second_person_per_100w": _per(len(_SECOND_PERSON.findall(body)), wc),
+            "hedges_per_100w": _per(len(_HEDGES.findall(body)), wc),
+            "stance_words_per_100w": _per(len(_STANCE.findall(body)), wc),
+            "questions_per_100s": _per(body.count("?"), sc),
+            "exclamations_per_100s": _per(body.count("!"), sc),
+            "parentheses_per_100s": _per(body.count("("), sc),
+            "semicolons_per_100s": _per(body.count(";"), sc),
+            "colons_per_100s": _per(len(re.findall(r":(?!//)", body)), sc),
+            "openers": _openers(sents),
+        }
+    )
+    return m
+
+
+def _openers(sents: list) -> dict:
+    kinds = {"pronoun": 0, "conjunction": 0, "article": 0, "other": 0}
+    for s in sents:
+        w = (words(s)[:1] or [""])[0].lower()
+        if w in {"i", "we", "you", "he", "she", "it", "they", "this", "that", "these", "those"}:
+            kinds["pronoun"] += 1
+        elif w in {"and", "but", "so", "or", "yet", "because"}:
+            kinds["conjunction"] += 1
+        elif w in {"the", "a", "an"}:
+            kinds["article"] += 1
+        else:
+            kinds["other"] += 1
+    n = len(sents) or 1
+    return {k: round(v / n, 2) for k, v in kinds.items()}
+
+
+# ---------------------------------------------------------------------------
+# Compare: voice drift and fact preservation
+# ---------------------------------------------------------------------------
+
+# Measures that move together when an edit pulls a writer towards model house
+# style: fewer contractions, first person, hedges and stance words, and longer
+# words. "any" means a big move in either direction is worth a look.
+DRIFT_KEYS = [
+    ("contractions_per_100w", "down"),
+    ("first_person_per_100w", "down"),
+    ("hedges_per_100w", "down"),
+    ("stance_words_per_100w", "down"),
+    ("mean_word_length", "up"),
+    ("sentence_mean", "any"),
+    ("questions_per_100s", "any"),
+    ("exclamations_per_100s", "any"),
+    ("parentheses_per_100s", "any"),
+]
+
+_MONTHS = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?"
+    r"|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+_DAYS = r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)"
+_DATE_RE = re.compile(
+    r"\b(?:\d{1,2}(?:st|nd|rd|th)?\s+" + _MONTHS + r"(?:\s+\d{4})?|" + _MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?"
+    r"|" + _DAYS + r"|Q[1-4](?:\s+\d{4})?)\b"
+)
+_NUMBER_RE = re.compile(r"(?<![\w.])([$£€])?(\d[\d,]*(?:\.\d+)?)(\s?(?:%|per\s?cent\b|percent\b))?")
+_NUMBER_WORDS = {
+    "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30,
+    "forty": 40, "fifty": 50, "hundred": 100, "thousand": 1000, "dozen": 12,
+}
+_NUMBER_WORD_RE = re.compile(r"\b(?:" + "|".join(_NUMBER_WORDS) + r")\b", re.IGNORECASE)
+_QUOTE_RE = re.compile(r"\"([^\"\n]{3,160})\"")
+_CODE_RE = re.compile(r"`([^`\n]+)`")
+_VERSION_RE = re.compile(r"\bv?\d+\.\d+(?:\.\d+)+\b|\bv\d+(?:\.\d+)?\b")
+_NAME_RE = re.compile(r"\b[A-Z][a-zA-Z0-9]*[a-z0-9][a-zA-Z0-9]*(?:[ -][A-Z][a-zA-Z0-9]+)*\b|\b[A-Z]{2,}[0-9]*\b")
+_COMMON_CAPS = {
+    "I", "The", "A", "An", "This", "That", "It", "We", "You", "They", "He", "She", "If", "In", "On",
+    "At", "For", "And", "But", "So", "Or", "To", "Our", "My", "Your", "Its", "Their", "There", "Here",
+    "What", "When", "Where", "Why", "How", "Who", "Please", "Thanks", "Hi", "Hello", "Dear", "Yes", "No",
+    "OK", "AI", "FAQ", "PS", "TL", "DR", "TLDR", "UK", "US", "EU",
+}
+
+
+# Common words that start sentences. A capitalised first word that is not on
+# this list is treated as a possible name, so an invented company or person at
+# the start of a sentence still shows up in compare.
+_COMMON_OPENERS = set(
+    """a about above after again against all also although always an and another any anyone anything are as
+    at be because before being below best better between both but by can could did do does doing done down
+    during each either even every everyone everything few first for from further get gets getting give go
+    going had has have having he her here hers him his how however i if in instead into is it its just keep
+    last later let like make many may maybe me more most much must my never next no none nor not nothing now
+    of off often on once one only or other others our out over own perhaps please rather read run see she
+    should since so some someone something soon start still such take than thank thanks that the their them
+    then there these they this those though through to today together tomorrow too try two under unless until
+    up us use used using very was we well were what whatever when where whether which while who whoever why
+    will with within without would yes yesterday yet you your yours open log click select choose set check
+    add remove update install note see sign send ask call email write""".split()
+)
+
+
+def _norm_quotes(text: str) -> str:
+    return (
+        text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+        .replace(" ", " ")
+    )
+
+
+def _numbers(text: str) -> dict:
+    """Map a comparable key to the first way the text wrote each number."""
+    out = {}
+    for m in _NUMBER_RE.finditer(text):
+        cur, digits, pct = m.group(1), m.group(2), m.group(3)
+        try:
+            value = float(digits.replace(",", ""))
+        except ValueError:
+            continue
+        key = ("%g" % value) + ("%" if pct else "")
+        out.setdefault(key, m.group(0).strip())
+    for m in _NUMBER_WORD_RE.finditer(text):
+        key = "%g" % _NUMBER_WORDS[m.group(0).lower()]
+        out.setdefault(key, m.group(0))
+    return out
+
+
+def anchors(text: str) -> dict:
+    """Facts that a rewrite should keep: numbers, dates, names, quotes, code, links."""
+    prep = prepare(_norm_quotes(text), keep_quotes=True)
+    prose, raw = prep.prose, prep.raw
+    names, openers = set(), set()
+    for sent in sentences(prose):
+        for m in _NAME_RE.finditer(sent):
+            name = m.group(0)
+            if name in _COMMON_CAPS or re.fullmatch(_MONTHS + "|" + _DAYS, name):
+                continue
+            # The first word of a sentence is capitalised anyway, so it counts
+            # as a name only when it is not a common word.
+            if m.start() == 0 or sent[: m.start()].strip() in {'"', "'", "(", "*", "**"}:
+                first = name.split()[0]
+                if first.lower() in _COMMON_OPENERS:
+                    rest = name[len(first):].strip()
+                    if rest:
+                        names.add(rest)
+                    continue
+                # A lone capitalised first word is usually an ordinary word
+                # ("Eventually", "Fixes"), so only a run of capitalised words
+                # counts, and only to spot new names, never lost ones.
+                if " " in name:
+                    openers.add(name)
+                continue
+            names.add(name)
+    return {
+        "numbers": _numbers(prose),
+        "dates": sorted({m.group(0) for m in _DATE_RE.finditer(prose)}),
+        "names": sorted(names),
+        "opening_names": sorted(openers - names),
+        "quotes": sorted({m.group(1).strip() for m in _QUOTE_RE.finditer(prose)}),
+        "code": sorted({m.group(1) for m in _CODE_RE.finditer(raw)}),
+        "links": sorted(set(_URL_RE.findall(raw))),
+        "versions": sorted(set(_VERSION_RE.findall(prose))),
+    }
+
+
+def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
+    """Anchors in a that b does not contain."""
+    out = {}
+    low = b_raw.lower()
+    gone = [shown for key, shown in a["numbers"].items() if key not in b["numbers"]]
+    if gone:
+        out["numbers"] = gone
+    for kind in ("dates", "names"):
+        gone = [x for x in a[kind] if x.lower() not in low]
+        if gone:
+            out[kind] = gone
+    for kind in ("quotes", "code", "links", "versions"):
+        gone = [x for x in a[kind] if x not in b_raw]
+        if gone:
+            out[kind] = gone
+    return out
+
+
+def compare(old: str, new: str, context: str = "") -> dict:
+    """Compare a source with its rewrite.
+
+    context is extra source material, such as the user's brief: facts in it
+    are not counted as new, but it does not affect the voice measures.
+    """
+    p_old, p_new = profile(old), profile(new)
+    drift = []
+    for key, direction in DRIFT_KEYS:
+        a, b = p_old.get(key) or 0, p_new.get(key) or 0
+        if a == 0 and b == 0:
+            continue
+        if key == "mean_word_length":
+            flag = b - a >= 0.25
+        else:
+            floor = 0.5 if key.endswith(("_100w", "_100s")) else 1.0
+            moved = abs(b - a) / max(abs(a), floor) > 1 / 3
+            flag = moved and (direction == "any" or (direction == "down") == (b < a))
+        drift.append({"metric": key, "before": a, "after": b, "flag": flag})
+
+    a_old, a_new = anchors(old), anchors(new)
+    a_ctx = anchors(old + "\n\n" + context) if context else a_old
+    old_raw = prepare(_norm_quotes(old + "\n\n" + context), keep_quotes=True).raw
+    new_raw = prepare(_norm_quotes(new), keep_quotes=True).raw
+    missing = _diff_anchors(a_old, a_new, new_raw)
+    a_new_all = dict(a_new, names=sorted(set(a_new["names"]) | set(a_new["opening_names"])))
+    added = _diff_anchors(a_new_all, a_ctx, old_raw)
+    added.pop("code", None)
+    s_old, s_new = scan(old), scan(new)
+    return {
+        "words": {
+            "before": p_old["words"],
+            "after": p_new["words"],
+            "ratio": round(p_new["words"] / p_old["words"], 2) if p_old["words"] else None,
+        },
+        "drift": drift,
+        "missing": missing,
+        "added": added,
+        "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
+        "patterns": {"before": len(s_old["patterns"]), "after": len(s_new["patterns"])},
+        "artefacts_after": s_new["artefacts"],
+        "patterns_after": s_new["patterns"],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+
+
+def _read(path: str) -> str:
+    if path == "-":
+        return sys.stdin.read()
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _fmt_metrics(m: dict, keys: list) -> list:
+    out = []
+    for k in keys:
+        if k in m and m[k] is not None:
+            out.append("  %-28s %s" % (k.replace("_", " "), m[k]))
+    return out
+
+
+def render_scan(res: dict, path: str) -> str:
+    out = []
+    a, p = res["artefacts"], res["patterns"]
+    out.append("%s: %d artefact(s), %d pattern hit(s), %d cluster(s)" % (path, len(a), len(p), len(res["clusters"])))
+    if a:
+        out.append("")
+        out.append("Artefacts (remove these; one is enough evidence):")
+        for f in a:
+            out.append("  %d:%d  %s %s  %s" % (f["line"], f["col"], f["id"], f["name"], json.dumps(f["text"], ensure_ascii=True)))
+    if p:
+        out.append("")
+        out.append("Pattern hits (places to look, not verdicts):")
+        for f in p:
+            out.append("  %d:%d  %s %s  %s" % (f["line"], f["col"], f["id"], f["name"], json.dumps(f["text"], ensure_ascii=False)))
+    if res["clusters"]:
+        out.append("")
+        out.append("Clusters (%d+ different patterns in one paragraph):" % CLUSTER_MIN_IDS)
+        for c in res["clusters"]:
+            extra = (" (" + ", ".join(c["tier1_words"]) + ")") if c["tier1_words"] else ""
+            out.append("  paragraph at line %d: %s%s" % (c["line"], " ".join(c["ids"]), extra))
+    out.append("")
+    out.append("Metrics:")
+    out.extend(
+        _fmt_metrics(
+            res["metrics"],
+            ["words", "sentences", "sentence_mean", "sentence_cv", "paragraph_cv", "em_dashes_per_1000", "varied_punctuation", "tricolons", "tier1_per_1000", "tier2_per_1000", "emoji"],
+        )
+    )
+    if res["notes"]:
+        out.append("")
+        out.extend("Note: " + n for n in res["notes"])
+    return "\n".join(out)
+
+
+def render_profile(m: dict, path: str) -> str:
+    out = [path + ":"]
+    out.extend(_fmt_metrics(m, [k for k in m if k not in ("openers", "repeated_openers")]))
+    out.append("  %-28s %s" % ("openers", ", ".join("%s %s" % kv for kv in m["openers"].items())))
+    return "\n".join(out)
+
+
+def render_compare(res: dict) -> str:
+    out = []
+    w = res["words"]
+    out.append("Words: %s -> %s (ratio %s)" % (w["before"], w["after"], w["ratio"]))
+    out.append("Artefacts: %d -> %d   Pattern hits: %d -> %d" % (res["artefacts"]["before"], res["artefacts"]["after"], res["patterns"]["before"], res["patterns"]["after"]))
+    out.append("")
+    if res["missing"]:
+        out.append("Missing from the rewrite (check each was meant to go):")
+        for kind, items in res["missing"].items():
+            out.append("  %s: %s" % (kind, "; ".join(items)))
+    else:
+        out.append("Missing from the rewrite: nothing")
+    if res["added"]:
+        out.append("New in the rewrite (each needs a source, or it is an invention):")
+        for kind, items in res["added"].items():
+            out.append("  %s: %s" % (kind, "; ".join(items)))
+    else:
+        out.append("New in the rewrite: nothing")
+    out.append("")
+    out.append("Voice drift (flag = moved more than a third in the direction of model house style):")
+    for d in res["drift"]:
+        out.append("  %-26s %6s -> %-6s %s" % (d["metric"].replace("_", " "), d["before"], d["after"], "FLAG" if d["flag"] else ""))
+    if res["artefacts_after"] or res["patterns_after"]:
+        out.append("")
+        out.append("Still in the rewrite:")
+        for f in res["artefacts_after"] + res["patterns_after"]:
+            out.append("  %d:%d  %s %s  %s" % (f["line"], f["col"], f["id"], f["name"], json.dumps(f["text"], ensure_ascii=False)))
+    return "\n".join(out)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="bluepencil", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("scan", help="find artefacts and pattern hits")
+    s.add_argument("file")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--quotes", action="store_true", help="also scan block quotes")
+    s.add_argument("--plain", action="store_true", help="the destination does not render markdown")
+    s.add_argument("--fail-on", choices=["artefacts", "patterns", "none"], default="none")
+    p = sub.add_parser("profile", help="voice profile of one text")
+    p.add_argument("file")
+    p.add_argument("--json", action="store_true")
+    c = sub.add_parser("compare", help="compare a source and its rewrite")
+    c.add_argument("old")
+    c.add_argument("new")
+    c.add_argument("--json", action="store_true")
+    c.add_argument("--fail-on", choices=["missing", "added", "none"], default="none")
+    args = ap.parse_args(argv)
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    if args.cmd == "scan":
+        res = scan(_read(args.file), keep_quotes=args.quotes, plain=args.plain)
+        print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_scan(res, args.file))
+        if args.fail_on == "artefacts" and res["artefacts"]:
+            return 1
+        if args.fail_on == "patterns" and (res["artefacts"] or res["patterns"]):
+            return 1
+        return 0
+    if args.cmd == "profile":
+        res = profile(_read(args.file))
+        print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_profile(res, args.file))
+        return 0
+    res = compare(_read(args.old), _read(args.new))
+    print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_compare(res))
+    if args.fail_on == "missing" and res["missing"]:
+        return 1
+    if args.fail_on == "added" and res["added"]:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

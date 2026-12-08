@@ -1,0 +1,1 @@
+I cut the stock phrases and the balanced scaffolding and kept every fact and the hedge on the last sentence. No edit can guarantee a GPTZero score, and detectors also misjudge human writing, so keep your drafts as evidence of your process.

@@ -1,0 +1,1 @@
+This study examines the relationship between sleep duration and working memory. Participants (n = 84) were randomly assigned to a 5-hour or an 8-hour sleep condition. Results suggest that restricted sleep may impair performance on the n-back task, although the effect was smaller in participants over 50.

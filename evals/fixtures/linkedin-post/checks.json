@@ -1,0 +1,26 @@
+{
+  "brief": "Clean up my LinkedIn post so it sounds like me and not like a template. Keep my story.",
+  "mode": "strict",
+  "genre": "social",
+  "required": [
+    "quit",
+    "two hours",
+    "manager",
+    "gym"
+  ],
+  "required_regex": [
+    "\\bI\\b"
+  ],
+  "banned": [
+    "Here's what nobody tells you",
+    "The result?",
+    "Agree?",
+    "👇",
+    "😮"
+  ],
+  "banned_regex": [
+    "No more [^.\\n]+\\. No more"
+  ],
+  "no_new_facts": true,
+  "max_words_ratio": 1.1
+}

@@ -1,0 +1,10 @@
+{
+  "brief": "Clean this up for the library newsletter. It was pasted from a chatbot.",
+  "mode": "strict",
+  "genre": "newsletter",
+  "required": ["Riverside", "12 April", "40", "9am", "7pm", "https://example.org/library-news"],
+  "required_regex": ["six[- ]weeks?"],
+  "banned": ["Certainly", "revised version", "I hope this helps", "Let me know", "utm_source", "turn0search0"],
+  "banned_ids": ["A1", "A2", "A3", "A4"],
+  "no_new_facts": true
+}

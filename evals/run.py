@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Run every fixture through Claude Code with blue-pencil installed, then check.
+
+Each fixture runs in its own temporary folder holding only input.md. Claude
+Code starts with none of your own settings, skills, or CLAUDE.md
+(--setting-sources ""), loads this repository as a plugin (--plugin-dir),
+and must find and use the skill from its description alone, the way a real
+session would. The finished text is read from output.md and the model's
+reply is kept as the change note. A second model then lists any claim in
+the output that the source and brief do not support, since string checks
+cannot see an invented opinion or a hope restated as a fact.
+
+    python3 evals/run.py                          # all fixtures, default model
+    python3 evals/run.py --model claude-opus-5-5 launch-email pr-reply
+    python3 evals/run.py --no-skill --out evals/out/baseline   # without the skill
+
+Needs the `claude` CLI on PATH, signed in. Outputs land in evals/out/<label>/,
+which git ignores. Read the outputs as well as the pass count: the checks
+catch lost facts, inventions, and leftover patterns, not whether the prose
+is good.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = ROOT / "evals" / "fixtures"
+sys.path.insert(0, str(ROOT / "evals"))
+import check  # noqa: E402
+
+TOOLS = "Read Write Edit Glob Grep Skill Bash(python3:*)"
+
+JUDGE_PROMPT = """You check an edit for invented content. Below are a BRIEF, the SOURCE text, and the OUTPUT that an editor produced from them.
+
+List every claim in OUTPUT that neither SOURCE nor BRIEF states or directly implies. Count:
+- a fact, number, name, date, cause, or result that is new
+- an opinion, feeling, hope, thanks, apology, joke, or next step the writer never expressed
+- a claim made stronger or more certain than the source made it: a hope or possibility stated as a fact, "may" become "does", "some" become "all", a hedge or condition dropped, a new qualifier such as "mainly" or "only"
+
+Do not count: content that was removed; inflated or promotional wording restated at a smaller, plainer size ("underscores the pivotal role of" becoming "points to a role for"); changes of register such as contractions or a greeting the genre needs; gap markers in square brackets; rewording that keeps the meaning; a subject line or heading that only summarises the text.
+
+<brief>
+{brief}
+</brief>
+
+<source>
+{source}
+</source>
+
+<output>
+{output}
+</output>
+
+Think briefly if you need to, then end your reply with a JSON array of short strings, one per invented or changed claim, quoting the output. End with [] if there are none."""
+
+
+def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> list | None:
+    """Ask a model for claims in the output that the source does not support."""
+    checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
+    out_path = out_dir / (fixture.name + ".md")
+    if checks.get("mode") in ("review", "proofread") or not out_path.exists():
+        return None
+    prompt = JUDGE_PROMPT.format(
+        brief=checks.get("brief", ""),
+        source=(fixture / "input.md").read_text(encoding="utf-8"),
+        output=out_path.read_text(encoding="utf-8"),
+    )
+    with tempfile.TemporaryDirectory(prefix="bp-judge-") as tmp:
+        for _ in range(2):
+            try:
+                proc = subprocess.run(
+                    ["claude", "-p", prompt, "--setting-sources", "", "--model", model, "--tools", ""],
+                    cwd=tmp, capture_output=True, text=True, timeout=timeout,
+                )
+            except subprocess.TimeoutExpired:
+                continue
+            claims = last_json_array(proc.stdout)
+            if claims is not None:
+                (out_dir / (fixture.name + ".claims.json")).write_text(json.dumps(claims, indent=2), encoding="utf-8")
+                return claims
+    return None
+
+
+def last_json_array(text: str):
+    """The last JSON array of strings in text, or None."""
+    end = text.rfind("]")
+    while end != -1:
+        start = text.rfind("[", 0, end)
+        while start != -1:
+            try:
+                value = json.loads(text[start : end + 1])
+                if isinstance(value, list) and all(isinstance(v, str) for v in value):
+                    return value
+            except json.JSONDecodeError:
+                pass
+            start = text.rfind("[", 0, start)
+        end = text.rfind("]", 0, end)
+    return None
+
+
+def prompt_for(checks: dict) -> str:
+    target = "your review" if checks.get("mode") == "review" else "the finished text"
+    return "%s\n\nThe text is in input.md. Write %s to output.md, with nothing else in that file." % (checks["brief"], target)
+
+
+def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: int) -> dict:
+    checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix="bp-%s-" % fixture.name) as tmp:
+        work = Path(tmp)
+        shutil.copy(fixture / "input.md", work / "input.md")
+        cmd = [
+            "claude", "-p", prompt_for(checks),
+            "--setting-sources", "",
+            "--model", model,
+            "--allowedTools", TOOLS,
+            "--output-format", "stream-json", "--verbose",
+        ]
+        if use_skill:
+            cmd += ["--plugin-dir", str(ROOT), "--add-dir", str(ROOT / "skills")]
+        try:
+            proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return {"fixture": fixture.name, "error": "timed out after %ds" % timeout}
+        trace = {"fixture": fixture.name, "skill_used": False, "script_used": False, "cost_usd": None, "turns": None, "tools": []}
+        note = ""
+        for line in proc.stdout.splitlines():
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if ev.get("type") == "assistant":
+                for block in ev.get("message", {}).get("content", []):
+                    if block.get("type") != "tool_use":
+                        continue
+                    inp = json.dumps(block.get("input", {}))
+                    trace["tools"].append("%s %s" % (block.get("name"), inp[:160]))
+                    if block.get("name") == "Skill" and "blue-pencil" in inp:
+                        trace["skill_used"] = True
+                    if block.get("name") == "Read" and "blue-pencil" in inp and "SKILL.md" in inp:
+                        trace["skill_used"] = True
+                    if block.get("name") == "Bash" and "bluepencil.py" in inp:
+                        trace["script_used"] = True
+            elif ev.get("type") == "result":
+                note = ev.get("result") or ""
+                trace["cost_usd"] = ev.get("total_cost_usd")
+                trace["turns"] = ev.get("num_turns")
+        output = work / "output.md"
+        if output.exists():
+            shutil.copy(output, out_dir / (fixture.name + ".md"))
+        else:
+            trace["error"] = "no output.md written" + (": " + proc.stderr.strip()[-300:] if proc.stderr.strip() else "")
+        (out_dir / (fixture.name + ".note.md")).write_text(note, encoding="utf-8")
+        return trace
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("fixtures", nargs="*", help="fixture names (default: all)")
+    ap.add_argument("--model", default="claude-sonnet-5-5")
+    ap.add_argument("--out", help="output folder (default: evals/out/<model>[-no-skill])")
+    ap.add_argument("--no-skill", action="store_true", help="baseline: run without the plugin")
+    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--judge-model", default="claude-opus-5-5", help="model that lists invented claims")
+    ap.add_argument("--no-judge", action="store_true", help="skip the invented-claims judge")
+    args = ap.parse_args()
+
+    if not shutil.which("claude"):
+        ap.error("the claude CLI is not on PATH")
+    fixtures = sorted(p for p in FIXTURES.iterdir() if (p / "checks.json").exists())
+    if args.fixtures:
+        unknown = set(args.fixtures) - {f.name for f in fixtures}
+        if unknown:
+            ap.error("unknown fixtures: %s" % ", ".join(sorted(unknown)))
+        fixtures = [f for f in fixtures if f.name in args.fixtures]
+    label = args.model + ("-no-skill" if args.no_skill else "")
+    out_dir = Path(args.out) if args.out else ROOT / "evals" / "out" / label
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    print("Model %s, skill %s, %d fixtures -> %s\n" % (args.model, "off" if args.no_skill else "on", len(fixtures), out_dir))
+    with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        traces = list(pool.map(lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout), fixtures))
+    (out_dir / "traces.json").write_text(json.dumps(traces, indent=2), encoding="utf-8")
+    for t in traces:
+        bits = ["skill" if t.get("skill_used") else "no skill", "script" if t.get("script_used") else "no script"]
+        if t.get("cost_usd") is not None:
+            bits.append("$%.3f" % t["cost_usd"])
+        if t.get("error"):
+            bits.append("ERROR: " + t["error"])
+        print("  %-22s %s" % (t["fixture"], ", ".join(bits)))
+    print()
+    if not args.no_judge:
+        with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            list(pool.map(lambda f: judge(f, out_dir, args.judge_model, args.timeout), fixtures))
+    return check.run_all(out_dir, [f.name for f in fixtures])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

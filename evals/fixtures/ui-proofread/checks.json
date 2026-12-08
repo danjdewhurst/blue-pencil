@@ -1,0 +1,6 @@
+{
+  "brief": "Fix the spelling in this settings label.",
+  "mode": "proofread",
+  "genre": "ui",
+  "expected": "Receive notifications when someone comments on your post"
+}

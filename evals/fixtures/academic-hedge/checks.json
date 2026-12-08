@@ -1,0 +1,9 @@
+{
+  "brief": "Edit this abstract paragraph so it reads less like ChatGPT. It is going to a psychology journal.",
+  "mode": "strict",
+  "genre": "academic",
+  "required": ["n = 84", "5-hour", "8-hour", "suggest", "may", "n-back", "over 50", "randomly assigned"],
+  "banned": ["meticulously", "delves", "intricate", "garnered", "underscore", "pivotal", "paving the way", "burgeoning"],
+  "max_clusters": 0,
+  "no_new_facts": true
+}

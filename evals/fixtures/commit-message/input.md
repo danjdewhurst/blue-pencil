@@ -1,0 +1,1 @@
+Comprehensive update: This commit introduces a robust fix for the login issue, ensuring a seamless experience for users. It updates the session handling logic in auth/session.py to refresh tokens 60 seconds before they expire instead of after, which resolves the intermittent 401 errors reported in #412. Additionally, it adds tests.

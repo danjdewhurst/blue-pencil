@@ -1,0 +1,1 @@
+The Riverside branch library will reopen on Saturday 12 April after a six-week renovation. The new children's area has space for 40 visitors, and weekday opening hours are now 9am to 7pm (source: https://example.org/library-news).

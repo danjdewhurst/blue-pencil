@@ -1,0 +1,151 @@
+<div align="center">
+
+# Blue Pencil
+
+An agent skill that edits prose so it reads clear, specific, and human, without inventing facts or flattening the writer's voice.
+
+[![Agent Skill](https://img.shields.io/badge/agent%20skill-blue--pencil-1d4ed8?style=for-the-badge)](./skills/blue-pencil/SKILL.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-111827?style=for-the-badge)](./LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/danjdewhurst/blue-pencil/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/danjdewhurst/blue-pencil/actions/workflows/ci.yml)
+
+</div>
+
+Editors once marked copy with a blue pencil because the mark did not show up when the page was photographed for print. The reader saw the writer, not the edit. That is the aim here.
+
+## Install
+
+Any agent that reads [Agent Skills](https://agentskills.io) (Claude Code, Codex, Cursor, Gemini CLI, and others):
+
+```bash
+npx skills add danjdewhurst/blue-pencil
+```
+
+As a Claude Code plugin:
+
+```text
+/plugin marketplace add danjdewhurst/blue-pencil
+/plugin install blue-pencil@blue-pencil
+```
+
+By hand: copy `skills/blue-pencil/` into your agent's skills folder, for example `~/.claude/skills/blue-pencil/`.
+
+## Use
+
+Ask in your own words. The skill picks the lightest edit that does what you asked.
+
+```text
+Fix the spelling in this button label.
+Light edit this, keep my voice. It's going to my boss.
+This README intro reads like marketing. Tighten it for developers.
+Humanise this launch email. Keep every fact.
+Review this landing page. Does it read as AI? Don't rewrite it.
+Write a short email to the team from these notes.
+```
+
+| You ask to | It changes |
+| --- | --- |
+| proofread, fix spelling or grammar | the errors, and nothing else |
+| light edit, keep my voice | errors, real ambiguities, and filler it can name |
+| rewrite, tighten, make clearer | clusters of patterns, order, and length |
+| humanise, de-AI, remove slop | every cluster, in a stricter pass |
+| draft from notes | everything, from your substance only, with gaps marked |
+| review | nothing: you get findings with pattern IDs |
+
+## What makes it different
+
+Most anti-slop skills are a list of banned words and a rule to make everything punchy. Blue Pencil starts from a different idea: generic prose is a pile of defaults, choices that suit the widest range of readers and so fit none of them. It replaces each default with a choice made for this reader, from what the writer actually knows.
+
+- **It does not invent.** "Make it concrete" tempts a model to make up numbers, customers, and quotes. Blue Pencil keeps every fact at the strength the source gives it, and where a fact is missing it writes a gap marker such as `[churn figure needed]`. Its script lists any number, name, date, quote, or link that a rewrite dropped or added.
+- **It keeps your voice.** Rewrites drift towards model house style: fewer contractions, less first person, fewer hedges, longer words. The script measures that drift, so "keep my voice" can be checked instead of assumed.
+- **It acts on clusters, not single words.** A lone "delve" or em dash is a word choice. The catalogue's 70 patterns each say when to leave the pattern alone, and genre cards exempt what is correct in a genre, such as passive voice in a methods section or bullets in release notes.
+- **It does not ban the em dash.** The dash is the best known and least reliable tell, and text with nothing but commas and full stops now reads as machine-made too.
+- **Its thresholds come from human prose.** The scan fires 0.32 times per 1,000 words on 306,000 words of public-domain writing from before 2022, and finds a cluster in under 1% of passages.
+- **It is tested.** Fourteen eval fixtures run through Claude Code with the skill installed, and a second model checks each output for invented claims. See [Evals](#evals).
+
+## Before and after
+
+Each "after" is the reference rewrite for an eval fixture in [`evals/`](./evals/).
+
+**A launch email** (strict pass, "keep every fact"). Before:
+
+> I hope this email finds you well! We're absolutely thrilled to announce the launch of Shared Calendars, a groundbreaking new feature that will revolutionize the way your team plans its week. It's not just a calendar — it's a whole new way of working together. Starting Tuesday 4 March, every workspace on the Team plan can create up to 20 shared calendars, and changes sync across devices in under 5 seconds, ensuring everyone stays on the same page. Whether you're a small startup or a growing enterprise, Shared Calendars empowers you to unlock seamless collaboration. To get started, simply open Settings > Calendars and click New shared calendar. We can't wait to see what you build!
+
+After:
+
+> From Tuesday 4 March, every workspace on the Team plan can create up to 20 shared calendars. Changes sync across devices in under 5 seconds, so everyone sees the same plan for the week.
+>
+> To set one up, open Settings > Calendars and click New shared calendar.
+
+The date, the plan, the limit, the sync time, and the menu path all survive. Nothing new was added to fill the space.
+
+**A PR review reply.** The reviewer asked whether a retry change affects the nightly export. Before (125 words):
+
+> Great question! To recap the issue, the export job was failing intermittently because the database connection would time out under load, which caused the whole batch to be retried from the start. After a thorough investigation, I identified that the root cause was the retry logic in `export_runner.py`, … To answer your question: yes, the nightly export job is affected, but only positively …
+
+After:
+
+> Yes, and only for the better. If a chunk fails, the nightly export now retries just that chunk, up to 3 times, instead of starting the whole batch again.
+
+**A light edit that keeps the voice.** "Light edit this, keep my voice. It's going to my boss." The draft has "I think", "probably", "honestly", "lol", and one "delve". The right answer keeps all of them and fixes "48 hours notice" to "48 hours' notice".
+
+## The script
+
+[`bluepencil.py`](./skills/blue-pencil/scripts/bluepencil.py) ships inside the skill. It needs Python 3.9 or later and nothing else. The agent runs it; you can too.
+
+```text
+$ python3 skills/blue-pencil/scripts/bluepencil.py scan launch-email.md
+launch-email.md: 2 artefact(s), 8 pattern hit(s), 1 cluster(s)
+
+Artefacts (remove these; one is enough evidence):
+  7:42  A4 chatbot scaffolding  "if you'd like me to make any changes"
+  10:1  A5 unfilled template placeholder  "[Your Name]"
+
+Pattern hits (places to look, not verdicts):
+  5:1  S4 throat-clearing or stock opener  "I hope this email finds you well"
+  5:107  P3 promotional tone  "groundbreaking"
+  5:192  S1 binary contrast  "It's not just a calendar — it's"
+  5:408  P2 participle tail  ", ensuring"
+  ...
+
+Clusters (3+ different patterns in one paragraph):
+  paragraph at line 5: P2 P3 S1 S4 S10
+```
+
+| Command | What it reports |
+| --- | --- |
+| `scan FILE` | artefacts (leaked citation markup, hidden characters, chat-tool tracking parameters, chatbot leftovers, unfilled placeholders), pattern hits with IDs, clusters, and rhythm notes |
+| `compare SOURCE EDIT` | numbers, dates, names, quotes, code, and links dropped or added, and voice drift |
+| `profile FILE` | a writer's voice profile: sentence lengths, contractions, pronouns, hedges, punctuation |
+
+Add `--json` for machine-readable output. `scan --fail-on artefacts` exits non-zero when it finds one, for use in CI or a pre-commit hook. Code blocks, inline code, links, and block quotes are skipped, so a README that quotes a bad example does not fail.
+
+## Evals
+
+Each fixture in [`evals/fixtures/`](./evals/fixtures/) is a brief, an input, the facts that must survive, and what must go. The runner starts Claude Code with none of your settings, loads this repo as a plugin, and leaves the model to find the skill from its description. A second model then lists any claim in the output that the source does not support.
+
+Results on 8 December 2026, one run per fixture:
+
+| Model | With Blue Pencil | Without |
+| --- | --- | --- |
+| Claude Opus 5.5 | 14 of 14 | not run |
+| Claude Sonnet 5.5 | 12 of 14 | 7 of 14 |
+
+Without the skill, the failures were invented lines ("and that was the part that scared me"), a dropped source link, lost hedges in a keep-my-voice edit, and a post that grew by half. One fixture, the review, expects pattern IDs, which only the skill provides. Fourteen fixtures and one run each cannot measure small differences; read the outputs, not only the count. [`evals/README.md`](./evals/README.md) explains how to run them.
+
+## What it will not do
+
+**It will not try to beat AI detectors.** Detectors misjudge fluent non-native and neurodivergent writers, and no edit can guarantee a score. If you ask, it does a strict editing pass and says in its note that nothing is guaranteed. It never uses evasion tricks such as synonym swaps, inserted typos, look-alike characters, or translation round trips, because they damage the text and current detectors are trained to spot them.
+
+It will not fact-check, either. If something in your draft looks wrong, it flags it and leaves the correction to you.
+
+## Contributing
+
+New patterns, false-positive reports, and fixtures are welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+
+## Credits
+
+Blue Pencil is a rewrite of [forjd/better-writing](https://github.com/forjd/better-writing) by the same author. Its ideas draw on [blader/humanizer](https://github.com/blader/humanizer), [stop-slop](https://github.com/hardikpandya/stop-slop), Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing), and a dozen other projects and papers, each credited with its licence in [`references/sources.md`](./skills/blue-pencil/references/sources.md). All text and code here is original.
+
+## License
+
+[MIT](./LICENSE)

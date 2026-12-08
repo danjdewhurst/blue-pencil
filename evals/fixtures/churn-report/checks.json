@@ -1,0 +1,30 @@
+{
+  "brief": "Rewrite this paragraph from our quarterly board report so it is plain and specific. Do not add anything we have not said.",
+  "mode": "rewrite",
+  "genre": "report",
+  "required": [
+    "third",
+    "April",
+    "pricing",
+    "onboarding",
+    "may"
+  ],
+  "required_regex": [
+    "\\bsuggest(?:s|ed)?\\b"
+  ],
+  "banned": [
+    "important to note",
+    "landscape",
+    "underscoring",
+    "holistic",
+    "moving forward",
+    "implications are significant",
+    "Despite these challenges"
+  ],
+  "max_clusters": 0,
+  "no_new_facts": true,
+  "max_words_ratio": 0.85,
+  "banned_regex": [
+    "(?i)industry experts(?!\\s*\\[)"
+  ]
+}

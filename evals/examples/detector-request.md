@@ -1,0 +1,1 @@
+Remote work has changed how many offices run. Employees save an average of 72 minutes a day by not commuting, according to a 2023 survey by the University of Chicago. But many managers report that spontaneous collaboration has declined. The future of work will likely be hybrid.

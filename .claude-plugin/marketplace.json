@@ -1,0 +1,17 @@
+{
+  "name": "blue-pencil",
+  "description": "Blue Pencil: a prose editing skill for clear, specific, human writing.",
+  "owner": {
+    "name": "Daniel Dewhurst",
+    "url": "https://github.com/danjdewhurst"
+  },
+  "plugins": [
+    {
+      "name": "blue-pencil",
+      "source": "./",
+      "description": "Edit, review, and draft prose so it reads clear, specific, and human, without inventing facts or flattening the writer's voice.",
+      "version": "0.1.0",
+      "category": "productivity"
+    }
+  ]
+}
