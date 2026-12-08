@@ -15,7 +15,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The release PR is opened with GITHUB_TOKEN, so CI does not run on it.
+  # Test main here, so a red main never cuts a release.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m unittest discover -s tests
+      - run: python evals/check.py --all evals/examples
+
   release-please:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -40,14 +58,16 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
-      - name: Attach the skill as a zip
+      # git archive packs only tracked files and stores symlinks as links, so
+      # nothing outside the skill folder can end up in the zip.
+      - name: Build the skill zip
+        run: git archive --format=zip --prefix=blue-pencil/ -o blue-pencil-skill.zip HEAD:skills/blue-pencil
+      - name: Attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: |
-          (cd skills && zip -r -X ../blue-pencil-skill.zip blue-pencil -x '*/__pycache__/*' '*.pyc')
-          gh release upload "$TAG" blue-pencil-skill.zip --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" blue-pencil-skill.zip --clobber --repo "$GITHUB_REPOSITORY"

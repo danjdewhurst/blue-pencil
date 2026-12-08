@@ -10,5 +10,13 @@
   "homepage": "https://github.com/danjdewhurst/blue-pencil",
   "repository": "https://github.com/danjdewhurst/blue-pencil",
   "license": "MIT",
-  "keywords": ["writing", "editing", "prose", "anti-slop", "ai-writing", "humanizer", "style"]
+  "keywords": [
+    "writing",
+    "editing",
+    "prose",
+    "anti-slop",
+    "ai-writing",
+    "humanizer",
+    "style"
+  ]
 }
