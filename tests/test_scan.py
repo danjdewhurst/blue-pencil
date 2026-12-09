@@ -1,3 +1,4 @@
+import re
 import unittest
 
 import _paths  # noqa: F401
@@ -55,6 +56,17 @@ CLEAN = [
     "Navigate to Settings and click Save.",
     "The new build is significantly faster than the old one.",
     "It is not the cost but the delay that worries me.",
+    # Offers between people in a real email are not chatbot scaffolding.
+    "Would you like me to bring the projector on Thursday?",
+    "Let me know if you would like a lift from the station.",
+    "I'd be happy to help with the setup too.",
+    # Link text and capitalised gap markers are not placeholders.
+    "Read the [Product guide](https://example.org/guide) or [Email](mailto:help@example.org) us.",
+    "The launch is on [Date TBC].",
+    # Menu paths, abbreviations and a bold lead-in with new information.
+    "Choose File → Export → PDF to save a copy.",
+    "See Proc. Natl. Acad. Sci. for the method.",
+    "- **Reviews:** read the draft and list each hit.",
 ]
 
 
@@ -91,6 +103,34 @@ class TestArtefacts(unittest.TestCase):
         res = bp.scan("Churn rose again [churn figure needed].")
         self.assertEqual(res["artefacts"], [])
         self.assertTrue(any("Gap markers" in n for n in res["notes"]))
+
+    def test_chatbot_offers_still_found(self):
+        self.assertIn("A4", ids("Would you like me to make any changes?"))
+        self.assertIn("A4", ids("Let me know if you'd like any changes."))
+        self.assertIn("A4", ids("I'd be happy to help!"))
+
+    def test_placeholder_dates(self):
+        self.assertIn("A5", ids("The contract starts on 2025-xx-xx."))
+
+    def test_rule_without_closing_line_is_not_front_matter(self):
+        text = "---\nI hope this helps! As an AI language model, I cannot browse.\n"
+        self.assertTrue({"A4", "A6"} <= ids(text))
+        self.assertEqual(ids("---\ntitle: I hope this helps\n---\n\nThe build is green.\n"), set())
+
+    def test_one_line_fence_is_inline_code(self):
+        self.assertIn("A4", ids("```pip install foo```\n\nI hope this helps!\n"))
+
+    def test_fence_closes_only_without_info_string(self):
+        text = "```\ncode\n```python\nmore code\n```\n\nI hope this helps!\n"
+        self.assertIn("A4", ids(text))
+
+    def test_unclosed_fence_note(self):
+        res = bp.scan("```bash\nrm build\n\nI hope this helps!\n")
+        self.assertTrue(any("never closes" in n for n in res["notes"]), res["notes"])
+
+    def test_byte_order_mark_and_front_matter(self):
+        text = "\ufeff---\ntitle: Synergy deep dive\n---\n\nThe build is green.\n"
+        self.assertEqual(ids(text), set())
 
     def test_markdown_in_plain_text_only_when_asked(self):
         text = "**Hi** team,\n\nThe build is green."
@@ -141,6 +181,29 @@ class TestPatterns(unittest.TestCase):
         res = bp.scan("A short note.")
         self.assertTrue(any(n.startswith("Short text") for n in res["notes"]))
 
+    def test_short_text_gets_no_rhythm_notes(self):
+        same = " ".join("The team shipped the new feature today." for _ in range(10))
+        notes = bp.scan(same)["notes"]
+        self.assertFalse([n for n in notes if re.match(r"R\d", n)], notes)
+
+    def test_one_phrase_is_not_a_cluster(self):
+        res = bp.scan("In the ever-evolving landscape of tax law, the 2024 rules changed how we file.")
+        self.assertEqual(res["clusters"], [])
+
+    def test_hit_position_is_the_hit_itself(self):
+        res = bp.scan("The plan is a game-changer.\n\nNotably, the second paragraph is plain.")
+        w7 = [f for f in res["patterns"] if f["id"] == "W7"]
+        self.assertEqual((w7[0]["line"], w7[0]["col"], w7[0]["text"]), (3, 1, "Notably,"))
+        res = bp.scan("I attached the draft.\nThoughts?")
+        s10 = [f for f in res["patterns"] if f["id"] == "S10"]
+        self.assertEqual((s10[0]["line"], s10[0]["col"]), (2, 1))
+
+    def test_heading_echo_allows_a_definition(self):
+        self.assertNotIn("F4", ids("# Blue Pencil\n\nBlue Pencil is a skill that edits prose."))
+
+    def test_bold_label_that_restates_itself(self):
+        self.assertIn("F1", ids("- **Safe:** Safety is built in."))
+
 
 class TestMetrics(unittest.TestCase):
     def test_sentence_split_keeps_abbreviations(self):
@@ -150,6 +213,11 @@ class TestMetrics(unittest.TestCase):
         same = " ".join("The team shipped the new feature to every customer this week." for _ in range(30))
         res = bp.scan(same)
         self.assertTrue(any(n.startswith("R2") for n in res["notes"]), res["notes"])
+
+    def test_first_person_at_sentence_start(self):
+        p = bp.profile("We went home early. Our dog barked at the door. My cat slept.")
+        self.assertGreater(p["first_person_per_100w"], 20)
+        self.assertEqual(bp.profile("The US team met.")["first_person_per_100w"], 0)
 
     def test_profile_counts_voice_markers(self):
         p = bp.profile("I think it's probably fine. We'll check again tomorrow, honestly.")

@@ -128,10 +128,10 @@ Clusters (3+ different patterns in one paragraph):
 | Command | What it reports |
 | --- | --- |
 | `scan FILE` | artefacts (leaked citation markup, hidden characters, chat-tool tracking parameters, chatbot leftovers, unfilled placeholders), pattern hits with IDs, clusters, and rhythm notes |
-| `compare SOURCE EDIT` | numbers, dates, names, quotes, code, and links dropped or added, and voice drift |
+| `compare SOURCE EDIT` | numbers, dates, names, quotes, inline and fenced code, and links dropped or added, and voice drift. `--context BRIEF` names other source material, such as the notes for a draft, so its facts do not count as new |
 | `profile FILE` | a writer's voice profile: sentence lengths, contractions, pronouns, hedges, punctuation |
 
-Add `--json` for machine-readable output. `scan --fail-on artefacts` exits non-zero when it finds one, for use in CI or a pre-commit hook. Code blocks, inline code, links, and block quotes are skipped, so a README that quotes a bad example does not fail.
+Add `--json` for machine-readable output. `scan --fail-on artefacts` exits 1 when it finds one, for use in CI or a pre-commit hook; a file it cannot read exits 2. Code blocks, inline code, links, and block quotes are skipped, so a README that quotes a bad example does not fail.
 
 ## Evals
 

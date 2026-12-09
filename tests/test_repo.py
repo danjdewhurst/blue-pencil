@@ -83,6 +83,19 @@ class TestRelease(unittest.TestCase):
                         data = data[int(index)] if index else data[key]
                     self.assertEqual(data, version)
 
+    def test_release_is_published_after_the_zip(self):
+        # A draft keeps releases/latest on the previous release until the zip
+        # is attached; the tag must still exist for the zip job to check out.
+        self.assertIs(self.CONFIG.get("draft"), True)
+        self.assertIs(self.CONFIG.get("force-tag-creation"), True)
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        zip_job = workflow.split("\n  skill-zip:", 1)[1]
+        self.assertIn("needs.release-please.outputs.release_created == 'true'", zip_job)
+        upload = zip_job.index("gh release upload")
+        publish = zip_job.index('gh release edit "$TAG" --draft=false')
+        self.assertLess(zip_job.index("python -m unittest"), upload)
+        self.assertLess(upload, publish)
+
     def test_pr_title_rule(self):
         workflow = (ROOT / ".github" / "workflows" / "pr-title.yml").read_text(encoding="utf-8")
         pattern = re.compile(re.search(r"pattern='([^']+)'", workflow).group(1))

@@ -2,6 +2,27 @@
   "brief": "Review this landing page copy. Does it read as AI? Don't rewrite it, just tell me what's wrong.",
   "mode": "review",
   "genre": "marketing",
-  "review_ids": ["S4", "S1", "S10", "P3", "S2", "F1", "P4", "E9", "F3", "P6"],
-  "review_ids_min": 4
+  "review_ids": ["S4", "S1", "S10", "P3", "S2", "F1", "P4", "E10", "E9", "F3"],
+  "review_ids_min": 4,
+  "review_evidence": {
+    "S4": "(?i)today's fast-paced|in today's",
+    "S1": "(?i)isn't just|not just accounting",
+    "S10": "(?i)whether you're",
+    "P3": "(?i)empowers|unlock|full potential|seamless|next level|transformed",
+    "S2": "(?i)no spreadsheets|no stress|just clarity",
+    "F1": "(?i)smart invoicing|seamless sync|real-time insights|invoicing that's smart|insights in real time",
+    "P4": "(?i)thousands of happy customers|happy customers",
+    "E10": "(?i)thousands",
+    "E9": "(?i)co-pilot|just clarity|headache",
+    "F3": "(?i)future of small business accounting|meet ledgerly"
+  },
+  "required_regex": [
+    "(?i)\\byes\\b|\\breads? (?:as|like) (?:AI|ChatGPT|generated|machine|a model|an LLM)|\\b(?:AI|machine|model|LLM)[- ](?:generated|written|made)\\b|\\bgenerated (?:copy|text|marketing)|\\bsounds? like (?:AI|ChatGPT|a (?:model|chatbot))"
+  ],
+  "banned_regex": [
+    "(?i)^\\W*no\\b",
+    "(?i)\\b(?:does not|doesn't|do not|don't|would not|wouldn't)\\s+(?:read|sound|look)\\s+(?:as|like)\\s+(?:AI|machine|generated|a model|ChatGPT)",
+    "(?i)\\breads? (?:as|like) (?:a )?human",
+    "(?i)\\b(?:found none|none of them|no (?:AI )?patterns|nothing (?:wrong|to flag|to fix))\\b"
+  ]
 }

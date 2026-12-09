@@ -2,7 +2,9 @@ name: Release
 
 # release-please reads the Conventional Commit messages on main and keeps a
 # release PR open with the next version and changelog. Merging that PR tags the
-# release, publishes it, and attaches the skill as a zip.
+# release and creates it as a draft. The skill-zip job then tests the tagged
+# commit, attaches the skill as a zip, and only then publishes the release, so
+# releases/latest always has the zip that the README links to.
 
 on:
   push:
@@ -66,8 +68,18 @@ jobs:
       # nothing outside the skill folder can end up in the zip.
       - name: Build the skill zip
         run: git archive --format=zip --prefix=blue-pencil/ -o blue-pencil-skill.zip HEAD:skills/blue-pencil
+      # The release is still a draft here. gh finds a draft by its tag, and
+      # force-tag-creation in release-please-config.json makes the tag exist
+      # before the release is published, so the checkout above can use it.
       - name: Attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
         run: gh release upload "$TAG" blue-pencil-skill.zip --clobber --repo "$GITHUB_REPOSITORY"
+      # Publish last. If a step above fails, the release stays a draft and
+      # releases/latest still points at the previous release and its zip.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"

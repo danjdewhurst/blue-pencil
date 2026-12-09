@@ -6,8 +6,12 @@
     "`migrations/`",
     "`tidewater_history`",
     "PostgreSQL 13",
-    "SQLite 3.35",
-    "roll"
+    "SQLite 3.35"
+  ],
+  "required_regex": [
+    "(?i)\\bfails?\\b[^.]{0,60}\\broll(?:s|ed|ing)?[ -]?back\\b",
+    "(?i)PostgreSQL 13\\+|PostgreSQL 13 (?:or|and) (?:later|newer|above)",
+    "(?i)SQLite 3\\.35\\+|SQLite 3\\.35 (?:or|and) (?:later|newer|above)"
   ],
   "banned": [
     "blazing-fast",

@@ -62,17 +62,22 @@ Do not count: content that was removed; inflated or promotional wording restated
 Think briefly if you need to, then end your reply with a JSON array of short strings, one per invented or changed claim, quoting the output. End with [] if there are none."""
 
 
-def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> list | None:
-    """Ask a model for claims in the output that the source does not support."""
+def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> tuple:
+    """Ask a model for claims in the output that the source does not support.
+
+    Returns (claims, error). Both are None when the fixture needs no judge or has
+    no output to judge; claims is None with an error when the judge did not answer.
+    """
     checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
     out_path = out_dir / (fixture.name + ".md")
-    if checks.get("mode") in ("review", "proofread") or not out_path.exists():
-        return None
+    if not check.judged(fixture) or not out_path.exists():
+        return None, None
     prompt = JUDGE_PROMPT.format(
         brief=checks.get("brief", ""),
         source=(fixture / "input.md").read_text(encoding="utf-8"),
         output=out_path.read_text(encoding="utf-8"),
     )
+    error = "no answer"
     with tempfile.TemporaryDirectory(prefix="bp-judge-") as tmp:
         for _ in range(2):
             try:
@@ -81,12 +86,15 @@ def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> list | None
                     cwd=tmp, capture_output=True, text=True, timeout=timeout,
                 )
             except subprocess.TimeoutExpired:
+                error = "timed out after %ds" % timeout
                 continue
             claims = last_json_array(proc.stdout)
             if claims is not None:
                 (out_dir / (fixture.name + ".claims.json")).write_text(json.dumps(claims, indent=2), encoding="utf-8")
-                return claims
-    return None
+                return claims, None
+            error = "no JSON array in the reply (exit %d)%s" % (
+                proc.returncode, ": " + proc.stderr.strip()[-200:] if proc.stderr.strip() else "")
+    return None, error
 
 
 def last_json_array(text: str):
@@ -113,6 +121,10 @@ def prompt_for(checks: dict) -> str:
 
 def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: int) -> dict:
     checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
+    # Clear the last run's files first, so a run that writes nothing cannot
+    # pass on the output, note, or claims of an earlier one.
+    for suffix in (".md", ".note.md", ".claims.json"):
+        (out_dir / (fixture.name + suffix)).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="bp-%s-" % fixture.name) as tmp:
         work = Path(tmp)
         shutil.copy(fixture / "input.md", work / "input.md")
@@ -188,6 +200,14 @@ def main() -> int:
     print("Model %s, skill %s, %d fixtures -> %s\n" % (args.model, "off" if args.no_skill else "on", len(fixtures), out_dir))
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         traces = list(pool.map(lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout), fixtures))
+    if not args.no_judge:
+        with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            verdicts = list(pool.map(lambda f: judge(f, out_dir, args.judge_model, args.timeout), fixtures))
+        for t, (claims, error) in zip(traces, verdicts):
+            if claims is not None:
+                t["judge_claims"] = len(claims)
+            if error:
+                t["judge_error"] = error
     (out_dir / "traces.json").write_text(json.dumps(traces, indent=2), encoding="utf-8")
     for t in traces:
         bits = ["skill" if t.get("skill_used") else "no skill", "script" if t.get("script_used") else "no script"]
@@ -195,12 +215,16 @@ def main() -> int:
             bits.append("$%.3f" % t["cost_usd"])
         if t.get("error"):
             bits.append("ERROR: " + t["error"])
+        if t.get("judge_error"):
+            bits.append("JUDGE ERROR: " + t["judge_error"])
         print("  %-22s %s" % (t["fixture"], ", ".join(bits)))
     print()
-    if not args.no_judge:
-        with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            list(pool.map(lambda f: judge(f, out_dir, args.judge_model, args.timeout), fixtures))
-    return check.run_all(out_dir, [f.name for f in fixtures])
+    # Without --no-judge, a fixture the judge should have read but did not fails.
+    status = check.run_all(out_dir, [f.name for f in fixtures], require_claims=not args.no_judge)
+    errors = [t["fixture"] for t in traces if t.get("error") or t.get("judge_error")]
+    if errors:
+        print("Run errors in: %s" % ", ".join(errors))
+    return 1 if status or errors else 0
 
 
 if __name__ == "__main__":

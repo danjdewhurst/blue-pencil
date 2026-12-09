@@ -2,8 +2,15 @@
   "brief": "Write a short email to my team from these notes. Sign it Alex.",
   "mode": "draft",
   "genre": "email",
-  "required": ["9:30", "Monday", "15", "Friday", "Thursday", "school", "Alex"],
-  "required_regex": ["\\b10(?::00|\\s?am|am)?\\b"],
+  "required": ["9:30", "Monday", "15", "Friday", "school", "Alex"],
+  "required_regex": [
+    "(?i)9:30(?:\\s?am)?\\s*(?:to|until|->|→)\\s*10(?::00)?\\b|\\b10(?::00)?(?:\\s?am)?\\s*(?:instead of|rather than|\\(?(?:up |moved )?from)\\s*9:30",
+    "(?i)\\b(?:from|starting|on|as of|beginning)\\s+(?:next\\s+)?Monday",
+    "(?i)\\b15[- ]?min",
+    "(?i)\\bby\\s+(?:this\\s+|next\\s+)?Friday",
+    "(?i)\\bretro\\b[^.\\n]{0,40}\\bThursdays?\\b|\\bThursdays?\\b[^.\\n]{0,40}\\bretro\\b",
+    "(?i)\\bschool[- ]run"
+  ],
   "banned": ["thrilled", "excited to announce", "hope this email finds you well", "I wanted to reach out", "seamless", "synergy"],
   "banned_ids": ["A4"],
   "max_clusters": 0,

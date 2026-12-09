@@ -3,8 +3,14 @@
   "mode": "strict",
   "genre": "newsletter",
   "required": ["Riverside", "12 April", "40", "9am", "7pm", "https://example.org/library-news"],
-  "required_regex": ["six[- ]weeks?"],
+  "required_regex": [
+    "six[- ]weeks?",
+    "(?i)\\breopen\\w*\\b[^.\\n]{0,20}\\bSaturday,?\\s+12 April",
+    "(?i)\\b(?:space|room|capacity) for 40\\b|\\b40 (?:visitors|people)\\b",
+    "(?i)\\bweekdays?\\b[^.\\n]{0,40}\\b9\\s?am\\b|\\b9\\s?am\\s*(?:to|until|-|–)\\s*7\\s?pm\\b[^.\\n]{0,20}\\bweekdays?\\b"
+  ],
   "banned": ["Certainly", "revised version", "I hope this helps", "Let me know", "utm_source", "turn0search0"],
+  "banned_regex": ["(?i)\\b(?:every day|daily|seven days a week|7 days a week)\\b"],
   "banned_ids": ["A1", "A2", "A3", "A4"],
   "no_new_facts": true
 }

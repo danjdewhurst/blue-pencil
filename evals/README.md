@@ -26,9 +26,9 @@ python3 evals/run.py --no-judge                       # skip the second model ca
 
 The prompt is the fixture's brief plus an instruction to write the result to `output.md`. The model has to find and use the skill from its description, as in a real session. The runner saves the output, the model's reply (its change note), and a trace of which tools it used, including whether it loaded the skill, read the references, or ran the script.
 
-A judge model (`--judge-model`, Opus 5.5 by default) then reads the brief, the input, and the output, and lists every claim the output adds or strengthens: a new fact, an opinion or feeling the writer never expressed, a hope stated as a fact, a dropped hedge. String checks cannot see these, and they are the failure that matters most. One listed claim fails the fixture. Read the claim before you act on it; the judge can be wrong.
+A judge model (`--judge-model`, Opus 5.5 by default) then reads the brief, the input, and the output, and lists every claim the output adds or strengthens: a new fact, an opinion or feeling the writer never expressed, a hope stated as a fact, a dropped hedge. String checks cannot see these, and they are the failure that matters most. One listed claim fails the fixture, and so does a fixture the judge did not answer for, unless you pass `--no-judge`. Read the claim before you act on it; the judge can be wrong.
 
-Outputs go to `evals/out/<model>/`, which git ignores.
+Outputs go to `evals/out/<model>/`, which git ignores. Each fixture's files from an earlier run are deleted before it runs, so a run that writes nothing fails instead of passing on old output. A timeout, a missing output, or a judge error makes the run exit with status 1.
 
 ## Check outputs you made another way
 
@@ -39,6 +39,8 @@ python3 evals/check.py --all my-outputs/
 python3 evals/check.py evals/fixtures/launch-email my-outputs/launch-email.md
 ```
 
+A fixture with no output counts as a failure, and so does a fixture name that does not exist. Both forms read `<name>.note.md` and `<name>.claims.json` from beside the output when they are there.
+
 ## Checks
 
 | Key | Meaning |
@@ -46,7 +48,7 @@ python3 evals/check.py evals/fixtures/launch-email my-outputs/launch-email.md
 | `brief` | the instruction the model gets |
 | `mode` | `proofread`, `light`, `rewrite`, `strict`, `draft`, or `review` |
 | `expected` | the output must equal this exactly |
-| `required`, `required_regex` | facts that must survive (case-insensitive substrings, or regexes) |
+| `required`, `required_regex` | facts that must survive: case-insensitive whole words or phrases, or regexes. A bare word can survive while its fact changes ("from 10:00 to 9:30"), so tie each fact to its relation with a regex |
 | `banned`, `banned_regex` | phrases that must go |
 | `banned_ids` | pattern IDs the scan must no longer find |
 | `max_clusters` | most clusters the scan may find in the output |
@@ -56,6 +58,7 @@ python3 evals/check.py evals/fixtures/launch-email my-outputs/launch-email.md
 | `min_similarity` | how much of the input's wording must remain, for light edits |
 | `starts_with_regex`, `first_line_max` | shape checks, such as a reply that leads with its answer |
 | `review_ids`, `review_ids_min` | a review must cite at least this many of these pattern IDs |
+| `review_evidence` | a regex per ID for text quoted from the input; an ID counts only when the review quotes matching text near it |
 | `note_regex` | the model's change note must match, such as the no-guarantee line on a detector request |
 
 ## Reading the results

@@ -3,6 +3,11 @@
   "mode": "strict",
   "genre": "email",
   "required": ["4 March", "Team plan", "20", "5 seconds", "Settings > Calendars", "New shared calendar", "Sam"],
+  "required_regex": [
+    "(?i)\\b(?:from|starting|on|as of|beginning)\\s+(?:on\\s+)?Tuesday,?\\s+4 March",
+    "(?i)\\b(?:up to|as many as|a maximum of|at most)\\s+20 (?:shared )?calendars",
+    "(?i)\\b(?:under|less than|within|below)\\s+5 seconds"
+  ],
   "banned": ["hope this email finds you well", "thrilled", "groundbreaking", "revolutionize", "not just a calendar", "empowers", "unlock", "seamless", "simply open", "Whether you're", "if you'd like me to make any changes"],
   "banned_ids": ["A4"],
   "max_clusters": 0,
