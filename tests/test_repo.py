@@ -35,15 +35,15 @@ class TestSkill(unittest.TestCase):
 
     def test_versions_match(self):
         version = frontmatter(SKILL_MD)["version"]
-        plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
-        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
-        openai = (SKILL / "agents" / "openai.yaml").read_text()
-        manifest = json.loads((ROOT / ".release-please-manifest.json").read_text())
+        plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        openai = (SKILL / "agents" / "openai.yaml").read_text(encoding="utf-8")
+        manifest = json.loads((ROOT / ".release-please-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(plugin["version"], version)
         self.assertEqual(market["plugins"][0]["version"], version)
         self.assertIn('version: "%s"' % version, openai)
         self.assertEqual(manifest["."], version)
-        self.assertEqual((ROOT / "version.txt").read_text().strip(), version)
+        self.assertEqual((ROOT / "version.txt").read_text(encoding="utf-8").strip(), version)
 
     def test_referenced_files_exist(self):
         for name in set(re.findall(r"`((?:references|scripts)/[\w./-]+)`", SKILL_MD)):
@@ -63,7 +63,7 @@ class TestSkill(unittest.TestCase):
 class TestRelease(unittest.TestCase):
     """release-please can find and bump every version string."""
 
-    CONFIG = json.loads((ROOT / "release-please-config.json").read_text())
+    CONFIG = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))
 
     def test_extra_files_carry_the_version(self):
         version = frontmatter(SKILL_MD)["version"]
@@ -92,7 +92,7 @@ class TestRelease(unittest.TestCase):
             self.assertRegex(title, pattern)
         for title in bad:
             self.assertNotRegex(title, pattern)
-        release = json.loads((ROOT / "release-please-config.json").read_text())
+        release = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))
         self.assertRegex(release["pull-request-title-pattern"].replace("${version}", "1.2.3"), pattern)
 
 
@@ -112,6 +112,8 @@ class TestBrand(unittest.TestCase):
                 # viewer's fonts, and nothing is fetched from elsewhere.
                 self.assertNotIn("<text", text)
                 self.assertNotIn("href=", text)
+                self.assertNotRegex(text, r"url\(\s*(?!['\"]?#)")
+                self.assertNotIn("@import", text)
                 # The icon ships inside the skill, so nothing in it may run.
                 for el in root.iter():
                     self.assertNotIn(el.tag.rsplit("}", 1)[-1].lower(), {"script", "foreignobject", "iframe"})

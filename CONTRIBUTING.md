@@ -44,7 +44,7 @@ PR titles follow [Conventional Commits](https://www.conventionalcommits.org), an
 
 Add `!` after the type, as in `feat!: rename the modes`, for a change that breaks how people call the skill or read its output. Before 1.0 a breaking change bumps the minor version, as `feat` does, and the changelog marks it as breaking. Do not edit version numbers or `CHANGELOG.md` by hand; the release PR does both.
 
-The release PR is opened by a bot token, so CI does not run on it. The release workflow tests `main` before it updates the PR or publishes a release. To run CI on the release PR itself, close it and open it again.
+The release PR is opened by a bot token, so CI does not run on it. Instead, the release workflow runs CI on each push to `main` before it updates the release PR, and tests the tagged commit again before it attaches the zip. To see checks on the release PR itself, close it and open it again just before you merge it; a later push to `main` updates the PR without new checks.
 
 ## Before you open a pull request
 

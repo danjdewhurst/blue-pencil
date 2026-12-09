@@ -16,21 +16,12 @@ concurrency:
 
 jobs:
   # The release PR is opened with GITHUB_TOKEN, so CI does not run on it.
-  # Test main here, so a red main never cuts a release.
+  # Run the full CI on the pushed commit first, so a push that fails CI does
+  # not update the release PR or cut a release.
   test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: python -m unittest discover -s tests
-      - run: python evals/check.py --all evals/examples
+    uses: ./.github/workflows/ci.yml
 
   release-please:
     needs: test
@@ -62,6 +53,15 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
+      # release-please can tag an earlier merge commit than the one tested
+      # above, so test the tagged commit itself before shipping the zip.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Test the tagged commit
+        run: |
+          python -m unittest discover -s tests
+          python evals/check.py --all evals/examples
       # git archive packs only tracked files and stores symlinks as links, so
       # nothing outside the skill folder can end up in the zip.
       - name: Build the skill zip
