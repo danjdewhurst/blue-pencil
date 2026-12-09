@@ -3,7 +3,7 @@ name: blue-pencil
 description: Edit, rewrite, review, and draft prose so it reads clear, specific, and human, without inventing facts or flattening the writer's voice. Use when the user wants text improved, tightened, proofread, copy edited, or light edited; when it sounds generic, AI-written, like ChatGPT, salesy, or padded and they ask to humanise, de-AI, or remove slop; when they ask whether a text reads as AI or want a critique; and when they want a draft written from notes. Works for emails, docs, READMEs, PR and commit messages, reports, marketing copy, social posts, UI strings, essays, and fiction. Not for summarising or translating.
 license: MIT
 metadata:
-  version: "0.1.0" # x-release-please-version
+  version: "0.2.0" # x-release-please-version
 ---
 
 # Blue Pencil
