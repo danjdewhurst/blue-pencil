@@ -79,11 +79,16 @@ def _words(*phrases: str) -> str:
 
 # What a chat assistant offers to do next. "Would you like me to" plus one of
 # these is A4; plus anything else ("bring the projector") is a person.
+# Verbs that people also use ("include the slides", "add a slot for Priya")
+# count only with an object that is more text.
 _CHAT_VERBS = (
     r"(?:make\s+any|revise|rewrite|adjust|expand|shorten|tweak|refine|elaborate|polish|summari[sz]e|translate"
-    r"|reformat|continue|add\s+(?:a|an|more|some|another)|include|explain|go\s+deeper|break\s+(?:this|it)\s+down"
-    r"|write\s+(?:a|an|another|more)|create\s+(?:a|an|another)|draft\s+(?:a|an|another)|generate|provide\s+(?:a|an|more)"
-    r"|help\s+with\s+anything)"
+    r"|reformat|go\s+deeper|break\s+(?:this|it)\s+down|help\s+with\s+anything"
+    r"|continue(?=\s*[?.!]|\s+with\s+the\s+next|\s+where)"
+    r"|(?:add|include)\s+(?:more|some|additional|a\s+few)\s+(?:examples|details?|information|sections?|context)"
+    r"|add\s+(?:a|an)\s+(?:section|paragraph|conclusion|introduction|summary|example)"
+    r"|explain\s+(?:further|(?:this|that|it|any\s+of\s+these)\s+(?:further|in\s+more\s+detail))"
+    r"|(?:write|create|draft|generate|provide)\s+(?:a|an|another)\s+(?:[\w-]+\s+)?(?:version|draft|summary|outline|example|template))"
 )
 
 ARTEFACT_RULES = [
@@ -138,7 +143,7 @@ ARTEFACT_RULES = [
         r"(?:me\s+to\s+" + _CHAT_VERBS + r"|any\s+(?:other\s+|more\s+|further\s+)?(?:changes|adjustments|edits|tweaks|revisions|modifications|further)"
         r"|more\s+(?:detail|details|information|examples|options)"
         r"|(?:a|another)\s+(?:different|revised|shorter|longer|more\s+\w+)\s+(?:version|tone|draft))\b"
-        r"|(?<![\w-])Let\s+me\s+know\s+if\s+you\s+need\s+any\s+(?:more|other|additional)\s+(?:information|help|details|changes)\b"
+        r"|(?<![\w-])Let\s+me\s+know\s+if\s+you\s+need\s+any\s+(?:more|other|additional)\s+changes\b"
         r"|(?<![\w-])Would\s+you\s+like\s+me\s+to\s+" + _CHAT_VERBS + r"\b"
         r"|(?<![\w-])I['’]d\s+be\s+(?:happy|glad)\s+to\s+help"
         r"(?:!|\s+with\s+anything\s+else\b|\s+with\s+(?:that|this)[.!]\s+Here)",
@@ -694,12 +699,11 @@ def prepare(text: str, keep_quotes: bool = False) -> Prepared:
     # A first line of "---" opens front matter only when a YAML key follows
     # it and a closing "---" or "..." comes later. Otherwise it is a
     # horizontal rule, and the text after it is prose that must be scanned.
-    in_front = (
-        len(lines) > 2
-        and lines[0].strip() == "---"
-        and re.match(r"[\w-]+\s*:", lines[1]) is not None
-        and any(l.strip() in ("---", "...") for l in lines[2:])
-    )
+    in_front = False
+    if len(lines) > 2 and lines[0].strip() == "---":
+        close = next((i for i in range(1, len(lines)) if lines[i].strip() in ("---", "...")), 0)
+        body = [l for l in lines[1:close] if l.strip() and not l.lstrip().startswith("#")]
+        in_front = bool(close and body and re.match(r"[\w-]+\s*:", body[0]))
     for i, line in enumerate(lines):
         if in_front:
             out.append(_blank(line))
@@ -919,7 +923,7 @@ _MENU_SEGMENT_RE = re.compile(_MENU_NAME)
 # "Idea → Prototype → Launch" is the over-compression F7 is about; a menu
 # path is introduced by what the reader does with it.
 _MENU_LEAD_RE = re.compile(
-    r"(?i:\b(?:choose|select|click|tap|open|press|pick|go\s+to|navigate\s+to|under|in\s+the\s+menu))"
+    r"(?i:\b(?:choose|select|click|tap|open|press|pick|go\s+to|navigate\s+to|under|in|from|via|use))"
     r"\s+(?:the\s+)?" + _MENU_NAME + r"\s*$"
 )
 
@@ -1346,6 +1350,12 @@ def _plain(value: decimal.Decimal) -> str:
         return format(value.normalize(), "f")
 
 
+def _scaled(value: decimal.Decimal, unit: str) -> decimal.Decimal:
+    with decimal.localcontext() as ctx:
+        ctx.prec = len(value.as_tuple().digits) + 16
+        return value.scaleb(_SCALE[unit])
+
+
 def _number_key(sign, cur, digits: str, unit) -> tuple:
     """(key, currency, forms) for one number.
 
@@ -1366,13 +1376,9 @@ def _number_key(sign, cur, digits: str, unit) -> tuple:
         bare = sign + _plain(value) + unit
     elif unit in ("m", "b") and not cur:
         bare = sign + _plain(value) + unit
-        with decimal.localcontext() as ctx:
-            ctx.prec = 200
-            forms.add(sign + _plain(value.scaleb(_SCALE[unit])))
+        forms.add(sign + _plain(_scaled(value, unit)))
     elif unit:
-        with decimal.localcontext() as ctx:
-            ctx.prec = 200
-            bare = sign + _plain(value.scaleb(_SCALE[unit]))
+        bare = sign + _plain(_scaled(value, unit))
     else:
         bare = sign + _plain(value)
     forms.add(bare)
@@ -1396,7 +1402,7 @@ def _number_info(text: str) -> dict:
             continue
         value = decimal.Decimal(_NUMBER_WORDS[m.group(1).lower()])
         if m.group(2):
-            value = value.scaleb(_SCALE[m.group(2).lower()])
+            value = _scaled(value, m.group(2).lower())
         key = _plain(value)
         out.setdefault(key, (m.group(0), "", frozenset([key])))
     return out
@@ -1408,13 +1414,17 @@ def _numbers(text: str) -> dict:
 
 
 def _number_present(info: tuple, other: dict) -> bool:
-    """A number is kept when the other text has one of its forms, in the same
-    currency or with no currency on one side ("5 dollars" and "$5")."""
+    """A number is kept when the other text has one of its forms in the same
+    currency. One side with no currency also matches ("5 dollars" and "$5"),
+    unless the other text has the number in a different currency: "$20" to
+    "€20" is a change even when "20 users" is there too."""
     _, cur, forms = info
-    return any(
-        (cur == ocur or not cur or not ocur) and forms & oforms
-        for _, ocur, oforms in other.values()
-    )
+    same = [ocur for _, ocur, oforms in other.values() if forms & oforms]
+    if not same:
+        return False
+    if not cur or cur in same:
+        return True
+    return "" in same and not any(o and o != cur for o in same)
 
 
 def anchors(text: str) -> dict:
@@ -1457,13 +1467,31 @@ def anchors(text: str) -> dict:
     }
 
 
-def _contains_word(text: str, low: str, phrase: str, suffix: str) -> bool:
+def _contains_word(text: str, low: str, phrase: str, suffix: str = "", ordinals: bool = False) -> bool:
     """phrase occurs in text as whole words, in any case: "Sam" is not in
-    "same". suffix is an ending the other text may add ("API" and "APIs")."""
+    "same". suffix is an ending the other text may add ("API" and "APIs").
+    With ordinals, each day number may have one: "4 March" and "4th March"."""
     if phrase.split()[0].lower() not in low:
         return False  # cheap test first; most names are found or not here
-    pat = r"\s+".join(re.escape(w) for w in phrase.split())
-    return re.search(r"(?<!\w)" + pat + "(?:" + suffix + r")?(?!\w)", text, re.IGNORECASE) is not None
+    parts = []
+    for w in phrase.split():
+        w = re.escape(w)
+        if ordinals:
+            w = re.sub(r"(\d+)", r"\1(?:st|nd|rd|th)?", w)
+        parts.append(w)
+    pat = r"\s+".join(parts) + ("(?:" + suffix + ")?" if suffix else "")
+    return re.search(r"(?<!\w)" + pat + r"(?!\w)", text, re.IGNORECASE) is not None
+
+
+def _name_present(b_raw: str, low: str, name: str) -> bool:
+    """A name may gain a possessive; an acronym may gain or lose a plural
+    ("API" and "APIs"). An ordinary word does not stand in for a name: "Mark"
+    is not kept by "marks"."""
+    if re.fullmatch(r"[A-Z]{2,}[0-9]*", name):
+        return _contains_word(b_raw, low, name, r"['’]?s")
+    if re.fullmatch(r"[A-Z]{2,}[0-9]*['’]?s", name):
+        return _contains_word(b_raw, low, re.sub(r"['’]?s$", "", name), r"['’]?s")
+    return _contains_word(b_raw, low, name, r"['’]s")
 
 
 def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
@@ -1478,15 +1506,11 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     low = b_raw.lower()
     gone = [
         x for x in a["dates"]
-        if not _contains_word(b_raw, low, re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", x), r"st|nd|rd|th")
+        if not _contains_word(b_raw, low, re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", x), ordinals=True)
     ]
     if gone:
         out["dates"] = gone
-    gone = [
-        x for x in a["names"]
-        if not _contains_word(b_raw, low, x, r"['’]?s|es")
-        and not (len(x) > 3 and re.search(r"['’]?s$", x) and _contains_word(b_raw, low, re.sub(r"['’]?s$", "", x), ""))
-    ]
+    gone = [x for x in a["names"] if not _name_present(b_raw, low, x)]
     if gone:
         out["names"] = gone
     for kind in ("quotes", "code", "links", "versions"):
@@ -1494,10 +1518,10 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
         if gone:
             out[kind] = gone
     # Fenced code is compared line by line and exactly: a command that
-    # changed is a changed fact. A line that moved into or out of a fence
-    # is still in the other text.
-    b_lines = set(b["code_lines"])
-    gone = [x for x in a["code_lines"] if x not in b_lines and x not in b_raw]
+    # changed is a changed fact. A line that moved into or out of a fence,
+    # as inline code or a line of its own, is still there.
+    b_lines = set(b["code_lines"]) | set(b["code"]) | {l.strip() for l in b_raw.split("\n")}
+    gone = [x for x in a["code_lines"] if x not in b_lines]
     if gone:
         out["code_lines"] = gone
     return out

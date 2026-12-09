@@ -60,11 +60,16 @@ CLEAN = [
     "Would you like me to bring the projector on Thursday?",
     "Let me know if you would like a lift from the station.",
     "I'd be happy to help with the setup too.",
+    "Let me know if you need any more information.",
+    "Would you like me to include the slides in the pack?",
+    "Would you like me to add a slot for Priya on Thursday?",
+    "Would you like me to explain the budget at Monday's meeting?",
     # Link text and capitalised gap markers are not placeholders.
     "Read the [Product guide](https://example.org/guide) or [Email](mailto:help@example.org) us.",
     "The launch is on [Date TBC].",
     # Menu paths, abbreviations and a bold lead-in with new information.
     "Choose File → Export → PDF to save a copy.",
+    "In Settings → Calendars → New shared calendar, pick a name.",
     "See Proc. Natl. Acad. Sci. for the method.",
     "- **Reviews:** read the draft and list each hit.",
     "[Email]: https://example.org/contact",
@@ -115,7 +120,7 @@ class TestArtefacts(unittest.TestCase):
             "Let me know if you'd like any other changes.",
             "Let me know if you'd like me to continue.",
             "Let me know if you'd like a different version.",
-            "Let me know if you need any more information.",
+            "Would you like me to write a version for LinkedIn?",
             "Feel free to let me know if you'd like any changes.",
             "I'd be happy to help!",
             "I'd be happy to help with that. Here is the draft.",
@@ -143,6 +148,9 @@ class TestArtefacts(unittest.TestCase):
         self.assertTrue({"A4", "A6"} <= ids(text))
         self.assertEqual(ids("---\ntitle: I hope this helps\n---\n\nThe build is green.\n"), set())
         self.assertEqual(ids("---\ntitle: I hope this helps\n...\n\nThe build is green.\n"), set())
+
+    def test_front_matter_with_a_comment(self):
+        self.assertEqual(ids("---\n# comment\ntitle: Synergy deep dive\n---\n\nThe build is green.\n"), set())
 
     def test_two_rules_are_not_front_matter(self):
         self.assertIn("A4", ids("---\nI hope this helps!\n\nMore text.\n\n---\n\nEnd."))

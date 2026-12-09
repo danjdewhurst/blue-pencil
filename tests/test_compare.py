@@ -74,13 +74,19 @@ class TestCompare(unittest.TestCase):
 
     def test_same_number_in_other_words(self):
         for old, new in [("5 dollars", "$5"), ("two million", "2 million"), ("5 million users", "5m users"),
-                         ("US$45", "$45"), ("It ships March 4.", "It ships March 4th.")]:
+                         ("US$45", "$45"), ("It ships March 4.", "It ships March 4th."),
+                         ("It ships on 4th March.", "It ships on 4th March."), ("On 4 March 2025.", "On 4th March 2025.")]:
             with self.subTest(old=old):
                 res = bp.compare(old, new)
                 self.assertEqual((res["missing"], res["added"]), ({}, {}))
 
     def test_other_currency_or_scale_is_a_change(self):
-        for old, new in [("It costs $5.", "It costs £5."), ("five million", "five billion")]:
+        for old, new in [
+            ("It costs $5.", "It costs £5."),
+            ("five million", "five billion"),
+            ("The plan costs $20 and covers 20 users.", "The plan costs €20 and covers 20 users."),
+            ("ID " + "1" * 250 + " million", "ID " + "1" * 249 + "2 million"),
+        ]:
             with self.subTest(old=old):
                 self.assertIn("numbers", bp.compare(old, new)["missing"])
 
@@ -105,6 +111,10 @@ class TestCompare(unittest.TestCase):
         for old, new in [("The API is stable.", "The APIs are stable."), ("Meet at 9 AM.", "Meet at 9am.")]:
             with self.subTest(old=old):
                 self.assertEqual(bp.compare(old, new)["missing"], {})
+        for old, new in [("We asked Mark to approve it.", "This marks the end."), ("Ask Lucas.", "Ask Luca."),
+                         ("Install Windows first.", "Open the window first.")]:
+            with self.subTest(old=old):
+                self.assertIn("names", bp.compare(old, new)["missing"])
         res = bp.compare("The Acme-owned plant closed.", "The Globex-owned plant closed.")
         self.assertEqual((res["missing"]["names"], res["added"]["names"]), (["Acme"], ["Globex"]))
 
@@ -119,6 +129,12 @@ class TestCompare(unittest.TestCase):
         res = bp.compare(old, old.replace("build/", "/"))
         self.assertEqual(res["missing"]["code_lines"], ["rm -rf build/"])
         self.assertEqual(res["added"]["code_lines"], ["rm -rf /"])
+
+    def test_changed_code_line_is_missing(self):
+        old = "Please make sure it passes.\n\n```\nmake\nnpm test\n```\n"
+        self.assertEqual(bp.compare(old, old.replace("make\n", ""))["missing"]["code_lines"], ["make"])
+        old = "```\nnpm install\n```\n"
+        self.assertEqual(bp.compare(old, old.replace("install", "install --force"))["missing"]["code_lines"], ["npm install"])
 
     def test_code_moved_into_a_fence_is_kept(self):
         res = bp.compare("Run `pip install foo` first.", "Run this first:\n\n```\npip install foo\n```\n")
