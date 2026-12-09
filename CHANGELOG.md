@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.1.0...v0.2.0) (2026-12-09)
+
+
+### Features
+
+* add release automation, conventional commits, and brand assets ([#1](https://github.com/danjdewhurst/blue-pencil/issues/1)) ([ac118d2](https://github.com/danjdewhurst/blue-pencil/commit/ac118d2d2c8a8676c3073c8cc34b2f9354a8b220))
+
 ## 0.1.0 (2026-12-08)
 
 First release. A rewrite of [forjd/better-writing](https://github.com/forjd/better-writing) from scratch.
