@@ -13,6 +13,7 @@ Thanks for helping. The most useful contributions are false-positive reports, ne
 | `skills/blue-pencil/scripts/bluepencil.py` | The scan, compare, and profile script. Standard library only |
 | `evals/` | Fixtures, reference answers, the checker, and the runner |
 | `scripts/calibrate.py` | Measures the scan on public-domain human prose |
+| `scripts/brand.py` | Rebuilds the logo, banner, and social preview in `assets/` |
 | `tests/` | Unit and repository tests |
 
 ## Principles for changes to the skill
@@ -28,6 +29,22 @@ Thanks for helping. The most useful contributions are false-positive reports, ne
 2. Add the ID to the index in `SKILL.md`.
 3. If a script can find it reliably, add a rule to `bluepencil.py` and a sample sentence to `SAMPLES` in `tests/test_scan.py`. Prefer multi-word phrases; single words are usually fine on their own.
 4. Run `python3 scripts/calibrate.py`. If the new rule fires more than a few times on the human corpus, tighten it or leave it to judgement.
+
+## Commit messages and releases
+
+PR titles follow [Conventional Commits](https://www.conventionalcommits.org), and a check fails the PR if one does not. PRs are squash-merged, so the title becomes the commit message on `main`, and [release-please](https://github.com/googleapis/release-please) reads those messages to choose the next version and write the changelog.
+
+| Type | Use it for | Release |
+| --- | --- | --- |
+| `feat` | a new pattern, mode, genre card, or script feature | minor |
+| `fix` | a false positive, a wrong instruction, a script bug | patch |
+| `perf` | a faster script with the same output | patch |
+| `revert` | undoing an earlier change; rename GitHub's `Revert "..."` title to `revert: ...` | patch |
+| `docs`, `test`, `ci`, `build`, `refactor`, `style`, `chore` | changes that do not alter what the skill does | none |
+
+Add `!` after the type, as in `feat!: rename the modes`, for a change that breaks how people call the skill or read its output. Before 1.0 a breaking change bumps the minor version, as `feat` does, and the changelog marks it as breaking. Do not edit version numbers or `CHANGELOG.md` by hand; the release PR does both.
+
+The release PR is opened by a bot token, so CI does not run on it. Instead, the release workflow runs CI on each push to `main` before it updates the release PR, and tests the tagged commit again before it attaches the zip. To see checks on the release PR itself, close it and open it again just before you merge it; a later push to `main` updates the PR without new checks.
 
 ## Before you open a pull request
 
