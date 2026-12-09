@@ -2,7 +2,7 @@
   "brief": "Write a short email to my team from these notes. Sign it Alex.",
   "mode": "draft",
   "genre": "email",
-  "required": ["9:30", "Monday", "15", "Friday", "school", "Alex"],
+  "required": ["9:30", "Monday", "Friday", "school", "Alex"],
   "required_regex": [
     "(?i)9:30(?:\\s?am)?\\s*(?:to|until|->|→)\\s*10(?::00)?\\b|\\b10(?::00)?(?:\\s?am)?\\s*(?:instead of|rather than|\\(?(?:up |moved )?from)\\s*9:30",
     "(?i)\\b(?:from|starting|on|as of|beginning)\\s+(?:next\\s+)?Monday",

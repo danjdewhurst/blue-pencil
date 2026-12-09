@@ -32,7 +32,7 @@ Zero-width spaces and joiners inside plain English words, soft hyphens, bidirect
 
 ### A4 Chatbot scaffolding
 
-The assistant talking to its user, pasted into a finished text: "Certainly! Here is the revised version", "I hope this helps", "Let me know if you'd like any changes", "Great question!", "Would you like me to". Delete it. A real "Let me know if Thursday works" between two people in an email stays.
+The assistant talking to its user, pasted into a finished text: "Certainly! Here is the revised version", "I hope this helps", "Let me know if you'd like any changes", "Great question!", "Would you like me to expand on this?". Delete it. A real "Let me know if Thursday works" between two people in an email stays.
 
 ### A5 Unfilled placeholders
 

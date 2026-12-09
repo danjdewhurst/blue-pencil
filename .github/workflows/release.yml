@@ -56,14 +56,13 @@ jobs:
           ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
       # release-please can tag an earlier merge commit than the one tested
-      # above, so test the tagged commit itself before shipping the zip.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
+      # above, so test the tagged commit itself before shipping the zip. The
+      # runner's own python3 is enough, and it keeps a third-party action out
+      # of a job that holds a write token.
       - name: Test the tagged commit
         run: |
-          python -m unittest discover -s tests
-          python evals/check.py --all evals/examples
+          python3 -m unittest discover -s tests
+          python3 evals/check.py --all evals/examples
       # git archive packs only tracked files and stores symlinks as links, so
       # nothing outside the skill folder can end up in the zip.
       - name: Build the skill zip

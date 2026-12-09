@@ -67,6 +67,8 @@ CLEAN = [
     "Choose File → Export → PDF to save a copy.",
     "See Proc. Natl. Acad. Sci. for the method.",
     "- **Reviews:** read the draft and list each hit.",
+    "[Email]: https://example.org/contact",
+    "Read [Email][1] for the details.",
 ]
 
 
@@ -105,17 +107,45 @@ class TestArtefacts(unittest.TestCase):
         self.assertTrue(any("Gap markers" in n for n in res["notes"]))
 
     def test_chatbot_offers_still_found(self):
-        self.assertIn("A4", ids("Would you like me to make any changes?"))
-        self.assertIn("A4", ids("Let me know if you'd like any changes."))
-        self.assertIn("A4", ids("I'd be happy to help!"))
+        for text in [
+            "Would you like me to make any changes?",
+            "Would you like me to continue with the next section?",
+            "Would you like me to add more examples?",
+            "Let me know if you'd like any changes.",
+            "Let me know if you'd like any other changes.",
+            "Let me know if you'd like me to continue.",
+            "Let me know if you'd like a different version.",
+            "Let me know if you need any more information.",
+            "Feel free to let me know if you'd like any changes.",
+            "I'd be happy to help!",
+            "I'd be happy to help with that. Here is the draft.",
+        ]:
+            with self.subTest(text=text):
+                self.assertIn("A4", ids(text))
+
+    def test_placeholders_next_to_punctuation(self):
+        for text in [
+            "Dear [Recipient Name]:\n\nThanks for the call.",
+            "Subject: [Product Name]: launch update",
+            "See [Insert link](#) for the form.",
+        ]:
+            with self.subTest(text=text):
+                self.assertIn("A5", ids(text))
+        res = bp.scan("[Your Name][Your Title]")
+        self.assertEqual(len(res["artefacts"]), 2)
 
     def test_placeholder_dates(self):
         self.assertIn("A5", ids("The contract starts on 2025-xx-xx."))
+        self.assertIn("A5", ids("The contract starts on xx/xx/2025."))
 
     def test_rule_without_closing_line_is_not_front_matter(self):
         text = "---\nI hope this helps! As an AI language model, I cannot browse.\n"
         self.assertTrue({"A4", "A6"} <= ids(text))
         self.assertEqual(ids("---\ntitle: I hope this helps\n---\n\nThe build is green.\n"), set())
+        self.assertEqual(ids("---\ntitle: I hope this helps\n...\n\nThe build is green.\n"), set())
+
+    def test_two_rules_are_not_front_matter(self):
+        self.assertIn("A4", ids("---\nI hope this helps!\n\nMore text.\n\n---\n\nEnd."))
 
     def test_one_line_fence_is_inline_code(self):
         self.assertIn("A4", ids("```pip install foo```\n\nI hope this helps!\n"))
@@ -186,14 +216,36 @@ class TestPatterns(unittest.TestCase):
         notes = bp.scan(same)["notes"]
         self.assertFalse([n for n in notes if re.match(r"R\d", n)], notes)
 
+    def test_short_text_gets_no_paragraph_note(self):
+        text = "\n\n".join("The team shipped the new feature today." for _ in range(6))
+        notes = bp.scan(text)["notes"]
+        self.assertFalse([n for n in notes if n.startswith("R3")], notes)
+
     def test_one_phrase_is_not_a_cluster(self):
         res = bp.scan("In the ever-evolving landscape of tax law, the 2024 rules changed how we file.")
+        self.assertGreaterEqual(len({f["id"] for f in res["patterns"]}), 3)
         self.assertEqual(res["clusters"], [])
+
+    def test_long_hits_do_not_swallow_other_patterns(self):
+        text = (
+            "On one hand, the tool is a testament to careful design and plays a pivotal role in the "
+            "ever-evolving landscape of teams; on the other hand, it costs a lot."
+        )
+        self.assertTrue({"P1", "S13", "W2"} <= set(bp.scan(text)["clusters"][0]["ids"]))
+        text = "# Our Product Vision\n\nOur product vision plays a crucial role in the ever-evolving landscape, and it is a game-changer."
+        self.assertTrue({"F4", "P1", "P3"} <= set(bp.scan(text)["clusters"][0]["ids"]))
+
+    def test_fragments_and_arrow_chains(self):
+        self.assertIn("S3", ids("No. Just. Stop."))
+        self.assertIn("S3", ids("Sun. Sea. Sand."))
+        self.assertIn("F7", ids("Idea → Prototype → Launch."))
+        self.assertIn("F1", ids("- **API:** The API is fast."))
 
     def test_hit_position_is_the_hit_itself(self):
         res = bp.scan("The plan is a game-changer.\n\nNotably, the second paragraph is plain.")
         w7 = [f for f in res["patterns"] if f["id"] == "W7"]
         self.assertEqual((w7[0]["line"], w7[0]["col"], w7[0]["text"]), (3, 1, "Notably,"))
+        self.assertIn("W7", ids("It works.  Importantly, it is fast."))
         res = bp.scan("I attached the draft.\nThoughts?")
         s10 = [f for f in res["patterns"] if f["id"] == "S10"]
         self.assertEqual((s10[0]["line"], s10[0]["col"]), (2, 1))

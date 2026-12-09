@@ -80,14 +80,20 @@ def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> tuple:
     error = "no answer"
     with tempfile.TemporaryDirectory(prefix="bp-judge-") as tmp:
         for _ in range(2):
+            # The prompt holds the model's output, which can be longer than
+            # one command-line argument may be, so it goes on stdin.
             try:
                 proc = subprocess.run(
-                    ["claude", "-p", prompt, "--setting-sources", "", "--model", model, "--tools", ""],
-                    cwd=tmp, capture_output=True, text=True, timeout=timeout,
+                    ["claude", "-p", "--setting-sources", "", "--model", model, "--tools", ""],
+                    input=prompt, cwd=tmp, capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=timeout,
                 )
             except subprocess.TimeoutExpired:
                 error = "timed out after %ds" % timeout
                 continue
+            except OSError as e:
+                error = "could not start the judge: %s" % e
+                break
             claims = last_json_array(proc.stdout)
             if claims is not None:
                 (out_dir / (fixture.name + ".claims.json")).write_text(json.dumps(claims, indent=2), encoding="utf-8")

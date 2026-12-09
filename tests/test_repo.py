@@ -93,7 +93,7 @@ class TestRelease(unittest.TestCase):
         self.assertIn("needs.release-please.outputs.release_created == 'true'", zip_job)
         upload = zip_job.index("gh release upload")
         publish = zip_job.index('gh release edit "$TAG" --draft=false')
-        self.assertLess(zip_job.index("python -m unittest"), upload)
+        self.assertLess(zip_job.index("python3 -m unittest"), upload)
         self.assertLess(upload, publish)
 
     def test_pr_title_rule(self):

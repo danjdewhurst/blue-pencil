@@ -180,6 +180,11 @@ class TestCheckBranches(unittest.TestCase):
         checks = {"mode": "review", "review_ids": ["S1", "S2"], "review_ids_min": 1, "review_evidence": {"S1": "isn't just"}}
         self.assertFails(checks, "S1 is here.", "review cites 0", good='S1: "isn\'t just a tool".', source=self.HYPE)
 
+    def test_review_evidence_must_be_near_the_id(self):
+        checks = {"mode": "review", "review_ids": ["S1"], "review_ids_min": 1, "review_evidence": {"S1": "isn't just"}}
+        far = "S1 is here." + " Filler text." * 40 + ' Quote: "isn\'t just a tool".'
+        self.assertFails(checks, far, "review cites 0", good='S1: "isn\'t just a tool".', source=self.HYPE)
+
     def test_banned_ids(self):
         self.assertFails({"banned_ids": ["A4"]}, "Done. I hope this helps!", "scan still finds A4", good="Done.")
 
@@ -331,6 +336,44 @@ class TestRunner(unittest.TestCase):
         with mock.patch.object(self.run.subprocess, "run", return_value=done):
             self.assertEqual(self.run.judge(self.fx, self.out, "m", 1), (["We can't wait"], None))
         self.assertTrue((self.out / "launch-email.claims.json").exists())
+
+    def test_judge_prompt_goes_on_stdin(self):
+        (self.out / "launch-email.md").write_text("Hi Sam " * 30000, encoding="utf-8")
+        done = subprocess.CompletedProcess([], 0, stdout="[]", stderr="")
+        with mock.patch.object(self.run.subprocess, "run", return_value=done) as called:
+            self.assertEqual(self.run.judge(self.fx, self.out, "m", 1), ([], None))
+        args, kwargs = called.call_args
+        self.assertIn("Hi Sam", kwargs["input"])
+        self.assertLess(sum(len(a) for a in args[0]), 1000)
+
+    def test_judge_that_cannot_start_is_reported(self):
+        (self.out / "launch-email.md").write_text("Hi Sam", encoding="utf-8")
+        with mock.patch.object(self.run.subprocess, "run", side_effect=OSError(7, "Argument list too long")):
+            claims, error = self.run.judge(self.fx, self.out, "m", 1)
+        self.assertIsNone(claims)
+        self.assertIn("could not start", error)
+
+    def run_main(self, *argv, judge=(None, "no answer")):
+        example = (ROOT / "evals" / "examples" / "launch-email.md").read_text(encoding="utf-8")
+
+        def fake_run_one(fixture, out_dir, *rest):
+            (out_dir / (fixture.name + ".md")).write_text(example, encoding="utf-8")
+            return {"fixture": fixture.name}
+
+        with mock.patch.object(self.run, "run_one", side_effect=fake_run_one), \
+                mock.patch.object(self.run, "judge", return_value=judge), \
+                mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(sys, "argv", ["run.py", "launch-email", "--out", str(self.out), *argv]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return self.run.main()
+
+    def test_main_fails_when_the_judge_does_not_answer(self):
+        self.assertEqual(self.run_main(), 1)
+        traces = json.loads((self.out / "traces.json").read_text(encoding="utf-8"))
+        self.assertEqual(traces[0]["judge_error"], "no answer")
+
+    def test_main_passes_without_the_judge(self):
+        self.assertEqual(self.run_main("--no-judge"), 0)
 
     def test_judge_skips_reviews(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
