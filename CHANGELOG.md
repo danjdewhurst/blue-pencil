@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/danjdewhurst/blue-pencil/compare/v0.2.0...v0.2.1) (2026-12-09)
+
+
+### Fixes
+
+* close fact-check, scan and eval gaps found in a repo review ([#3](https://github.com/danjdewhurst/blue-pencil/issues/3)) ([d0df4a4](https://github.com/danjdewhurst/blue-pencil/commit/d0df4a4591d82f1e8415b064ea12eea41aac26ee))
+
 ## [0.2.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.1.0...v0.2.0) (2026-12-09)
 
 
