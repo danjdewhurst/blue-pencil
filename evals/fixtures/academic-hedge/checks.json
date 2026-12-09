@@ -2,7 +2,12 @@
   "brief": "Edit this abstract paragraph so it reads less like ChatGPT. It is going to a psychology journal.",
   "mode": "strict",
   "genre": "academic",
-  "required": ["n = 84", "5-hour", "8-hour", "suggest", "may", "n-back", "over 50", "randomly assigned"],
+  "required": ["n = 84", "5-hour", "8-hour", "n-back", "over 50", "randomly assigned"],
+  "required_regex": [
+    "(?i)\\bsuggests?\\s+(?:that\\s+)?(?:(?:restricted|reduced|shorter|short|less)\\s+sleep|sleep\\s+restriction)\\s+(?:may|might|could)\\s+(?:impair|reduce|worsen|harm|hurt|lower)",
+    "(?i)\\bsmaller\\b[^.]{0,60}\\bover 50\\b|\\bover 50\\b[^.]{0,60}\\bsmaller\\b"
+  ],
+  "banned_regex": ["(?i)\\b(?:results|findings|data|study)\\s+(?:show|shows|showed|prove|proves|proved|demonstrate|demonstrates|demonstrated|confirm|confirms|confirmed|establish|establishes)\\b"],
   "banned": ["meticulously", "delves", "intricate", "garnered", "underscore", "pivotal", "paving the way", "burgeoning"],
   "max_clusters": 0,
   "no_new_facts": true

@@ -9,10 +9,15 @@ Three commands:
   profile FILE     Print the voice profile of one text: sentence lengths,
                    contractions, pronouns, hedges, punctuation.
   compare OLD NEW  Compare a source with its rewrite: voice drift, and facts
-                   (numbers, dates, names, quotes, code, links) that the
-                   rewrite dropped or added.
+                   (numbers, dates, names, quotes, inline and fenced code,
+                   links) that the rewrite dropped or added.
 
 FILE can be "-" for standard input. Add --json for machine-readable output.
+compare --context FILE names other source material, such as the brief or
+the notes for a draft, so that facts from it do not count as new.
+
+Exit codes: 0 when the command ran, 1 when --fail-on found something, and 2
+for bad usage or a file that cannot be read.
 
 The script reports. It does not decide. A pattern hit is a place to look,
 not a reason to edit: references/patterns.md says when each pattern matters
@@ -22,6 +27,8 @@ and when to leave it alone. Only artefacts (A-codes) are reliable alone.
 from __future__ import annotations
 
 import argparse
+import bisect
+import decimal
 import json
 import math
 import re
@@ -30,8 +37,9 @@ import sys
 import unicodedata
 from dataclasses import asdict, dataclass, field
 
-# Texts shorter than this get no style verdict: per-text style signals are
-# unreliable on short texts, so only artefacts count there.
+# Texts shorter than this get no reads-as-AI verdict and no rhythm notes:
+# they have too few sentences for whole-text signals to mean anything. Phrase
+# patterns and clusters still count when the user asked for a rewrite.
 SHORT_TEXT_WORDS = 200
 
 # A paragraph with this many distinct non-artefact pattern IDs is a cluster.
@@ -46,7 +54,7 @@ DASH_NOTE_PER_1000 = 9  # human 95th percentile: 8.8
 
 # ---------------------------------------------------------------------------
 # Rules. Each ID matches a heading in references/patterns.md, and
-# tests/test_catalogue.py checks that they stay in step.
+# tests/test_repo.py checks that they stay in step.
 # Phrase rules are multi-word on purpose: single words are too often fine.
 # ---------------------------------------------------------------------------
 
@@ -68,6 +76,20 @@ def _words(*phrases: str) -> str:
         parts.append(esc)
     return r"(?<![\w-])(?:" + "|".join(parts) + r")(?![\w-])"
 
+
+# What a chat assistant offers to do next. "Would you like me to" plus one of
+# these is A4; plus anything else ("bring the projector") is a person.
+# Verbs that people also use ("include the slides", "add a slot for Priya")
+# count only with an object that is more text.
+_CHAT_VERBS = (
+    r"(?:make\s+any|revise|rewrite|adjust|expand|shorten|tweak|refine|elaborate|polish|summari[sz]e|translate"
+    r"|reformat|go\s+deeper|break\s+(?:this|it)\s+down|help\s+with\s+anything"
+    r"|continue(?=\s*[?.!]|\s+with\s+the\s+next|\s+where)"
+    r"|(?:add|include)\s+(?:more|some|additional|a\s+few)\s+(?:examples|details?|information|sections?|context)"
+    r"|add\s+(?:a|an)\s+(?:section|paragraph|conclusion|introduction|summary|example)"
+    r"|explain\s+(?:further|(?:this|that|it|any\s+of\s+these)\s+(?:further|in\s+more\s+detail))"
+    r"|(?:write|create|draft|generate|provide)\s+(?:a|an|another)\s+(?:[\w-]+\s+)?(?:version|draft|summary|outline|example|template))"
+)
 
 ARTEFACT_RULES = [
     Rule(
@@ -92,10 +114,9 @@ ARTEFACT_RULES = [
         _words(
             "I hope this helps",
             "hope this helps!",
-            "Let me know if you need any",
-            "Let me know if you'd like",
-            "Let me know if you would like",
-            "Would you like me to",
+            "Let me know if you need any further",
+            "Let me know if you need any changes",
+            "Let me know if you need any adjustments",
             "if you'd like me to make any changes",
             "if you would like me to make any changes",
             "if you need any further modifications",
@@ -112,18 +133,31 @@ ARTEFACT_RULES = [
             "Sure! Here",
             "Absolutely! Here",
             "Great question!",
-            "I'd be happy to help",
-            "I'd be glad to help",
-            "Feel free to let me know",
             "Claude responded:",
             "ChatGPT said:",
-        ),
+        )
+        # Offers that a person also makes in a real email ("Would you like me
+        # to bring the projector?") count only when they offer more of the
+        # chat: a change, more text, another version, more help.
+        + r"|(?<![\w-])(?:Let\s+me\s+know|Feel\s+free\s+to\s+let\s+me\s+know)\s+if\s+you(?:['’]d|\s+would)\s+like\s+"
+        r"(?:me\s+to\s+" + _CHAT_VERBS + r"|any\s+(?:other\s+|more\s+|further\s+)?(?:changes|adjustments|edits|tweaks|revisions|modifications|further)"
+        r"|more\s+(?:detail|details|information|examples|options)"
+        r"|(?:a|another)\s+(?:different|revised|shorter|longer|more\s+\w+)\s+(?:version|tone|draft))\b"
+        r"|(?<![\w-])Let\s+me\s+know\s+if\s+you\s+need\s+any\s+(?:more|other|additional)\s+changes\b"
+        r"|(?<![\w-])Would\s+you\s+like\s+me\s+to\s+" + _CHAT_VERBS + r"\b"
+        r"|(?<![\w-])I['’]d\s+be\s+(?:happy|glad)\s+to\s+help"
+        r"(?:!|\s+with\s+anything\s+else\b|\s+with\s+(?:that|this)[.!]\s+Here)",
     ),
     Rule(
         "A5",
         "unfilled template placeholder",
         r"\[(?:Your|Insert|Company|Recipient|Client|Customer|First|Last|Date|Name|Title|Position|Link|URL|Product|Phone|Email|Address)"
-        r"(?:\s+[A-Za-z']+){0,4}\]",
+        r"(?:\s+[A-Za-z']+){0,4}\]"
+        # Not link text: [Email](mailto:...) or [Email][1]. A link to
+        # nowhere, [Insert link](#), is still a placeholder. scan() skips a
+        # link definition, [Email]: https://..., because URLs are blanked.
+        r"(?!\((?!#?\))|\[(?:[^\]\nA-Z][^\]\n]*)?\])"
+        r"|\b\d{4}-[xX]{2}-[xX]{2}\b|\b[xX]{2}/[xX]{2}/\d{2,4}\b",
         0,
     ),
     Rule(
@@ -202,8 +236,6 @@ PATTERN_RULES = [
             "in the heart of",
             "boasts a",
             "boasts an",
-            "rich tapestry",
-            "tapestry of",
             "treasure trove",
             "a myriad of",
             "a plethora of",
@@ -324,7 +356,7 @@ PATTERN_RULES = [
     Rule(
         "W7",
         "posture adverb",
-        r"(?:^|[.!?]\s+)(?:Interestingly|Importantly|Crucially|Notably|Fundamentally|Ultimately|Undeniably|Inevitably),",
+        r"(?:^|(?<=[.!?]\s)|(?<=[.!?]\s\s))(?:Interestingly|Importantly|Crucially|Notably|Fundamentally|Undeniably|Inevitably),",
         re.MULTILINE,
     ),
     Rule(
@@ -533,7 +565,7 @@ PATTERN_RULES = [
     Rule(
         "S10",
         "engagement bait",
-        r"(?:^|\s)(?:Agree\?|Thoughts\?|Who['’]s with me\?|Am I wrong\?|What do you think\?)\s*$"
+        r"(?:^|(?<=\s))(?:Agree\?|Thoughts\?|Who['’]s with me\?|Am I wrong\?|What do you think\?)[ \t]*$"
         r"|\bHere['’]s what nobody (?:tells you|is saying|talks about)\b"
         r"|\bUnpopular opinion:"
         r"|\bNot all \w+ are created equal\b"
@@ -641,6 +673,8 @@ class Prepared:
     raw: str
     prose: str  # code, front matter and (optionally) quotes blanked out
     lines: list = field(default_factory=list)
+    code_lines: list = field(default_factory=list)  # lines inside fenced code
+    unclosed_fence: int = 0  # line number of a fence that never closes, or 0
 
 
 def _blank(s: str) -> str:
@@ -655,24 +689,41 @@ def prepare(text: str, keep_quotes: bool = False) -> Prepared:
     left out unless keep_quotes is set.
     """
     text = text.replace("\r\n", "\n")
+    if text.startswith("\ufeff"):
+        text = text[1:]
     out = []
     lines = text.split("\n")
     in_fence = None
-    in_front = bool(lines) and lines[0].strip() == "---"
+    fence_line = 0
+    code_lines = []
+    # A first line of "---" opens front matter only when a YAML key follows
+    # it and a closing "---" or "..." comes later. Otherwise it is a
+    # horizontal rule, and the text after it is prose that must be scanned.
+    in_front = False
+    if len(lines) > 2 and lines[0].strip() == "---":
+        close = next((i for i in range(1, len(lines)) if lines[i].strip() in ("---", "...")), 0)
+        body = [l for l in lines[1:close] if l.strip() and not l.lstrip().startswith("#")]
+        in_front = bool(close and body and re.match(r"[\w-]+\s*:", body[0]))
     for i, line in enumerate(lines):
         if in_front:
             out.append(_blank(line))
-            if i > 0 and line.strip() == "---":
+            if i > 0 and line.strip() in ("---", "..."):
                 in_front = False
             continue
         m = _FENCE_RE.match(line)
         if in_fence:
             out.append(_blank(line))
-            if m and m.group(2)[0] == in_fence[0] and len(m.group(2)) >= len(in_fence):
+            # A closing fence has no info string (CommonMark).
+            if m and m.group(2)[0] == in_fence[0] and len(m.group(2)) >= len(in_fence) and not line[m.end():].strip():
                 in_fence = None
+            else:
+                code_lines.append(line)
             continue
-        if m:
+        # A backtick fence cannot have a backtick in its info string, so
+        # "```pip install foo```" on one line is inline code, not a fence.
+        if m and not (m.group(2)[0] == "`" and "`" in line[m.end():]):
             in_fence = m.group(2)
+            fence_line = i + 1
             out.append(_blank(line))
             continue
         if not keep_quotes and line.lstrip().startswith(">"):
@@ -683,7 +734,13 @@ def prepare(text: str, keep_quotes: bool = False) -> Prepared:
     prose = _HTML_COMMENT_RE.sub(lambda m: _blank(m.group(0)), prose)
     prose = _INLINE_CODE_RE.sub(lambda m: _blank(m.group(0)), prose)
     prose = _URL_RE.sub(lambda m: _blank(m.group(0)), prose)
-    return Prepared(raw=text, prose=prose, lines=text.split("\n"))
+    return Prepared(
+        raw=text,
+        prose=prose,
+        lines=lines,
+        code_lines=code_lines,
+        unclosed_fence=fence_line if in_fence else 0,
+    )
 
 
 def line_col(text: str, offset: int) -> tuple:
@@ -771,11 +828,18 @@ class Finding:
     text: str
     kind: str  # "artefact" or "pattern"
     offset: int = 0
+    end: int = 0  # end offset of the match; used for overlaps, not printed
 
 
-def _finding(rule_id: str, name: str, raw: str, offset: int, text: str, kind: str) -> Finding:
+def _finding(rule_id: str, name: str, raw: str, offset: int, text: str, kind: str, end: int = 0) -> Finding:
     line, col = line_col(raw, offset)
-    return Finding(rule_id, name, line, col, text, kind, offset)
+    return Finding(rule_id, name, line, col, text, kind, offset, end or offset + len(text))
+
+
+def _public(f: Finding) -> dict:
+    d = asdict(f)
+    d.pop("end")
+    return d
 
 
 def _hidden_chars(raw: str) -> list:
@@ -815,7 +879,7 @@ def _title_case_headings(prep: Prepared) -> list:
         # Three or more capitalised words after the first, none of them
         # acronyms only, reads as title case rather than proper nouns.
         if len(content) >= 3 and all(w[0].isupper() for w in content) and not all(w.isupper() for w in content):
-            found.append(_finding("F2", "title-case heading", prep.raw, m.start(), m.group(0).strip(), "pattern"))
+            found.append(_finding("F2", "title-case heading", prep.raw, m.start(), m.group(0).strip(), "pattern", m.end()))
     return found
 
 
@@ -824,9 +888,15 @@ def _heading_echo(prep: Prepared) -> list:
     for m in re.finditer(r"^#{1,6}\s+(.+)\n+([^\n#][^\n]*)", prep.prose, re.MULTILINE):
         head, body = m.group(1).strip().lower(), m.group(2).strip()
         announce = re.match(r"(?i)(?:this|the following|in this)\s+(?:section|chapter|page|guide|part|article|post)\b", body)
-        echo = len(head.split()) >= 2 and body.lower().startswith(head)
+        # "# Blue Pencil" then "Blue Pencil is a skill that..." defines the
+        # subject; only an echo that says nothing new is a pattern.
+        echo = (
+            len(head.split()) >= 2
+            and body.lower().startswith(head)
+            and not re.match(r"\s+(?:is|are|was|were|has|have|lets|helps)\b", body[len(head):], re.IGNORECASE)
+        )
         if announce or echo:
-            found.append(_finding("F4", "heading echo", prep.raw, m.start(2), body[:80], "pattern"))
+            found.append(_finding("F4", "heading echo", prep.raw, m.start(2), body[:80], "pattern", m.end(2)))
     return found
 
 
@@ -836,7 +906,66 @@ _TRICOLON_RE = re.compile(
 )
 # Deliberate gaps a writer or editor left on purpose, such as
 # [churn figure needed]. These are not placeholders to flag.
-_GAP_RE = re.compile(r"\[(?:[a-z][^\]\n]{2,80}?\b(?:needed|missing|TBC|TBD|to confirm)|TK|\?+)\]")
+_LINK_DEF_RE = re.compile(r":[ \t]*(?:https?://|mailto:|<|/|#)")
+_GAP_RE = re.compile(r"\[(?:[a-z][^\]\n]{2,80}?\b(?:needed|missing|TBC|TBD|to confirm)|TK|\?+)\]", re.IGNORECASE)
+
+# Abbreviations that look like a run of one-word fragments ("Proc. Natl.
+# Acad.", "Jan. Feb. Mar.") but are not S3.
+_FRAGMENT_ABBREV = {
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+    "mon", "tue", "tues", "wed", "thu", "thurs", "fri", "sat", "sun",
+    "proc", "natl", "acad", "sci", "dept", "univ", "assoc", "corp", "govt", "intl", "rev",
+    "ed", "eds", "pp", "ch", "sec", "mt", "ave", "rd", "blvd",
+}
+_ARROW_SPLIT_RE = re.compile(r"→|->|=>")
+_MENU_NAME = r"[A-Z0-9][\w.&'’]*(?:\s+[A-Z0-9&][\w.&'’]*){0,2}"
+_MENU_SEGMENT_RE = re.compile(_MENU_NAME)
+# "Idea → Prototype → Launch" is the over-compression F7 is about; a menu
+# path is introduced by what the reader does with it.
+_MENU_LEAD_RE = re.compile(
+    r"(?i:\b(?:choose|select|click|tap|open|press|pick|go\s+to|navigate\s+to|under|in|from|via|use))"
+    r"\s+(?:the\s+)?" + _MENU_NAME + r"\s*$"
+)
+
+
+def _is_menu_path(line: str) -> bool:
+    """True for "choose File → Export → PDF": a path of capitalised menu names."""
+    parts = _ARROW_SPLIT_RE.split(line)
+    if len(parts) < 3:
+        return False
+    last = (parts[-1].split() or [""])[0].rstrip(".,;:")
+    mids = [p.strip() for p in parts[1:-1]]
+    return bool(
+        _MENU_LEAD_RE.search(parts[0].rstrip())
+        and last[:1].isupper()
+        and all(_MENU_SEGMENT_RE.fullmatch(m) for m in mids)
+    )
+
+
+def _skip_pattern(rule_id: str, m: re.Match, prose: str, menu_lines: dict) -> bool:
+    """Known false positives of a pattern rule that a regex cannot express."""
+    if rule_id == "S3" and m.group(0)[:1].isupper() and m.group(0).count(".") >= 3:
+        # "Proc. Natl. Acad." is a citation, but "No. Just. Stop." is S3.
+        tokens = [t.rstrip(".").lower() for t in m.group(0).split()]
+        return sum(1 for t in tokens if t in _FRAGMENT_ABBREV or t in _ABBREV) >= 2
+    if rule_id == "F7":
+        start = prose.rfind("\n", 0, m.start()) + 1
+        if start not in menu_lines:
+            end = prose.find("\n", m.end())
+            menu_lines[start] = _is_menu_path(prose[start : end if end != -1 else len(prose)])
+        return menu_lines[start]
+    if rule_id == "F1":
+        # A bold lead-in with new information is normal documentation style.
+        # Flag only a body that restates its label: "**Speed:** Speed improves."
+        line_end = prose.find("\n", m.end())
+        body = prose[m.end() : line_end if line_end != -1 else len(prose)]
+        label = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+\*\*", "", m.group(0)).rstrip(":*").strip()
+        # Compare stems, so "**Safe:** Safety is built in." also counts.
+        label_words = words(label)
+        stems = {w.lower()[:5] for w in label_words if len(w) > 3} or {w.lower() for w in label_words}
+        body_words = [w.lower() for w in words(body)]
+        return not any(b.startswith(st) for st in stems for b in body_words)
+    return False
 
 
 def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
@@ -849,15 +978,22 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     for rule in ARTEFACT_RULES:
         src = prep.raw if rule.id == "A3" else prep.prose
         for m in re.finditer(rule.pattern, src, rule.flags):
-            findings.append(_finding(rule.id, rule.name, prep.raw, m.start(), m.group(0), "artefact"))
+            if rule.id == "A5" and (
+                _GAP_RE.fullmatch(m.group(0)) or _LINK_DEF_RE.match(prep.raw, m.end())
+            ):
+                continue
+            findings.append(_finding(rule.id, rule.name, prep.raw, m.start(), m.group(0), "artefact", m.end()))
     findings.extend(_hidden_chars(prep.raw))
     if plain:
         for m in re.finditer(r"\*\*[^*\n]+\*\*|^#{1,6}\s|^\|.*\|\s*$", prep.prose, re.MULTILINE):
             findings.append(_finding("A8", "markdown in a plain-text destination", prep.raw, m.start(), m.group(0).strip()[:40], "artefact"))
 
+    menu_lines = {}
     for rule in PATTERN_RULES:
         for m in re.finditer(rule.pattern, prep.prose, rule.flags):
-            findings.append(_finding(rule.id, rule.name, prep.raw, m.start(), m.group(0).strip()[:80], "pattern"))
+            if _skip_pattern(rule.id, m, prep.prose, menu_lines):
+                continue
+            findings.append(_finding(rule.id, rule.name, prep.raw, m.start(), m.group(0).strip()[:80], "pattern", m.end()))
     findings.extend(_title_case_headings(prep))
     findings.extend(_heading_echo(prep))
 
@@ -870,7 +1006,7 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     clusters = []
     for start, para in paragraphs(prep.prose):
         end = start + len(para)
-        ids = {f.id for f in findings if f.kind == "pattern" and start <= f.offset < end}
+        ids = _distinct_ids([f for f in findings if f.kind == "pattern" and start <= f.offset < end])
         t1 = [m.group(0).lower() for m in tier1 if start <= m.start() < end]
         if len(t1) >= 2:
             ids.add("W1")
@@ -891,13 +1027,51 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     findings.sort(key=lambda f: (f.kind != "artefact", f.offset))
     artefacts = [f for f in findings if f.kind == "artefact"]
     patterns = [f for f in findings if f.kind == "pattern"]
+    notes = _rhythm_notes(prep.prose, metrics)
+    if prep.unclosed_fence:
+        notes.insert(
+            0,
+            "The code fence at line %d never closes, so the scan treats the rest of the file as code."
+            % prep.unclosed_fence,
+        )
     return {
-        "artefacts": [asdict(f) for f in artefacts],
-        "patterns": [asdict(f) for f in patterns],
+        "artefacts": [_public(f) for f in artefacts],
+        "patterns": [_public(f) for f in patterns],
         "clusters": clusters,
         "metrics": metrics,
-        "notes": _rhythm_notes(prep.prose, metrics),
+        "notes": notes,
     }
+
+
+def _distinct_ids(found: list) -> set:
+    """Pattern IDs in a paragraph, with one phrase counted once.
+
+    Some phrases match more than one rule ("In the ever-evolving landscape"
+    is P1, S4 and W2). Two hits are the same phrase when their overlap is at
+    least half of the longer one, so a long structural hit such as S13 does
+    not swallow the different patterns inside it.
+    """
+    found = sorted(found, key=lambda f: f.offset)
+    parent = list(range(len(found)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(found):
+        for j in range(i + 1, len(found)):
+            b = found[j]
+            if b.offset >= a.end:
+                break
+            overlap = min(a.end, b.end) - b.offset
+            if 2 * overlap >= max(a.end - a.offset, b.end - b.offset):
+                parent[root(j)] = root(i)
+    groups = {}
+    for i, f in enumerate(found):
+        groups.setdefault(root(i), []).append(f.id)
+    return {min(g, key=_id_key) for g in groups.values()}
 
 
 def _rhythm_notes(prose: str, m: dict) -> list:
@@ -906,12 +1080,12 @@ def _rhythm_notes(prose: str, m: dict) -> list:
     long_enough = m["words"] >= SHORT_TEXT_WORDS
     if not long_enough:
         notes.append(
-            "Short text (%d words): style signals are unreliable below %d words, so only artefacts count."
-            % (m["words"], SHORT_TEXT_WORDS)
+            "Short text (%d words): too short for a reads-as-AI verdict or rhythm notes. "
+            "Phrase patterns and clusters still apply to a rewrite." % m["words"]
         )
-    if m["sentences"] >= 8 and m["sentence_cv"] is not None and m["sentence_cv"] < SENTENCE_CV_NOTE:
+    if long_enough and m["sentences"] >= 8 and m["sentence_cv"] is not None and m["sentence_cv"] < SENTENCE_CV_NOTE:
         notes.append("R2 uniform sentence length: CV %.2f (human prose is usually above 0.4)." % m["sentence_cv"])
-    if m["paragraphs"] >= 5 and m["paragraph_cv"] is not None and m["paragraph_cv"] < 0.3:
+    if long_enough and m["paragraphs"] >= 5 and m["paragraph_cv"] is not None and m["paragraph_cv"] < 0.3:
         notes.append("R3 uniform paragraphs: paragraph-length CV %.2f." % m["paragraph_cv"])
     if long_enough and m["sentences"] >= 12 and m["varied_punctuation"] == 0:
         notes.append("R4 punctuation monotony: no colon, semicolon, bracket, question, exclamation or dash in %d sentences." % m["sentences"])
@@ -919,7 +1093,7 @@ def _rhythm_notes(prose: str, m: dict) -> list:
         notes.append("R5 dashes: %.1f em dashes per 1,000 words. Compare with the writer's own rate before you change any." % m["em_dashes_per_1000"])
     if long_enough and m["tricolons"] >= 4 and 1000 * m["tricolons"] / m["words"] >= TRICOLON_NOTE_PER_1000:
         notes.append("R1 rule of three: %d lists of three in %d words." % (m["tricolons"], m["words"]))
-    for word, first in m["repeated_openers"]:
+    for word, first in m["repeated_openers"] if long_enough else []:
         notes.append("R6 repeated openers: several sentences in a row start with %r, from %r." % (word, first[:60]))
     gaps = [g.group(0) for g in _GAP_RE.finditer(prose)]
     if gaps:
@@ -940,7 +1114,9 @@ _CONTRACTION_RE = re.compile(
     r"|\b(?:it|he|she|that|there|here|what|who|where|how|let|this)['’]s\b",
     re.IGNORECASE,
 )
-_FIRST_PERSON = re.compile(r"\b(?:I|me|my|mine|myself|we|us|our|ours|ourselves)\b|\bI['’](?:m|ve|ll|d)\b")
+# "I" is always a capital and "US" is usually the country, so only the other
+# pronouns ignore case.
+_FIRST_PERSON = re.compile(r"\bI\b|\b(?i:me|my|mine|myself|we|our|ours|ourselves)\b|\b[Uu]s\b")
 _SECOND_PERSON = re.compile(r"\b(?:you|your|yours|yourself|yourselves)\b", re.IGNORECASE)
 _HEDGES = re.compile(
     r"\b(?:I\s+think|I\s+guess|I\s+suspect|I\s+suppose|I\s+reckon|I['’]m\s+not\s+sure|probably|maybe|perhaps"
@@ -1100,30 +1276,51 @@ _MONTHS = (
 _DAYS = r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)"
 _DATE_RE = re.compile(
     r"\b(?:\d{1,2}(?:st|nd|rd|th)?\s+" + _MONTHS + r"(?:\s+\d{4})?|" + _MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?"
-    r"|" + _DAYS + r"|Q[1-4](?:\s+\d{4})?)\b"
+    r"|" + _DAYS + r"|Q[1-4](?:\s+\d{4})?"
+    # Numeric dates are kept whole, so a day and month swap shows up.
+    r"|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{2,4})\b"
 )
-_NUMBER_RE = re.compile(r"(?<![\w.])([$£€])?(\d[\d,]*(?:\.\d+)?)(\s?(?:%|per\s?cent\b|percent\b))?")
+# A number keeps its sign, currency, scale and unit in its key, so "$5
+# million" and "$5 billion", or "9am" and "9pm", do not compare as equal.
+_NUMBER_RE = re.compile(
+    r"(?<![\w.])([-−](?=[$£€\d]))?([$£€])?(\d[\d,]*(?:\.\d+)?)"
+    r"(\s?(?:%|per\s?cent\b|percent\b|thousand\b|million\b|billion\b|trillion\b"
+    r"|k\b|bn\b|m\b|b\b|tn\b|am\b|pm\b|a\.m\.|p\.m\.))?",
+    re.IGNORECASE,
+)
+_SCALE = {"thousand": 3, "k": 3, "million": 6, "m": 6, "billion": 9, "bn": 9, "b": 9, "trillion": 12, "tn": 12}
 _NUMBER_WORDS = {
     "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
     "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30,
     "forty": 40, "fifty": 50, "hundred": 100, "thousand": 1000, "dozen": 12,
 }
-_NUMBER_WORD_RE = re.compile(r"\b(?:" + "|".join(_NUMBER_WORDS) + r")\b", re.IGNORECASE)
+_NUMBER_WORD_RE = re.compile(
+    r"\b(" + "|".join(_NUMBER_WORDS) + r")(?:\s+(thousand|million|billion|trillion))?\b", re.IGNORECASE
+)
 _QUOTE_RE = re.compile(r"\"([^\"\n]{3,160})\"")
 _CODE_RE = re.compile(r"`([^`\n]+)`")
 _VERSION_RE = re.compile(r"\bv?\d+\.\d+(?:\.\d+)+\b|\bv\d+(?:\.\d+)?\b")
-_NAME_RE = re.compile(r"\b[A-Z][a-zA-Z0-9]*[a-z0-9][a-zA-Z0-9]*(?:[ -][A-Z][a-zA-Z0-9]+)*\b|\b[A-Z]{2,}[0-9]*\b")
+# Latin letters with accents count as letters, so "José García" and "Zoë"
+# are names too.
+_UP = "A-Z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.isupper())
+_LO = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.islower())
+_AL = _UP + _LO + "0-9"
+_NAME_RE = re.compile(
+    r"(?<!\w)[%s]+[%s][%s]*(?:[ -][%s][%s]+)*(?!\w)|\b[A-Z]{2,}[0-9]*\b"
+    % (_UP, _LO + "0-9", _AL, _UP, _AL)
+)
 _COMMON_CAPS = {
     "I", "The", "A", "An", "This", "That", "It", "We", "You", "They", "He", "She", "If", "In", "On",
     "At", "For", "And", "But", "So", "Or", "To", "Our", "My", "Your", "Its", "Their", "There", "Here",
     "What", "When", "Where", "Why", "How", "Who", "Please", "Thanks", "Hi", "Hello", "Dear", "Yes", "No",
-    "OK", "AI", "FAQ", "PS", "TL", "DR", "TLDR", "UK", "US", "EU",
+    "OK", "AI", "FAQ", "PS", "TL", "DR", "TLDR", "UK", "US", "EU", "AM", "PM",
 }
 
 
-# Common words that start sentences. A capitalised first word that is not on
-# this list is treated as a possible name, so an invented company or person at
-# the start of a sentence still shows up in compare.
+# Common words that start sentences. A capitalised run of words at the start
+# of a sentence whose first word is not on this list is treated as a possible
+# new name ("Acme Corp signed"). A single capitalised first word is not, so
+# compare does not see a one-word name such as "Sarah" there.
 _COMMON_OPENERS = set(
     """a about above after again against all also although always an and another any anyone anything are as
     at be because before being below best better between both but by can could did do does doing done down
@@ -1146,21 +1343,88 @@ def _norm_quotes(text: str) -> str:
     )
 
 
+def _plain(value: decimal.Decimal) -> str:
+    """Exact digits with no trailing zeros, at any length."""
+    with decimal.localcontext() as ctx:
+        ctx.prec = max(28, len(value.as_tuple().digits) + 16)
+        return format(value.normalize(), "f")
+
+
+def _scaled(value: decimal.Decimal, unit: str) -> decimal.Decimal:
+    with decimal.localcontext() as ctx:
+        ctx.prec = len(value.as_tuple().digits) + 16
+        return value.scaleb(_SCALE[unit])
+
+
+def _number_key(sign, cur, digits: str, unit) -> tuple:
+    """(key, currency, forms) for one number.
+
+    The key is what the report shows a difference by. forms are the bare
+    quantities it may stand for: "5m" with no currency is five metres or
+    minutes, or five million, so it has two.
+    """
+    try:
+        value = decimal.Decimal(digits.replace(",", ""))
+    except decimal.InvalidOperation:
+        return "", "", frozenset()
+    sign = "-" if sign else ""
+    unit = re.sub(r"\s+", "", (unit or "").lower()).replace(".", "")
+    forms = set()
+    if unit in ("%", "percent"):
+        bare = sign + _plain(value) + "%"
+    elif unit in ("am", "pm"):
+        bare = sign + _plain(value) + unit
+    elif unit in ("m", "b") and not cur:
+        bare = sign + _plain(value) + unit
+        forms.add(sign + _plain(_scaled(value, unit)))
+    elif unit:
+        bare = sign + _plain(_scaled(value, unit))
+    else:
+        bare = sign + _plain(value)
+    forms.add(bare)
+    return (cur or "") + bare, cur or "", frozenset(forms)
+
+
+def _number_info(text: str) -> dict:
+    """Map each number key to (as written, currency, forms)."""
+    out = {}
+    starts, ends = [], []
+    for m in _NUMBER_RE.finditer(text):
+        key, cur, forms = _number_key(m.group(1), m.group(2), m.group(3), m.group(4))
+        if key:
+            out.setdefault(key, (m.group(0).strip(), cur, forms))
+            starts.append(m.start())
+            ends.append(m.end())
+    for m in _NUMBER_WORD_RE.finditer(text):
+        # "5 thousand" was read above as one number.
+        i = bisect.bisect_right(starts, m.start()) - 1
+        if i >= 0 and m.start() < ends[i]:
+            continue
+        value = decimal.Decimal(_NUMBER_WORDS[m.group(1).lower()])
+        if m.group(2):
+            value = _scaled(value, m.group(2).lower())
+        key = _plain(value)
+        out.setdefault(key, (m.group(0), "", frozenset([key])))
+    return out
+
+
 def _numbers(text: str) -> dict:
     """Map a comparable key to the first way the text wrote each number."""
-    out = {}
-    for m in _NUMBER_RE.finditer(text):
-        cur, digits, pct = m.group(1), m.group(2), m.group(3)
-        try:
-            value = float(digits.replace(",", ""))
-        except ValueError:
-            continue
-        key = ("%g" % value) + ("%" if pct else "")
-        out.setdefault(key, m.group(0).strip())
-    for m in _NUMBER_WORD_RE.finditer(text):
-        key = "%g" % _NUMBER_WORDS[m.group(0).lower()]
-        out.setdefault(key, m.group(0))
-    return out
+    return {key: info[0] for key, info in _number_info(text).items()}
+
+
+def _number_present(info: tuple, other: dict) -> bool:
+    """A number is kept when the other text has one of its forms in the same
+    currency. One side with no currency also matches ("5 dollars" and "$5"),
+    unless the other text has the number in a different currency: "$20" to
+    "€20" is a change even when "20 users" is there too."""
+    _, cur, forms = info
+    same = [ocur for _, ocur, oforms in other.values() if forms & oforms]
+    if not same:
+        return False
+    if not cur or cur in same:
+        return True
+    return "" in same and not any(o and o != cur for o in same)
 
 
 def anchors(text: str) -> dict:
@@ -1190,32 +1454,76 @@ def anchors(text: str) -> dict:
                 continue
             names.add(name)
     return {
-        "numbers": _numbers(prose),
+        "numbers": {key: info[0] for key, info in _number_info(prose).items()},
+        "number_info": _number_info(prose),
         "dates": sorted({m.group(0) for m in _DATE_RE.finditer(prose)}),
         "names": sorted(names),
         "opening_names": sorted(openers - names),
         "quotes": sorted({m.group(1).strip() for m in _QUOTE_RE.finditer(prose)}),
         "code": sorted({m.group(1) for m in _CODE_RE.finditer(raw)}),
+        "code_lines": sorted({l.strip() for l in prep.code_lines if l.strip()}),
         "links": sorted(set(_URL_RE.findall(raw))),
         "versions": sorted(set(_VERSION_RE.findall(prose))),
     }
 
 
+def _contains_word(text: str, low: str, phrase: str, suffix: str = "", ordinals: bool = False) -> bool:
+    """phrase occurs in text as whole words, in any case: "Sam" is not in
+    "same". suffix is an ending the other text may add ("API" and "APIs").
+    With ordinals, each day number may have one: "4 March" and "4th March"."""
+    if phrase.split()[0].lower() not in low:
+        return False  # cheap test first; most names are found or not here
+    parts = []
+    for w in phrase.split():
+        w = re.escape(w)
+        if ordinals:
+            w = re.sub(r"(\d+)", r"\1(?:st|nd|rd|th)?", w)
+        parts.append(w)
+    pat = r"\s+".join(parts) + ("(?:" + suffix + ")?" if suffix else "")
+    return re.search(r"(?<!\w)" + pat + r"(?!\w)", text, re.IGNORECASE) is not None
+
+
+def _name_present(b_raw: str, low: str, name: str) -> bool:
+    """A name may gain a possessive; an acronym may gain or lose a plural
+    ("API" and "APIs"). An ordinary word does not stand in for a name: "Mark"
+    is not kept by "marks"."""
+    if re.fullmatch(r"[A-Z]{2,}[0-9]*", name):
+        return _contains_word(b_raw, low, name, r"['’]?s")
+    if re.fullmatch(r"[A-Z]{2,}[0-9]*['’]?s", name):
+        return _contains_word(b_raw, low, re.sub(r"['’]?s$", "", name), r"['’]?s")
+    return _contains_word(b_raw, low, name, r"['’]s")
+
+
 def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     """Anchors in a that b does not contain."""
     out = {}
-    low = b_raw.lower()
-    gone = [shown for key, shown in a["numbers"].items() if key not in b["numbers"]]
+    gone = [info[0] for info in a["number_info"].values() if not _number_present(info, b["number_info"])]
     if gone:
         out["numbers"] = gone
-    for kind in ("dates", "names"):
-        gone = [x for x in a[kind] if x.lower() not in low]
-        if gone:
-            out[kind] = gone
+    # Whole words, but any case: a proofread that capitalises "hey priya"
+    # has not added a name. A date may gain an ordinal ("4" to "4th"), and a
+    # name may gain or lose a plural or possessive ending.
+    low = b_raw.lower()
+    gone = [
+        x for x in a["dates"]
+        if not _contains_word(b_raw, low, re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", x), ordinals=True)
+    ]
+    if gone:
+        out["dates"] = gone
+    gone = [x for x in a["names"] if not _name_present(b_raw, low, x)]
+    if gone:
+        out["names"] = gone
     for kind in ("quotes", "code", "links", "versions"):
         gone = [x for x in a[kind] if x not in b_raw]
         if gone:
             out[kind] = gone
+    # Fenced code is compared line by line and exactly: a command that
+    # changed is a changed fact. A line that moved into or out of a fence,
+    # as inline code or a line of its own, is still there.
+    b_lines = set(b["code_lines"]) | set(b["code"]) | {l.strip() for l in b_raw.split("\n")}
+    gone = [x for x in a["code_lines"] if x not in b_lines]
+    if gone:
+        out["code_lines"] = gone
     return out
 
 
@@ -1246,7 +1554,6 @@ def compare(old: str, new: str, context: str = "") -> dict:
     missing = _diff_anchors(a_old, a_new, new_raw)
     a_new_all = dict(a_new, names=sorted(set(a_new["names"]) | set(a_new["opening_names"])))
     added = _diff_anchors(a_new_all, a_ctx, old_raw)
-    added.pop("code", None)
     s_old, s_new = scan(old), scan(new)
     return {
         "words": {
@@ -1269,11 +1576,25 @@ def compare(old: str, new: str, context: str = "") -> dict:
 # ---------------------------------------------------------------------------
 
 
+class InputError(Exception):
+    pass
+
+
 def _read(path: str) -> str:
-    if path == "-":
-        return sys.stdin.read()
-    with open(path, encoding="utf-8") as fh:
-        return fh.read()
+    """Read a file or standard input as UTF-8, with or without a BOM.
+
+    Standard input is read as bytes, because its text encoding follows the
+    locale, which is not UTF-8 on most Windows systems.
+    """
+    try:
+        if path == "-":
+            return sys.stdin.buffer.read().decode("utf-8-sig")
+        with open(path, encoding="utf-8-sig") as fh:
+            return fh.read()
+    except UnicodeDecodeError as e:
+        raise InputError("%s: not UTF-8 text (%s)" % (path, e.reason)) from e
+    except OSError as e:
+        raise InputError("%s: %s" % (path, e.strerror or e)) from e
 
 
 def _fmt_metrics(m: dict, keys: list) -> list:
@@ -1370,13 +1691,25 @@ def main(argv=None) -> int:
     c = sub.add_parser("compare", help="compare a source and its rewrite")
     c.add_argument("old")
     c.add_argument("new")
+    c.add_argument("--context", metavar="FILE", help="other source material, such as the brief or notes: its facts are not new")
     c.add_argument("--json", action="store_true")
     c.add_argument("--fail-on", choices=["missing", "added", "none"], default="none")
     args = ap.parse_args(argv)
+    if args.cmd == "compare" and [args.old, args.new, args.context].count("-") > 1:
+        ap.error("only one of OLD, NEW and --context can be - (standard input)")
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
+    # Exit codes: 0 done, 1 --fail-on found something, 2 bad usage or input.
+    try:
+        return _run(args)
+    except InputError as e:
+        print("bluepencil: %s" % e, file=sys.stderr)
+        return 2
+
+
+def _run(args) -> int:
     if args.cmd == "scan":
         res = scan(_read(args.file), keep_quotes=args.quotes, plain=args.plain)
         print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_scan(res, args.file))
@@ -1389,7 +1722,8 @@ def main(argv=None) -> int:
         res = profile(_read(args.file))
         print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_profile(res, args.file))
         return 0
-    res = compare(_read(args.old), _read(args.new))
+    context = _read(args.context) if args.context else ""
+    res = compare(_read(args.old), _read(args.new), context=context)
     print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_compare(res))
     if args.fail_on == "missing" and res["missing"]:
         return 1

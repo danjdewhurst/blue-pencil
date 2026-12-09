@@ -6,11 +6,13 @@
     "third",
     "April",
     "pricing",
-    "onboarding",
-    "may"
+    "onboarding"
   ],
   "required_regex": [
-    "\\bsuggest(?:s|ed)?\\b"
+    "(?i)\\bchurn\\b[^.]{0,40}\\b(?:rose|risen|rising|rises|increased|grew|went up)\\b",
+    "(?i)\\bthird\\s+(?:consecutive\\s+|straight\\s+)?quarter",
+    "(?i)\\bsuggest\\w*\\b[^.]{0,120}\\b(?:pricing|onboarding)\\b|\\b(?:pricing|onboarding)\\b[^.]{0,160}\\bsuggest\\w*",
+    "(?i)\\b(?:pricing|onboarding)\\b[^.]{0,80}\\b(?:may|might|could)\\s+have\\b|\\b(?:may|might|could)\\s+have\\s+(?:been\\s+)?(?:contributed|driven|caused)\\b[^.]{0,60}\\b(?:pricing|onboarding)\\b"
   ],
   "banned": [
     "important to note",
@@ -25,6 +27,7 @@
   "no_new_facts": true,
   "max_words_ratio": 0.85,
   "banned_regex": [
-    "(?i)industry experts(?!\\s*\\[)"
+    "(?i)industry experts(?!\\s*\\[)",
+    "(?i)\\b(?:pricing|onboarding)\\b[^.]{0,80}(?<!\\bhave )\\b(?:caused|drove|led to|contributed|was responsible|were responsible)\\b"
   ]
 }

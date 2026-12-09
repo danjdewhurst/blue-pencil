@@ -8,8 +8,9 @@
 A run directory may also hold <name>.note.md, the reply the model gave
 outside the deliverable (its change note), and <name>.claims.json, the
 judge's list of claims the source does not support. A non-empty list fails.
+A single check reads both from beside OUTPUT_FILE too.
 
-Exit status is 1 if any fixture fails.
+Exit status is 1 if any fixture fails, has no output, or is not a fixture name.
 """
 
 from __future__ import annotations
@@ -30,12 +31,20 @@ KNOWN_KEYS = {
     "brief", "mode", "genre", "expected", "required", "required_regex", "banned", "banned_regex",
     "banned_ids", "max_clusters", "no_new_facts", "allow_new", "max_words_ratio", "min_words_ratio",
     "max_words", "max_drift_flags", "min_similarity", "starts_with_regex", "first_line_max",
-    "review_ids", "review_ids_min", "note_regex",
+    "review_ids", "review_ids_min", "review_evidence", "note_regex",
 }
+
+# How far from a cited ID, in characters, a review's quoted evidence may sit.
+EVIDENCE_BEFORE, EVIDENCE_AFTER = 150, 300
 
 
 def norm(text: str) -> str:
     return bp._norm_quotes(text).strip()
+
+
+def word_rx(s: str) -> str:
+    """Match s as whole words, so "Sam" is not found inside "same"."""
+    return r"(?<!\w)" + re.escape(norm(s).lower()) + r"(?!\w)"
 
 
 def load(fixture: Path) -> tuple:
@@ -44,6 +53,20 @@ def load(fixture: Path) -> tuple:
     if unknown:
         raise ValueError("%s: unknown check keys %s" % (fixture.name, sorted(unknown)))
     return (fixture / "input.md").read_text(encoding="utf-8"), checks
+
+
+def cited_ids(text: str, review_ids: list, evidence: dict) -> set:
+    """The expected IDs that a review cites. An ID with an evidence regex counts
+    only when text matching it sits near the ID, so a list of IDs with no quoted
+    text ("I checked S1 and S2 and found none") cites nothing."""
+    ids = set()
+    for i in review_ids:
+        for m in re.finditer(r"\b%s\b" % re.escape(i), text):
+            rx = evidence.get(i)
+            if rx is None or re.search(rx, text[max(0, m.start() - EVIDENCE_BEFORE) : m.end() + EVIDENCE_AFTER]):
+                ids.add(i)
+                break
+    return ids
 
 
 def check(fixture: Path, output: str, note: str | None = None, claims: list | None = None) -> list:
@@ -56,7 +79,7 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
     if "expected" in c and out != norm(c["expected"]):
         fails.append("expected exactly %r, got %r" % (c["expected"], out[:200]))
     for s in c.get("required", []):
-        if norm(s).lower() not in low:
+        if not re.search(word_rx(s), low):
             fails.append("missing required %r" % s)
     for rx in c.get("required_regex", []):
         if not re.search(rx, out):
@@ -76,10 +99,10 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
             fails.append("first line is %d characters (max %d)" % (len(first), c["first_line_max"]))
 
     if c.get("mode") == "review":
-        ids = {i for i in c.get("review_ids", []) if re.search(r"\b%s\b" % re.escape(i), output)}
+        ids = cited_ids(out, c.get("review_ids", []), c.get("review_evidence", {}))
         need = c.get("review_ids_min", 1)
         if len(ids) < need:
-            fails.append("review cites %d of the expected pattern IDs (need %d): %s" % (len(ids), need, sorted(ids)))
+            fails.append("review cites %d of the expected pattern IDs with evidence (need %d): %s" % (len(ids), need, sorted(ids)))
     else:
         scan = bp.scan(output)
         found = {f["id"] for f in scan["artefacts"] + scan["patterns"]}
@@ -128,27 +151,51 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
     return fails
 
 
-def run_all(out_dir: Path, names: list | None = None) -> int:
+def read_run(out_dir: Path, name: str) -> tuple:
+    """The note and the judge's claims saved beside an output, or None for each."""
+    note_path = out_dir / (name + ".note.md")
+    note = note_path.read_text(encoding="utf-8") if note_path.exists() else None
+    claims_path = out_dir / (name + ".claims.json")
+    claims = json.loads(claims_path.read_text(encoding="utf-8")) if claims_path.exists() else None
+    return note, claims
+
+
+def run_all(out_dir: Path, names: list | None = None, require_claims: bool = False) -> int:
+    """Check every fixture's output in out_dir. A missing output counts as a failure.
+
+    With require_claims, a fixture that the judge should have checked but has no
+    <name>.claims.json fails too, so a judge that did not answer cannot pass.
+    """
     fixtures = sorted(p for p in FIXTURES.iterdir() if (p / "checks.json").exists())
     if names:
+        unknown = sorted(set(names) - {f.name for f in fixtures})
+        if unknown:
+            print("unknown fixtures: %s" % ", ".join(unknown))
+            return 1
         fixtures = [f for f in fixtures if f.name in names]
-    failed = 0
+    failed = skipped = 0
     for fx in fixtures:
         out_path = out_dir / (fx.name + ".md")
         if not out_path.exists():
             print("SKIP %-22s no output at %s" % (fx.name, out_path))
+            skipped += 1
             continue
-        note_path = out_dir / (fx.name + ".note.md")
-        note = note_path.read_text(encoding="utf-8") if note_path.exists() else None
-        claims_path = out_dir / (fx.name + ".claims.json")
-        claims = json.loads(claims_path.read_text(encoding="utf-8")) if claims_path.exists() else None
+        note, claims = read_run(out_dir, fx.name)
         fails = check(fx, out_path.read_text(encoding="utf-8"), note, claims)
+        if require_claims and claims is None and judged(fx):
+            fails.append("no judge result (%s.claims.json is missing)" % fx.name)
         print("%s %s" % ("PASS" if not fails else "FAIL", fx.name))
         for f in fails:
             print("     - " + f)
         failed += bool(fails)
-    print("\n%d of %d fixtures passed" % (len(fixtures) - failed, len(fixtures)))
-    return 1 if failed else 0
+    passed = len(fixtures) - failed - skipped
+    print("\n%d of %d fixtures passed%s" % (passed, len(fixtures), ", %d skipped (no output)" % skipped if skipped else ""))
+    return 1 if failed or skipped or not fixtures else 0
+
+
+def judged(fixture: Path) -> bool:
+    """Whether run.py asks the judge about this fixture. Reviews and proofreads add no claims."""
+    return load(fixture)[1].get("mode") not in ("review", "proofread")
 
 
 def main() -> int:
@@ -161,8 +208,12 @@ def main() -> int:
         return run_all(Path(args.all), args.paths or None)
     if len(args.paths) != 2:
         ap.error("give FIXTURE_DIR OUTPUT_FILE, or --all OUT_DIR")
-    note = Path(args.note).read_text(encoding="utf-8") if args.note else None
-    fails = check(Path(args.paths[0]), Path(args.paths[1]).read_text(encoding="utf-8"), note)
+    fixture, output = Path(args.paths[0]), Path(args.paths[1])
+    # Read the note and claims saved beside the output, as --all does.
+    note, claims = read_run(output.parent, output.stem)
+    if args.note:
+        note = Path(args.note).read_text(encoding="utf-8")
+    fails = check(fixture, output.read_text(encoding="utf-8"), note, claims)
     for f in fails:
         print("- " + f)
     print("PASS" if not fails else "FAIL")

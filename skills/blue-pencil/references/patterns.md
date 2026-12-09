@@ -9,7 +9,7 @@ Most of these patterns are a model's default choice: the phrase, rhythm, or stru
 - **Artefacts (A) stand alone.** One is enough evidence. Remove it, except in a spelling-only edit, where you name it and leave it.
 - **Everything else needs company.** A single hit is a place to look, not a reason to edit. Act on a cluster: three or more different patterns in a paragraph, or one pattern repeated as a habit across the piece.
 - **Genre comes first.** Passive voice in a methods section, a bulleted list in release notes, and a hedge in a clinical summary are correct. `genres.md` lists what each genre exempts.
-- **Short texts get no verdict.** Below about 200 words, style signals are unreliable. Only artefacts count.
+- **Short texts get no verdict and no rhythm notes.** Below about 200 words, a text has too few sentences for a reads-as-AI verdict or the rhythm notes (R1 to R6) to mean anything, so give neither. Artefacts still count, and phrase patterns and clusters still apply when the user asked for a rewrite or a strict pass.
 - **Fix the thought, not the word.** A stock phrase marks the place where the writer stopped thinking. Swapping in a synonym keeps the shape that readers notice. Find what the sentence was meant to say, and say that.
 
 Families: [A Artefacts](#a-artefacts) · [P Puffery](#p-puffery) · [E Evidence](#e-evidence) · [W Words](#w-words) · [S Staging](#s-staging) · [R Rhythm](#r-rhythm) · [F Formatting](#f-formatting) · [V Voice](#v-voice)
@@ -32,7 +32,7 @@ Zero-width spaces and joiners inside plain English words, soft hyphens, bidirect
 
 ### A4 Chatbot scaffolding
 
-The assistant talking to its user, pasted into a finished text: "Certainly! Here is the revised version", "I hope this helps", "Let me know if you'd like any changes", "Great question!", "Would you like me to". Delete it. A real "Let me know if Thursday works" between two people in an email stays.
+The assistant talking to its user, pasted into a finished text: "Certainly! Here is the revised version", "I hope this helps", "Let me know if you'd like any changes", "Great question!", "Would you like me to expand on this?". Delete it. A real "Let me know if Thursday works" between two people in an email stays.
 
 ### A5 Unfilled placeholders
 
