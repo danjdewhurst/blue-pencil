@@ -45,9 +45,12 @@ import sys
 import unicodedata
 from dataclasses import asdict, dataclass, field
 
-# Texts shorter than this get no reads-as-AI verdict and no rhythm notes:
-# they have too few sentences for whole-text signals to mean anything. Phrase
-# patterns and clusters still count when the user asked for a rewrite.
+# Texts shorter than this get no rhythm notes: they have too few sentences for
+# whole-text signals to mean anything, and lists of three (R1) do not count
+# towards a cluster. Phrase patterns (the A, P, E, W, S and F families, and R7)
+# still count; the V patterns need a longer text or compare. A reads-as-AI
+# verdict is given only when the user asks for one, from phrase patterns, with
+# a note that the length limits confidence.
 SHORT_TEXT_WORDS = 200
 
 # A paragraph with this many distinct non-artefact pattern IDs is a cluster.
@@ -1234,8 +1237,11 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     tier2 = list(_TIER2_RE.finditer(prep.prose))
 
     # A cluster is several different patterns in one paragraph. Tier-1 words
-    # and lists of three count only when a paragraph has two or more. Each
-    # list is sorted by offset, so bisect finds a paragraph's share of it.
+    # and lists of three count only when a paragraph has two or more. Lists of
+    # three are a rhythm pattern (R1), so a short text does not count them.
+    # Each list is sorted by offset, so bisect finds a paragraph's share of it.
+    metrics = style_metrics(prep.prose)
+    long_enough = metrics["words"] >= SHORT_TEXT_WORDS
     clusters = []
     hits = sorted((f for f in findings if f.kind == "pattern"), key=lambda f: f.offset)
     hit_starts = [f.offset for f in hits]
@@ -1249,13 +1255,12 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
         t1 = [m.group(0).lower() for m in tier1[lo:hi]]
         if len(t1) >= 2:
             ids.add("W1")
-        if bisect.bisect_left(tricolon_starts, end) - bisect.bisect_left(tricolon_starts, start) >= 2:
+        if long_enough and bisect.bisect_left(tricolon_starts, end) - bisect.bisect_left(tricolon_starts, start) >= 2:
             ids.add("R1")
         if len(ids) >= CLUSTER_MIN_IDS:
             line, _ = line_col(prep.raw, start, prep.line_starts)
             clusters.append({"line": line, "ids": sorted(ids, key=_id_key), "tier1_words": t1})
 
-    metrics = style_metrics(prep.prose)
     wc = max(metrics["words"], 1)
     metrics["tricolons"] = len(tricolons)
     metrics["tier1_words"] = len(tier1)
@@ -1338,8 +1343,8 @@ def _rhythm_notes(prose: str, m: dict) -> list:
     long_enough = m["words"] >= SHORT_TEXT_WORDS
     if not long_enough:
         notes.append(
-            "Short text (%d words): too short for a reads-as-AI verdict or rhythm notes. "
-            "Phrase patterns and clusters still apply to a rewrite." % m["words"]
+            "Short text (%d words): too short for rhythm notes. Phrase patterns and artefacts still apply. "
+            "Give a reads-as-AI verdict only if the user asks, and say the length limits confidence." % m["words"]
         )
     if long_enough and m["sentences"] >= 8 and m["sentence_cv"] is not None and m["sentence_cv"] < SENTENCE_CV_NOTE:
         notes.append("R2 uniform sentence length: CV %.2f (human prose is usually above 0.4)." % m["sentence_cv"])
@@ -2606,7 +2611,7 @@ def render_scan(res: dict, path: str) -> str:
     out.append("%s: %d artefact(s), %d pattern hit(s), %d cluster(s)" % (path, len(a), len(p), len(res["clusters"])))
     if a:
         out.append("")
-        out.append("Artefacts (remove these; one is enough evidence):")
+        out.append("Artefacts (act on these; one is enough evidence):")
         for f in a:
             out.append("  %d:%d  %s %s  %s" % (f["line"], f["col"], f["id"], f["name"], json.dumps(f["text"], ensure_ascii=True)))
     if p:
@@ -2660,7 +2665,7 @@ def render_compare(res: dict) -> str:
     else:
         out.append("New in the rewrite: nothing")
     out.append("")
-    out.append("Voice drift (flag = moved more than a third in the direction of model house style):")
+    out.append("Voice drift (FLAG = a move towards model house style, or a big move either way; each flag needs a reason from the brief):")
     for d in res["drift"]:
         out.append("  %-26s %6s -> %-6s %s" % (d["metric"].replace("_", " "), d["before"], d["after"], "FLAG" if d["flag"] else ""))
     if res["artefacts_after"] or res["patterns_after"]:

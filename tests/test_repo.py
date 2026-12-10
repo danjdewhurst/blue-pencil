@@ -878,6 +878,46 @@ class TestCatalogue(unittest.TestCase):
                 words = set(rule.name.lower().split()) - {"a", "or", "and", "the", "from", "as", "of"}
                 self.assertTrue(words & set(headings[rule.id].lower().replace(",", "").split()), (rule.name, headings[rule.id]))
 
+    def test_v4_lists_every_drift_metric(self):
+        # V4 tells the agent which compare metrics flag, and in which
+        # direction. A metric added to DRIFT_KEYS, or a changed direction,
+        # must change V4 too.
+        names = {
+            "contractions_per_100w": "contractions",
+            "first_person_per_100w": "first person",
+            "hedges_per_100w": "hedges",
+            "stance_words_per_100w": "stance words",
+            "mean_word_length": "mean word length",
+            "sentence_mean": "mean sentence length",
+            "questions_per_100s": "questions",
+            "exclamations_per_100s": "exclamation marks",
+            "parentheses_per_100s": "brackets",
+        }
+        directions = {"down": "drops", "up": "rises", "any": "either direction"}
+        numbers = "zero one two three four five six seven eight nine ten eleven twelve".split()
+        v4 = CATALOGUE.split("### V4 ", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("flags %s metrics" % numbers[len(bp.DRIFT_KEYS)], v4)
+        bullets = re.findall(r"^- (.+)$", v4, re.MULTILINE)
+        for key, direction in bp.DRIFT_KEYS:
+            with self.subTest(metric=key):
+                self.assertIn(key, names, "name the new metric here and in V4")
+                rx = re.compile(r"(?<![\w-])" + re.escape(names[key]) + r"(?![\w-])")
+                found = [b for b in bullets if rx.search(b)]
+                self.assertEqual(len(found), 1, (names[key], bullets))
+                self.assertIn(directions[direction], found[0])
+        # compare() decides some directions in its own code, not from
+        # DRIFT_KEYS, so check the behaviour against V4 too.
+        word_length = [b for b in bullets if "mean word length" in b][0]
+        short = "I fixed the bug and ran the test. It was a big job but it is done now."
+        longer = "I remedied the malfunction and executed the verification. It was a substantial undertaking but it is concluded."
+        flags = {}
+        for name, old, new in (("rise", short, longer), ("fall", longer, short)):
+            drift = {d["metric"]: d for d in bp.compare(old, new)["drift"]}
+            self.assertNotEqual(drift["mean_word_length"]["before"], drift["mean_word_length"]["after"], name)
+            flags[name] = drift["mean_word_length"]["flag"]
+        stated = "rise" if "rises" in word_length else "fall" if "drops" in word_length else "either"
+        self.assertEqual(flags, {"rise": stated in ("rise", "either"), "fall": stated in ("fall", "either")}, word_length)
+
 
 class TestRepoProse(unittest.TestCase):
     """The repo's own docs pass the script it ships."""

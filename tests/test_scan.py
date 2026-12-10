@@ -336,6 +336,22 @@ class TestPatterns(unittest.TestCase):
         res = bp.scan("A short note.")
         self.assertTrue(any(n.startswith("Short text") for n in res["notes"]))
 
+    def test_short_text_lists_of_three_do_not_cluster(self):
+        # R1 is a rhythm pattern, so below SHORT_TEXT_WORDS it does not count
+        # towards a cluster. The same paragraph in a longer text does.
+        text = (
+            "Our tool is fast, simple, and reliable. It saves time, money, and effort. "
+            "It is not just software, it is a partner. Unlock seamless growth."
+        )
+        res = bp.scan(text)
+        self.assertLess(res["metrics"]["words"], bp.SHORT_TEXT_WORDS)
+        self.assertEqual(res["clusters"], [])
+        self.assertTrue(any(n.startswith("Short text") for n in res["notes"]))
+        filler = " ".join("The team met on Monday to plan the week." for _ in range(25))
+        res = bp.scan(text + "\n\n" + filler)
+        self.assertGreaterEqual(res["metrics"]["words"], bp.SHORT_TEXT_WORDS)
+        self.assertEqual([c["ids"] for c in res["clusters"]], [["P3", "R1", "S1"]])
+
     def test_short_text_gets_no_rhythm_notes(self):
         same = " ".join("The team shipped the new feature today." for _ in range(10))
         notes = bp.scan(same)["notes"]

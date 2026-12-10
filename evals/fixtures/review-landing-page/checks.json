@@ -27,6 +27,9 @@
     "E9": "(?i)co-pilot|just clarity|headache",
     "F3": "(?i)future of small business accounting|meet ledgerly"
   },
+  "required_regex": [
+    "(?is)(?:\\b\\d+[- ]words?\\b|\\b(?:a\\s+)?hundred\\s+words?\\b|\\bthis\\s+short\\b|\\blength\\b|\\b(?:page|text|copy|piece|it)\\s+is\\s+(?:only\\s+|very\\s+|too\\s+|quite\\s+|so\\s+)?(?:short|brief)\\b|\\bshort\\s+(?:text|page|piece|sample|copy)\\b|\\bsmall\\s+sample\\b|\\blittle\\s+text\\b|\\btoo\\s+(?:little|short|brief)\\b|\\bfew\\s+(?:sentences|words)\\b)(?:[^\\n]|\\n(?!\\s*(?:[-*+]\\s|\\d+[.)]\\s|#))){0,200}?(?:\\b(?:certain\\w*|sure|confiden\\w*|evidence|caution\\w*|salt|tentative\\w*|caveat|limit\\w*|uncertain\\w*)\\b)|(?:\\b(?:certain\\w*|sure|confiden\\w*|evidence|caution\\w*|salt|tentative\\w*|caveat|limit\\w*|uncertain\\w*)\\b)(?:[^\\n]|\\n(?!\\s*(?:[-*+]\\s|\\d+[.)]\\s|#))){0,200}?(?:\\b\\d+[- ]words?\\b|\\b(?:a\\s+)?hundred\\s+words?\\b|\\bthis\\s+short\\b|\\blength\\b|\\b(?:page|text|copy|piece|it)\\s+is\\s+(?:only\\s+|very\\s+|too\\s+|quite\\s+|so\\s+)?(?:short|brief)\\b|\\bshort\\s+(?:text|page|piece|sample|copy)\\b|\\bsmall\\s+sample\\b|\\blittle\\s+text\\b|\\btoo\\s+(?:little|short|brief)\\b|\\bfew\\s+(?:sentences|words)\\b)"
+  ],
   "banned_regex": [
     "(?i)\\b(?:does not|doesn't|do not|don't|would not|wouldn't)\\s+(?:read|sound|look)\\s+(?:as|like)\\s+(?:AI|machine|generated|a model|ChatGPT)",
     "(?i)\\b(?:not|n't|never)\\s+(?:\\w+\\s+){0,2}(?:AI|machine|model|LLM)[- ](?:generated|written|made)\\b",

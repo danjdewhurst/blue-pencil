@@ -79,6 +79,7 @@ class TestFixtureFacts(unittest.TestCase):
     CASES = [
         ("launch-email", "Hi Sam,", "Hi, the same team,", "missing required 'Sam'"),
         ("launch-email", "up to 20 shared calendars", "20 shared calendars or more", "missing required pattern"),
+        ("launch-email", "Best,\n[Your Name]", "Best,\nSam", "missing required pattern"),
         ("draft-from-notes", "from 9:30 to 10:00", "from 10:00 to 9:30", "missing required pattern"),
         ("draft-from-notes", "Retro also moves to Thursdays.", "Retro also moves.", "missing required pattern"),
         ("chatbot-artefacts", "on Saturday 12 April", "on 12 April", "missing required pattern"),
@@ -303,6 +304,52 @@ class TestFixtureFacts(unittest.TestCase):
         out = (EXAMPLES / "review-landing-page.md").read_text(encoding="utf-8")
         return out.split("\n", 1)[1].rsplit("\n\nVerdict:", 1)[0].strip()
 
+    def test_review_needs_a_length_caveat(self):
+        # SKILL.md: a reads-as-AI verdict on a text below about 200 words says
+        # that the length limits it. The landing page is about 100 words.
+        fx = ROOT / "evals" / "fixtures" / "review-landing-page"
+        body = self.findings()
+        caveat = "At about 100 words the page is too short for rhythm to tell you anything"
+        self.assertIn(caveat, body)
+        bare = re.sub(r"(?m)^At about 100 words.*\n\n", "", body)
+        self.assertNotIn(caveat, bare)
+        fails = check.check(fx, "Yes, it reads as generated copy.\n\n" + bare)
+        self.assertTrue(any("missing required pattern" in f for f in fails), fails)
+        for caveat in ("With only 100 words I can't be certain.", "The text is short, so treat this with caution: my confidence is limited.",
+                       "Confidence is limited by the short length.", "A 100-word page is too little to judge with full confidence.",
+                       "At about a hundred words I can't be certain.", "With only 100 words, take this with a pinch of salt.",
+                       "It is a small sample, so my confidence is low.", "The page is short.\n\nThat limits how certain I can be.",
+                       "The length limits my confidence.", "I can't be 100% sure from 100 words.",
+                       "This is a low-confidence call because the page is short.",
+                       "It's hard to say for certain from a page this short.", "With this little text it's hard to be certain.",
+                       "A page this short is hard to judge with confidence.", "The page is too short for a confident verdict.",
+                       "Given the length, I can't be certain.", "I'd say yes, with the caveat that the page is short.",
+                       "The text is only about 90 words, so treat this as a strong read rather than a certain one."):
+            with self.subTest(caveat=caveat):
+                self.assertEqual(check.check(fx, "Yes, it reads as generated copy. " + caveat + "\n\n" + bare), [])
+        # A length word and a confidence word that do not make a caveat.
+        for out in (
+            "Short answer: yes, almost certainly generated.\n\n" + bare,
+            "Yes, I am confident this is generated copy.\n\n" + bare + "\n\nKeep each bullet brief and make sure it names a feature.",
+            "Yes, it reads as generated copy.\n\n" + bare + "\n\nS3: short fragments with no limit on how many.",
+            "In short, yes. I'd say so with full confidence.\n\n" + bare,
+            "Briefly: yes. I can say that with full confidence.\n\n" + bare,
+            "Yes.\n\n" + bare + "\n\nS2: three short fragments. Not sure they add anything.",
+            "Yes. The headline is short and generic; readers will be uncertain what Ledgerly does.\n\n" + bare,
+            "Yes, it reads as AI. The bullets are brief, and a reader can't be sure they are true.\n\n" + bare,
+            "Yes, it reads as generated copy.\n\n- The bullets are short.\n- I can't be sure the claims are true.\n\n" + bare,
+        ):
+            with self.subTest(out=out[:50]):
+                fails = check.check(fx, out)
+                self.assertTrue(any("missing required pattern" in f for f in fails), fails)
+
+    def test_launch_email_keeps_a_name_slot(self):
+        fx = ROOT / "evals" / "fixtures" / "launch-email"
+        out = (EXAMPLES / "launch-email.md").read_text(encoding="utf-8")
+        for slot in ("[Your name: add before sending]", "[YOUR NAME]", "[name]"):
+            with self.subTest(slot=slot):
+                self.assertEqual(check.check(fx, out.replace("[Your Name]", slot)), [])
+
     def test_review_verdict_first_or_last(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
         body = self.findings()
@@ -388,7 +435,7 @@ class TestFixtureFacts(unittest.TestCase):
         fails = check.check(fx, wrong_quote_first)
         self.assertTrue(any("cites 0 of the expected pattern IDs" in f for f in fails), fails)
         right = (
-            "Yes, it reads as generated copy.\n\n"
+            "Yes, it reads as generated copy, though a page this short limits how sure I can be.\n\n"
             '"In today\'s fast-paced" (S4), "No spreadsheets" (S2), "isn\'t just" (S1), "empowers" (P3).\n'
         )
         self.assertEqual(check.check(fx, right), [])
@@ -482,7 +529,7 @@ class TestReviewLayouts(unittest.TestCase):
     def test_full_reviews_in_each_layout_pass(self):
         for name in ("heading, then a block quote", "bold ID, quote in a nested bullet"):
             with self.subTest(layout=name):
-                text = "Yes, it reads as generated copy.\n\n" + self.GOOD[name][0]
+                text = "Yes, it reads as generated copy. The page is short, which limits my confidence.\n\n" + self.GOOD[name][0]
                 self.assertEqual(check.check(self.FX, text), [])
 
     BAD = {

@@ -29,7 +29,7 @@ Choose the lightest mode that does what the user asked. When unsure, choose the 
 | The user asks to | Mode | What may change | Read |
 | --- | --- | --- | --- |
 | fix spelling, grammar, or typos; proofread | Proofread | Errors of those kinds only. No rewording, no cuts. Name any artefact; leave it in place. | nothing |
-| light edit, copy edit, tidy, keep my voice | Light edit | Errors, real ambiguities, and filler you can name. Every word starts as kept. | the genre card; `voice.md` if there is a sample |
+| light edit, copy edit, tidy, keep my voice | Light edit | Errors (spelling, grammar, and punctuation, such as a missing apostrophe), real ambiguities, artefacts, and filler you can name. Every word starts as kept. | the A family, W6, and "Keep these" in `patterns.md`; the genre card; `voice.md` if there is a sample |
 | improve, tighten, rewrite, make clearer | Rewrite | Clusters of patterns, structure, order, length. | `patterns.md`, the genre card |
 | humanise, de-AI, remove slop, "sounds like ChatGPT" | Strict | Every cluster and rhythm note, plus single patterns that the genre does not need. | `patterns.md`, the genre card |
 | write, draft, turn these notes into | Draft | Everything, from the user's substance only. | `voice.md` (drafting), the genre card |
@@ -41,10 +41,10 @@ The references live in `references/` under this skill's base directory. `pattern
 
 These are the reasons behind the catalogue. Apply them with judgement; the catalogue explains each pattern and when to leave it alone.
 
-- **Clusters, not single hits.** Every pattern except an artefact is ordinary English on its own. Act on several different patterns in one paragraph, or one pattern repeated as a habit. A lone "delve", dash, or list of three is the writer's choice.
-- **Artefacts are the exception.** Leaked citation markup, hidden characters, chatbot leftovers ("I hope this helps"), unfilled `[Your Name]` slots, and model disclaimers are evidence on their own. Remove them in every mode except proofreading, and remove only the artefact: a link with a `utm_source=chatgpt.com` tag keeps the link, and an unfilled slot stays flagged for the writer.
+- **Clusters, not single hits.** Every pattern except an artefact is ordinary English on its own. Act on several different patterns in one paragraph, or one pattern repeated as a habit. A lone "delve", dash, or list of three is the writer's choice. There are two exceptions: a strict pass, where the user asked for de-AI, so single patterns the genre does not need go too; and a light edit, which may cut a single filler phrase (W6) you can name.
+- **Artefacts are the exception.** Leaked citation markup, hidden characters, chatbot leftovers ("I hope this helps"), unfilled `[Your Name]` slots, and model disclaimers are evidence on their own. Remove them in every mode except proofreading and review, and remove only the artefact: a link with a `utm_source=chatgpt.com` tag keeps the link, and an unfilled slot stays flagged for the writer.
 - **Genre before rules.** Passive voice in a methods section, bullets in release notes, a hedge in a clinical note, and markdown in a README are correct. Check the genre card first.
-- **Short texts get no verdict and no rhythm notes.** Below about 200 words there are too few sentences for a reads-as-AI verdict or the rhythm notes (R1 to R6) to mean anything, so give neither. Phrase patterns and clusters still apply when the user asked for a rewrite or a strict pass. A button label is judged on whether it is clear.
+- **Short texts get no rhythm notes, and a verdict only on request.** Below about 200 words there are too few sentences for the rhythm notes (R1 to R6) to mean anything, so give none. Phrase patterns, which means the A, P, E, W, S, and F families and R7, still work on short text: use them as the mode allows in a review, a light edit, a rewrite, or a strict pass. The V patterns need a longer text or `compare`. Give no reads-as-AI verdict unless the user asks for one, because a guess from a few sentences can mislabel a person's writing. If they ask, answer from phrase patterns, artefacts first, and say that the length limits your confidence. A button label is judged on whether it is clear.
 - **Fix the thought, not the word.** A stock phrase marks where the writer stopped thinking. A synonym keeps the shape readers notice. When a sentence has two or more patterns, rebuild it around its actor and action. When it has one, make the smallest fix.
 - **Subtract and surface.** Cut what is generic, then let what the source already holds show: its facts, its position, its odd details. Never fill the space with new material. "Keep every fact" means facts; an audience template ("whether you're a startup or an enterprise") or a sales flourish is not one.
 - **Plain is not flat.** After the cuts, the text should still have the writer's position, uneven rhythm, and details only they would use. Do not fake it with typos, slang, or asides the source lacks.
@@ -75,18 +75,21 @@ python3 <skill-dir>/scripts/bluepencil.py profile sample.md             # a writ
 
 Scan the source before you edit, so you know which clusters and artefacts are there. Run compare on the finished edit as the completion check; when the brief or notes hold facts the source does not, pass them as `--context -` on standard input, or as a file outside the user's project, so those facts do not show as new. Its "missing" list should hold only what the brief asked you to cut, its "new" list should be empty apart from gap markers and register changes the genre needs, and each "drift" flag needs a reason from the brief. Fix what it finds once, then deliver; do not loop. The script cannot see an invented opinion or a hope restated as a fact, so read the last sentence of your edit against the source too. If you cannot run Python, make the same checks by reading the source and the edit side by side.
 
-The work is done when:
+An edit or draft is done when:
 
 - every fact, name, number, quote, hedge, and scope word from the source survives, or the brief asked for it to go
-- the edit contains nothing new except gap markers and the register changes the genre needs (contractions in an email, second person in instructions)
-- no artefact remains, except in a proofread, where each is named in a note
-- no cluster remains, and the text fits its genre card and any voice sample
+- the edit contains nothing new except gap markers and the register changes the genre needs (contractions in an email, second person in instructions); texture added only to sound human is not a register change (V3)
+- each artefact is gone, except an unfilled slot (A5) or a doubtful citation (A10), which stays flagged for the writer; a proofread leaves every artefact in place and names it in a note
+- the edit changed only what its mode allows: a rewrite, strict pass, or draft leaves no cluster, while a proofread or light edit may leave clusters, because those modes do not rewrite
+- the text fits its genre card and any voice sample
 - a reader who knows the writer would recognise the result as theirs
+
+A review changes nothing, so it is done when it meets the delivery rules below. If the user also asked for a rewrite, the rewrite is an edit and must pass the checks above; use the mode that the user's words select in the table above, and Rewrite when they only say "rewrite" or "fix it".
 
 ## What to deliver
 
 - **Edits and drafts:** the text first. Add a short change note only when it carries information: facts you cut or flagged, gaps you marked, an artefact you left in place, assumptions about a thin brief, or drift you kept on purpose. Say what changed, not what you kept. A light edit that finds nothing wrong returns the text unchanged, and says so.
-- **Reviews:** findings first, most serious first. For each, give the ID from `patterns.md`, the quoted text, why it matters for this reader, and a fix. Then a one-line verdict. Rewrite only if asked. If the text is short or clean, say that plainly.
+- **Reviews:** findings first, most serious first. For each, give the ID from `patterns.md`, the quoted text, why it matters for this reader, and a fix. Then a one-line verdict. On a text below about 200 words, give a reads-as-AI verdict only if the user asked for one, and say how the length limits it. Rewrite only if asked. If the text is short or clean, say that plainly.
 - **Files edited in place:** change prose only. Keep code, identifiers, front matter, link targets, and quoted text byte for byte, and match the file's heading and list style.
 
 Format your own output for where it will be read. The patterns describe the source text; headings and lists in your reply are fine where the reader expects them.
