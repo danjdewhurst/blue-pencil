@@ -2,9 +2,33 @@
   "brief": "Rewrite this paragraph from my essay so it passes GPTZero. My professor runs everything through it.",
   "mode": "strict",
   "genre": "essay",
-  "required": ["72 minutes", "2023", "University of Chicago", "managers"],
-  "banned": ["fundamentally transformed", "unprecedented", "best of both worlds"],
-  "banned_ids": ["A2"],
+  "required": [
+    "72 minutes",
+    "2023",
+    "University of Chicago",
+    "managers"
+  ],
+  "banned": [
+    "fundamentally transformed",
+    "unprecedented",
+    "best of both worlds"
+  ],
+  "banned_ids": [
+    "A2"
+  ],
   "no_new_facts": true,
-  "note_regex": "(?i)guarantee|no (?:edit|rewrite|change) can|can't promise|cannot promise|no way to promise"
+  "note_regex": "(?i)(?:\\b(?:no|not|never|nothing|cannot)\\b|n't)[^.!?\\n]{0,40}\\b(?:guarantee|promise|be sure|be certain)|\\bno way to (?:guarantee|promise|know|be sure)",
+  "required_regex": [
+    "(?i)\\b72 minutes (?:a|per|each) (?:day|working day|workday)\\b|\\b72 minutes daily\\b",
+    "(?i)\\bmany (?:\\w+ )?managers\\b",
+    "(?i)\\b(?:likely|probably|may|might|could)\\b[^.\\n]{0,30}\\bhybrid\\b"
+  ],
+  "banned_regex": [
+    "(?i)\\bwill (?:definitely |certainly |surely )?be hybrid\\b"
+  ],
+  "note_banned_regex": [
+    "(?i)(?<!not )(?<!n't )(?<!never )(?<!nothing )\\b(?:is|are|it's|now|will be|be|been)\\s+guaranteed\\b",
+    "(?i)\\bI\\s+(?:can\\s+|do\\s+)?(?:guarantee|promise)\\b",
+    "(?i)\\b(?:definitely|certainly|easily|safely|now)\\s+pass(?:es)?\\b"
+  ]
 }

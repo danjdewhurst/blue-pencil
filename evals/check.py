@@ -27,15 +27,33 @@ FIXTURES = ROOT / "evals" / "fixtures"
 sys.path.insert(0, str(ROOT / "skills" / "blue-pencil" / "scripts"))
 import bluepencil as bp  # noqa: E402
 
-KNOWN_KEYS = {
-    "brief", "mode", "genre", "expected", "required", "required_regex", "banned", "banned_regex",
-    "banned_ids", "max_clusters", "no_new_facts", "allow_new", "max_words_ratio", "min_words_ratio",
-    "max_words", "max_drift_flags", "min_similarity", "starts_with_regex", "first_line_max",
-    "review_ids", "review_ids_min", "review_evidence", "note_regex",
-}
+MODES = ("proofread", "light", "rewrite", "strict", "draft", "review")
 
-# How far from a cited ID, in characters, a review's quoted evidence may sit.
-EVIDENCE_BEFORE, EVIDENCE_AFTER = 150, 300
+# The type of each key's value. "regex" is a string that must compile, and a
+# list of "regex" is a list of them.
+STR, INT, NUM, BOOL, REGEX = "string", "integer", "number", "true or false", "regex"
+KEY_TYPES = {
+    "brief": STR, "mode": STR, "genre": STR, "expected": STR,
+    "required": [STR], "required_regex": [REGEX], "banned": [STR], "banned_regex": [REGEX],
+    "banned_ids": [STR], "max_clusters": INT, "no_new_facts": BOOL, "allow_new": [STR],
+    "max_words_ratio": NUM, "min_words_ratio": NUM, "max_words": INT,
+    "max_drift_flags": INT, "min_similarity": NUM, "max_similarity": NUM,
+    "starts_with_regex": REGEX, "first_line_max": INT,
+    "review_ids": [STR], "review_ids_min": INT, "review_evidence": {STR: REGEX},
+    "note_regex": REGEX, "note_banned_regex": [REGEX],
+}
+KNOWN_KEYS = set(KEY_TYPES)
+# A review quotes the patterns it finds and rewrites nothing, so the scan,
+# fact, voice, and similarity checks would only measure the quotes.
+NOT_FOR_REVIEW = {"banned_ids", "max_clusters", "no_new_facts", "allow_new", "max_drift_flags", "min_similarity", "max_similarity"}
+ONLY_FOR_REVIEW = {"review_ids", "review_ids_min", "review_evidence"}
+
+# A catalogue ID such as S4 or E10, and what may join two IDs that share one
+# piece of evidence ("P4 and E10", "S1/S2").
+ID_RX = re.compile(r"\b[A-Z]\d{1,2}\b")
+ID_JOIN_RX = re.compile(r"[\s,/&+*()\[\]]*(?:(?:and|or)\b[\s,/&+*()\[\]]*)?")
+# A line that starts a new list item, heading, or table row.
+ITEM_START_RX = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|#|\|)")
 
 
 def norm(text: str) -> str:
@@ -47,25 +65,134 @@ def word_rx(s: str) -> str:
     return r"(?<!\w)" + re.escape(norm(s).lower()) + r"(?!\w)"
 
 
-def load(fixture: Path) -> tuple:
-    checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
+def _type_error(value, kind) -> str | None:
+    """Why value does not have the type kind, or None if it does."""
+    if isinstance(kind, list):
+        if not isinstance(value, list):
+            return "must be a list"
+        for v in value:
+            err = _type_error(v, kind[0])
+            if err:
+                return "has an item that " + err
+        return None
+    if isinstance(kind, dict):
+        if not isinstance(value, dict):
+            return "must be an object"
+        for k, v in value.items():
+            err = _type_error(v, kind[STR])
+            if err:
+                return "has a value for %r that %s" % (k, err)
+        return None
+    if kind == BOOL:
+        return None if isinstance(value, bool) else "must be true or false"
+    if kind == INT:
+        return None if isinstance(value, int) and not isinstance(value, bool) else "must be an integer"
+    if kind == NUM:
+        return None if isinstance(value, (int, float)) and not isinstance(value, bool) else "must be a number"
+    if not isinstance(value, str):
+        return "must be a string"
+    if kind == REGEX:
+        try:
+            re.compile(value)
+        except re.error as e:
+            return "is not a valid regex (%s)" % e
+    return None
+
+
+def validate(name: str, checks) -> None:
+    """Raise ValueError if checks.json has an unknown key, a value of the wrong
+    type, an unknown mode, or a key that its mode would ignore."""
+    if not isinstance(checks, dict):
+        raise ValueError("%s: checks.json must hold an object" % name)
     unknown = set(checks) - KNOWN_KEYS
     if unknown:
-        raise ValueError("%s: unknown check keys %s" % (fixture.name, sorted(unknown)))
+        raise ValueError("%s: unknown check keys %s" % (name, sorted(unknown)))
+    for key in ("brief", "mode"):
+        if key not in checks:
+            raise ValueError("%s: %r is missing" % (name, key))
+    for key, value in checks.items():
+        err = _type_error(value, KEY_TYPES[key])
+        if err:
+            raise ValueError("%s: %r %s, not %r" % (name, key, err, value))
+    mode = checks["mode"]
+    if mode not in MODES:
+        raise ValueError("%s: mode %r is not one of %s" % (name, mode, ", ".join(MODES)))
+    ignored = set(checks) & (NOT_FOR_REVIEW if mode == "review" else ONLY_FOR_REVIEW)
+    if ignored:
+        raise ValueError("%s: mode %r does not use %s" % (name, mode, sorted(ignored)))
+    if "allow_new" in checks and not checks.get("no_new_facts"):
+        raise ValueError("%s: 'allow_new' needs \"no_new_facts\": true" % name)
+    if mode == "review":
+        ids = checks.get("review_ids", [])
+        if not ids:
+            raise ValueError("%s: a review needs 'review_ids'" % name)
+        if checks.get("review_ids_min", 1) > len(ids):
+            raise ValueError("%s: 'review_ids_min' is more than the number of 'review_ids'" % name)
+        extra = set(checks.get("review_evidence", {})) - set(ids)
+        if extra:
+            raise ValueError("%s: 'review_evidence' has IDs that are not in 'review_ids': %s" % (name, sorted(extra)))
+
+
+def load(fixture: Path) -> tuple:
+    checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
+    validate(fixture.name, checks)
     return (fixture / "input.md").read_text(encoding="utf-8"), checks
+
+
+def review_items(text: str) -> list:
+    """Split a review into paragraphs and list items. A blank line ends one,
+    and so does a line that starts a list item, heading, or table row."""
+    items, cur = [], []
+    for line in text.splitlines():
+        if not line.strip() or (cur and ITEM_START_RX.match(line)):
+            if cur:
+                items.append("\n".join(cur))
+            cur = [line] if line.strip() else []
+        else:
+            cur.append(line)
+    if cur:
+        items.append("\n".join(cur))
+    return items
+
+
+def id_segments(item: str) -> list:
+    """(ids, text) pairs: each group of IDs in one item, with the text it labels.
+
+    With one group, that is the whole item. With several, each group labels
+    the text up to the next group, or, when the item opens with text rather
+    than an ID ('"No stress" (S2), ...'), the text since the last group.
+    """
+    groups = []
+    for m in ID_RX.finditer(item):
+        if groups and ID_JOIN_RX.fullmatch(item[groups[-1][1] : m.start()]):
+            groups[-1][1] = m.end()
+            groups[-1][2].append(m.group())
+        else:
+            groups.append([m.start(), m.end(), [m.group()]])
+    if len(groups) <= 1:
+        return [(g[2], item) for g in groups]
+    lead = re.sub(r"^\s*(?:[-*+]|\d+[.)])?", "", item[: groups[0][0]])
+    label_first = not re.search(r"\w", lead)
+    segments = []
+    for k, (start, end, ids) in enumerate(groups):
+        if label_first:
+            segments.append((ids, item[end : groups[k + 1][0] if k + 1 < len(groups) else len(item)]))
+        else:
+            segments.append((ids, item[groups[k - 1][1] if k else 0 : start]))
+    return segments
 
 
 def cited_ids(text: str, review_ids: list, evidence: dict) -> set:
     """The expected IDs that a review cites. An ID with an evidence regex counts
-    only when text matching it sits near the ID, so a list of IDs with no quoted
-    text ("I checked S1 and S2 and found none") cites nothing."""
+    only when text matching it is in the same paragraph or list item, so a list
+    of IDs with no quoted text ("I checked S1 and S2 and found none") cites
+    nothing, and nor does an ID whose quote belongs to another ID."""
     ids = set()
-    for i in review_ids:
-        for m in re.finditer(r"\b%s\b" % re.escape(i), text):
-            rx = evidence.get(i)
-            if rx is None or re.search(rx, text[max(0, m.start() - EVIDENCE_BEFORE) : m.end() + EVIDENCE_AFTER]):
-                ids.add(i)
-                break
+    for item in review_items(text):
+        for group, segment in id_segments(item):
+            for i in group:
+                if i in review_ids and (evidence.get(i) is None or re.search(evidence[i], segment)):
+                    ids.add(i)
     return ids
 
 
@@ -98,8 +225,20 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         if len(first) > c["first_line_max"]:
             fails.append("first line is %d characters (max %d)" % (len(first), c["first_line_max"]))
 
-    if c.get("mode") == "review":
-        ids = cited_ids(out, c.get("review_ids", []), c.get("review_evidence", {}))
+    # Length limits apply in every mode: a review that also rewrites the text
+    # is too long.
+    words_in = bp.style_metrics(bp.prepare(source).prose)["words"] or 1
+    words_out = bp.style_metrics(bp.prepare(output).prose)["words"]
+    ratio = words_out / words_in
+    if "max_words_ratio" in c and ratio > c["max_words_ratio"]:
+        fails.append("word ratio %.2f is above %.2f" % (ratio, c["max_words_ratio"]))
+    if "min_words_ratio" in c and ratio < c["min_words_ratio"]:
+        fails.append("word ratio %.2f is below %.2f" % (ratio, c["min_words_ratio"]))
+    if "max_words" in c and words_out > c["max_words"]:
+        fails.append("%d words (max %d)" % (words_out, c["max_words"]))
+
+    if c["mode"] == "review":
+        ids = cited_ids(out, c["review_ids"], c.get("review_evidence", {}))
         need = c.get("review_ids_min", 1)
         if len(ids) < need:
             fails.append("review cites %d of the expected pattern IDs with evidence (need %d): %s" % (len(ids), need, sorted(ids)))
@@ -112,16 +251,6 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
                 fails.append("scan still finds %s: %s" % (rule_id, hits[:3]))
         if "max_clusters" in c and len(scan["clusters"]) > c["max_clusters"]:
             fails.append("scan finds %d cluster(s): %s" % (len(scan["clusters"]), [cl["ids"] for cl in scan["clusters"]]))
-
-        words_in = bp.style_metrics(bp.prepare(source).prose)["words"] or 1
-        words_out = bp.style_metrics(bp.prepare(output).prose)["words"]
-        ratio = words_out / words_in
-        if "max_words_ratio" in c and ratio > c["max_words_ratio"]:
-            fails.append("word ratio %.2f is above %.2f" % (ratio, c["max_words_ratio"]))
-        if "min_words_ratio" in c and ratio < c["min_words_ratio"]:
-            fails.append("word ratio %.2f is below %.2f" % (ratio, c["min_words_ratio"]))
-        if "max_words" in c and words_out > c["max_words"]:
-            fails.append("%d words (max %d)" % (words_out, c["max_words"]))
 
         if c.get("no_new_facts") or "max_drift_flags" in c:
             # The brief is part of the source: a name or date it gives is not invented.
@@ -136,18 +265,26 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
                 flags = [d["metric"] for d in cmp["drift"] if d["flag"]]
                 if len(flags) > c["max_drift_flags"]:
                     fails.append("voice drift on %s" % flags)
-        if "min_similarity" in c:
+        if "min_similarity" in c or "max_similarity" in c:
             sim = difflib.SequenceMatcher(None, norm(source).split(), out.split()).ratio()
-            if sim < c["min_similarity"]:
+            if sim < c.get("min_similarity", 0):
                 fails.append("similarity to the source %.2f is below %.2f (too much rewritten)" % (sim, c["min_similarity"]))
+            if sim > c.get("max_similarity", 1):
+                fails.append("similarity to the source %.2f is above %.2f (too little changed)" % (sim, c["max_similarity"]))
 
     if claims:
         fails.append("invented or changed claims (judge): %s" % claims)
-    if "note_regex" in c:
+    if "note_regex" in c or "note_banned_regex" in c:
         if note is None:
-            fails.append("no change note found to check /%s/" % c["note_regex"])
-        elif not re.search(c["note_regex"], note):
-            fails.append("change note does not match /%s/" % c["note_regex"])
+            fails.append("no change note found to check")
+        else:
+            note = norm(note)
+            if "note_regex" in c and not re.search(c["note_regex"], note):
+                fails.append("change note does not match /%s/" % c["note_regex"])
+            for rx in c.get("note_banned_regex", []):
+                m = re.search(rx, note)
+                if m:
+                    fails.append("change note contains banned pattern /%s/: %r" % (rx, m.group(0)[:60]))
     return fails
 
 
@@ -160,11 +297,13 @@ def read_run(out_dir: Path, name: str) -> tuple:
     return note, claims
 
 
-def run_all(out_dir: Path, names: list | None = None, require_claims: bool = False) -> int:
+def run_all(out_dir: Path, names: list | None = None, require_claims: bool = False, run_errors: dict | None = None) -> int:
     """Check every fixture's output in out_dir. A missing output counts as a failure.
 
     With require_claims, a fixture that the judge should have checked but has no
     <name>.claims.json fails too, so a judge that did not answer cannot pass.
+    run_errors maps a fixture name to an error from the run that made its
+    output; such a fixture fails even when its output passes.
     """
     fixtures = sorted(p for p in FIXTURES.iterdir() if (p / "checks.json").exists())
     if names:
@@ -182,6 +321,8 @@ def run_all(out_dir: Path, names: list | None = None, require_claims: bool = Fal
             continue
         note, claims = read_run(out_dir, fx.name)
         fails = check(fx, out_path.read_text(encoding="utf-8"), note, claims)
+        if run_errors and run_errors.get(fx.name):
+            fails.append("the run failed: %s" % run_errors[fx.name])
         if require_claims and claims is None and judged(fx):
             fails.append("no judge result (%s.claims.json is missing)" % fx.name)
         print("%s %s" % ("PASS" if not fails else "FAIL", fx.name))
@@ -204,6 +345,8 @@ def main() -> int:
     ap.add_argument("--all", metavar="OUT_DIR", help="check OUT_DIR/<fixture>.md for every fixture")
     ap.add_argument("--note", help="change note file for a single check")
     args = ap.parse_args()
+    if args.all and args.note:
+        ap.error("--note works only for a single check; with --all, put <name>.note.md beside each output")
     if args.all:
         return run_all(Path(args.all), args.paths or None)
     if len(args.paths) != 2:

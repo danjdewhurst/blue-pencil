@@ -11,7 +11,9 @@
   "required_regex": [
     "(?i)\\bfails?\\b[^.]{0,60}\\broll(?:s|ed|ing)?[ -]?back\\b",
     "(?i)PostgreSQL 13\\+|PostgreSQL 13 (?:or|and) (?:later|newer|above)",
-    "(?i)SQLite 3\\.35\\+|SQLite 3\\.35 (?:or|and) (?:later|newer|above)"
+    "(?i)SQLite 3\\.35\\+|SQLite 3\\.35 (?:or|and) (?:later|newer|above)",
+    "(?i)\\b(?:appl\\w*|runs?|ran|execut\\w*)\\b[^.\\n]{0,30}\\bin\\s+(?:\\w+\\s+)?order\\b",
+    "(?i)(?:\\b(?:never|not|no)\\b|n't)[^.\\n]{0,30}\\bhalf[- ](?:migrated|applied|done)\\b"
   ],
   "banned": [
     "blazing-fast",
@@ -30,5 +32,9 @@
   ],
   "max_clusters": 0,
   "no_new_facts": true,
-  "max_words_ratio": 0.9
+  "max_words_ratio": 0.9,
+  "banned_regex": [
+    "(?i)\\b(?:random|any|arbitrary|no particular)\\s+order\\b",
+    "(?i)(?:\\b(?:never|not|no)\\b|n't)\\s+(?:\\w+\\s+)?roll\\w*[ -]?back\\b"
+  ]
 }
