@@ -559,9 +559,9 @@ PATTERN_RULES = [
         # Two or more "No X." in a row, maybe then "Just" or "Only"; the
         # last one can end the text or the paragraph.
         # Each full stop ends the sentence, not a token: "Not 3.5 percent"
-        # and "No setup.py" are not fragments.
-        r"(?:^|(?<=\s))(?:No|Not)\s+[\w'-]+(?:\s+[\w'-]+)?\.(?=[\s\"'”’)\]]|$)"
-        r"(?:\s+(?:No|Not)\s+[\w'-]+(?:\s+[\w'-]+)?\.(?=[\s\"'”’)\]]|$))+(?:\s+(?:Just|Only)\b)?"
+        # and "No setup.py" are not fragments, but "No mess..." is.
+        r"(?:^|(?<=\s))(?:No|Not)\s+[\w'-]+(?:\s+[\w'-]+)?\.(?!\w)"
+        r"(?:\s+(?:No|Not)\s+[\w'-]+(?:\s+[\w'-]+)?\.(?!\w))+(?:\s+(?:Just|Only)\b)?"
         r"|\bNo\s+[\w-]+,\s+no\s+[\w-]+,\s+(?:no\s+[\w-]+,\s+)?just\b",
         re.MULTILINE,
     ),
@@ -839,7 +839,7 @@ def _blank_code_and_comments(prose: str) -> str:
 def line_col(text: str, offset: int, starts: list = None) -> tuple:
     """Line and column (both from 1) of offset in text. starts is
     line_starts(text), which a caller with many offsets computes once."""
-    if starts is None:
+    if not starts:
         line = text.count("\n", 0, offset)
         return line + 1, offset - (text.rfind("\n", 0, offset) + 1) + 1
     i = bisect.bisect_right(starts, offset) - 1
@@ -1107,20 +1107,23 @@ _TRICOLON_RE = re.compile(
 # not count: "---" (a rule), an arrow ("-->", "<--"), an HTML comment
 # ("<!--"), a table row ("|:--|--:|"), a range ("pp. 12--15"), a
 # command-line option ("--verbose", "(--all", '"--all') and a sign-off
-# ("-- Dan" at the start of a line).
-_DASH_BEFORE = r"(?<!<!)(?:(?<=[^\W\d_])|(?<=\d)(?!--\d)|(?<=[.,;!?”’)\]])|(?<=[\w.,;!?][\"']))"
-_DASH_AFTER = r"(?=[^\W_]|[\"'“‘”’()\[\]_.,;!?]|\s|$)"
+# ("-- Dan" at the start of a line). Emphasis marks count as word edges:
+# "**Note** -- this" has one dash, and "12 -- 15" is a range, not a dash.
+_DASH_BEFORE = r"(?<!<!)(?:(?<=[^\W\d_])|(?<=\d)(?!--\d)|(?<=[.,;!?”’)\]*_])|(?<=[\w.,;!?][\"']))"
+_DASH_AFTER = r"(?=[^\W_]|[\"'“‘”’()\[\]_*.,;!?]|\s|$)"
 _DASH_RE = re.compile(
     r"—|" + _DASH_BEFORE + "--" + _DASH_AFTER
-    + r"|(?<=[\w.,;!?\"'”’)])[ \t]--[ \t](?=[\w\"'“‘(])"
+    + r"|(?<=[\w.,;!?\"'”’)*])(?:(?<!\d)|(?![ \t]--[ \t]\d))[ \t]--[ \t](?=[\w\"'“‘(*])"
 )
 # A link reference definition, [label]: url "title". The label is matched
 # without case, as CommonMark does. It counts only with a destination that
-# looks like a link (a URL, <...>, a path or #anchor) and then the end of the
-# line or a title, so "[Client Name]: please confirm" is not one.
+# looks like a link (a URL, www., <...>, a path that starts with / or ./, a
+# file name such as docs/guide.md, or #anchor) and then the end of the line or a title. So "[Client Name]: please
+# confirm", "[Date]: 12/03/2025" and "[Your Name]: J.Smith" are not one.
 _LINK_LABEL_RE = re.compile(
     r"^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*"
-    r"(?:<[^>\n]*>|(?:[a-z][a-z0-9+.-]*://|mailto:|#|\.{0,2}/)\S*|[\w.-]+/\S*|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,5}(?:[#?]\S*)?)"
+    r"(?:<[^>\n]*>|(?:[a-z][a-z0-9+.-]*://|mailto:|www\.|#|\.{0,2}/)\S*"
+    r"|[\w./-]+\.(?:md|markdown|html?|pdf|txt|png|jpe?g|gif|svg|webp)(?:[#?]\S*)?)"
     r"[ \t]*(?:$|[ \t](?:\"[^\"\n]*\"|'[^'\n]*'|\([^)\n]*\))[ \t]*$)",
     re.MULTILINE | re.IGNORECASE,
 )
@@ -1443,7 +1446,9 @@ def style_metrics(prose: str) -> dict:
     en_hinge = len(re.findall(r"(?<!\d)\s–\s(?!\d)", prose))
     para_words = [len(words(p)) for p in _prose_paragraphs(prose)]
     # A dash for R4 is the same as a dash for R5, so "--" counts in both.
-    varied = len(re.findall(r"[;()?!–]|:(?!//)", body)) + len(_DASH_RE.findall(body))
+    # Count the dashes in the prose, not in the joined sentences, so a
+    # "-- Dan" sign-off on its own line counts for neither rule.
+    varied = len(re.findall(r"[;()?!–]|:(?!//)", body)) + em
     mean = statistics.mean(lens) if lens else 0.0
     return {
         "words": wc,

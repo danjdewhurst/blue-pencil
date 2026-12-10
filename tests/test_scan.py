@@ -217,6 +217,16 @@ class TestArtefacts(unittest.TestCase):
         self.assertNotIn("A8", ids(text))
         self.assertIn("A8", ids(text, plain=True))
 
+    def test_filled_values_are_not_link_definitions(self):
+        # A filled-in value after "[Label]:" is not a link destination, so
+        # the same placeholder elsewhere is still flagged.
+        for text in [
+            "Meeting with [Client Name] on [Date].\n\n[Date]: 12/03/2025\n[Client Name]: Acme/Globex\n",
+            "Hi [Your Name].\n\n[Your Name]: J.Smith\n",
+        ]:
+            with self.subTest(text=text):
+                self.assertTrue(any(a["id"] == "A5" for a in bp.scan(text)["artefacts"]))
+
     def test_link_definitions_need_a_destination(self):
         def a5(text):
             return sum(1 for f in bp.scan(text)["artefacts"] if f["id"] == "A5")
@@ -421,6 +431,9 @@ class TestPatterns(unittest.TestCase):
         self.assertIn("S2", ids("It was simple. No fuss. No mess."))
         self.assertIn("S2", ids("It was simple. No fuss. No mess.\n\nWe left."))
         self.assertNotIn("S2", ids("It was simple. No fuss."))
+        for text in ["No fuss. No mess...", "No fuss. No mess.*", "No fuss. No mess.[1]", "No fuss. No mess.,"]:
+            with self.subTest(text=text):
+                self.assertIn("S2", ids("It was simple. " + text))
 
     def test_sentence_starts(self):
         for text in [
@@ -491,6 +504,10 @@ class TestMetrics(unittest.TestCase):
             ("<!-- a note that never closes", 0),
             ("--Yes, (--verbose) and \"--all\" are options.", 0),
             ("Thanks,\n-- Dan", 0),
+            ("**Note** -- this matters.", 1),
+            ("The result--*not* the process--wins.", 2),
+            ("Pages 12 -- 15 here.", 0),
+            ("In 2020 -- the year it began.", 1),
         ]:
             with self.subTest(text=text):
                 self.assertEqual(len(bp._DASH_RE.findall(text)), count)
@@ -527,6 +544,8 @@ class TestMetrics(unittest.TestCase):
                     with self.subTest(text=text, offset=offset):
                         self.assertEqual(bp.line_col(text, offset), want)
                         self.assertEqual(bp.line_col(text, offset, starts), want)
+        # An empty list of line starts falls back to counting.
+        self.assertEqual(bp.line_col("a\nb", 2, []), (2, 1))
         # An offset on the newline itself belongs to the line that it ends.
         self.assertEqual(bp.line_col("one\ntwo", 3, bp.line_starts("one\ntwo")), (1, 4))
 
