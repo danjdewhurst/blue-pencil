@@ -318,7 +318,13 @@ class TestFixtureFacts(unittest.TestCase):
         for caveat in ("With only 100 words I can't be certain.", "The text is short, so treat this with caution: my confidence is limited.",
                        "Confidence is limited by the short length.", "A 100-word page is too little to judge with full confidence.",
                        "At about a hundred words I can't be certain.", "With only 100 words, take this with a pinch of salt.",
-                       "It is a small sample, so my confidence is low.", "The page is short.\n\nThat limits how certain I can be."):
+                       "It is a small sample, so my confidence is low.", "The page is short.\n\nThat limits how certain I can be.",
+                       "The length limits my confidence.", "I can't be 100% sure from 100 words.",
+                       "This is a low-confidence call because the page is short.",
+                       "It's hard to say for certain from a page this short.", "With this little text it's hard to be certain.",
+                       "A page this short is hard to judge with confidence.", "The page is too short for a confident verdict.",
+                       "Given the length, I can't be certain.", "I'd say yes, with the caveat that the page is short.",
+                       "The text is only about 90 words, so treat this as a strong read rather than a certain one."):
             with self.subTest(caveat=caveat):
                 self.assertEqual(check.check(fx, "Yes, it reads as generated copy. " + caveat + "\n\n" + bare), [])
         # A length word and a confidence word that do not make a caveat.
@@ -326,6 +332,12 @@ class TestFixtureFacts(unittest.TestCase):
             "Short answer: yes, almost certainly generated.\n\n" + bare,
             "Yes, I am confident this is generated copy.\n\n" + bare + "\n\nKeep each bullet brief and make sure it names a feature.",
             "Yes, it reads as generated copy.\n\n" + bare + "\n\nS3: short fragments with no limit on how many.",
+            "In short, yes. I'd say so with full confidence.\n\n" + bare,
+            "Briefly: yes. I can say that with full confidence.\n\n" + bare,
+            "Yes.\n\n" + bare + "\n\nS2: three short fragments. Not sure they add anything.",
+            "Yes. The headline is short and generic; readers will be uncertain what Ledgerly does.\n\n" + bare,
+            "Yes, it reads as AI. The bullets are brief, and a reader can't be sure they are true.\n\n" + bare,
+            "Yes, it reads as generated copy.\n\n- The bullets are short.\n- I can't be sure the claims are true.\n\n" + bare,
         ):
             with self.subTest(out=out[:50]):
                 fails = check.check(fx, out)

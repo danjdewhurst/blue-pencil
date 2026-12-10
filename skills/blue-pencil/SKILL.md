@@ -29,7 +29,7 @@ Choose the lightest mode that does what the user asked. When unsure, choose the 
 | The user asks to | Mode | What may change | Read |
 | --- | --- | --- | --- |
 | fix spelling, grammar, or typos; proofread | Proofread | Errors of those kinds only. No rewording, no cuts. Name any artefact; leave it in place. | nothing |
-| light edit, copy edit, tidy, keep my voice | Light edit | Errors, real ambiguities, artefacts, and filler you can name. Every word starts as kept. | the A family, W6, and "Keep these" in `patterns.md`; the genre card; `voice.md` if there is a sample |
+| light edit, copy edit, tidy, keep my voice | Light edit | Errors (spelling, grammar, and punctuation, such as a missing apostrophe), real ambiguities, artefacts, and filler you can name. Every word starts as kept. | the A family, W6, and "Keep these" in `patterns.md`; the genre card; `voice.md` if there is a sample |
 | improve, tighten, rewrite, make clearer | Rewrite | Clusters of patterns, structure, order, length. | `patterns.md`, the genre card |
 | humanise, de-AI, remove slop, "sounds like ChatGPT" | Strict | Every cluster and rhythm note, plus single patterns that the genre does not need. | `patterns.md`, the genre card |
 | write, draft, turn these notes into | Draft | Everything, from the user's substance only. | `voice.md` (drafting), the genre card |
@@ -84,7 +84,7 @@ An edit or draft is done when:
 - the text fits its genre card and any voice sample
 - a reader who knows the writer would recognise the result as theirs
 
-A review changes nothing, so it is done when it meets the delivery rules below. If the user also asked for a rewrite, the rewrite is an edit and must pass the checks above; use the Rewrite mode unless the user names a lighter one.
+A review changes nothing, so it is done when it meets the delivery rules below. If the user also asked for a rewrite, the rewrite is an edit and must pass the checks above; use the mode that the user's words select in the table above, and Rewrite when they only say "rewrite" or "fix it".
 
 ## What to deliver
 
