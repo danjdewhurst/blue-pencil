@@ -18,11 +18,12 @@ concurrency:
 
 jobs:
   # The release PR is opened with GITHUB_TOKEN, and events from that token do
-  # not start workflows, so CI and the PR title check never test it. When the
-  # PR merges, GitHub can still list CI and PR title runs for it with no jobs
-  # and a "workflow file issue" failure; those are expected and harmless. Run
-  # the full CI on the pushed commit first instead, so a push that fails CI
-  # does not update the release PR or cut a release.
+  # not start workflows, so CI and the PR title check never test it. GitHub
+  # still creates a CI run and a PR title run, as github-actions[bot], when
+  # the PR opens. They have no jobs, wait until the PR merges or closes, and
+  # then end as failed; that is expected and harmless. Run the full CI on the
+  # pushed commit first instead, so a push that fails CI does not update the
+  # release PR or cut a release.
   test:
     permissions:
       contents: read
@@ -41,7 +42,7 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - id: release
-        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
