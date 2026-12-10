@@ -32,8 +32,10 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import collections
 import decimal
 import errno
+import itertools
 import json
 import math
 import os
@@ -1539,42 +1541,151 @@ _MONTHS = (
     r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?"
     r"|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
 )
-_DAYS = r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)"
-_DATE_RE = re.compile(
-    r"\b(?:\d{1,2}(?:st|nd|rd|th)?\s+" + _MONTHS + r"(?:\s+\d{4})?|" + _MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?"
-    r"|" + _DAYS + r"|Q[1-4](?:\s+\d{4})?"
-    # Numeric dates are kept whole, so a day and month swap shows up.
-    r"|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{2,4})\b"
+_FULL_MONTHS = (
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+    "November", "December",
+)
+_MONTH_NUM = {m[:3].lower(): i + 1 for i, m in enumerate(_FULL_MONTHS)}
+_DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_DAYS = "(?:" + "|".join(_DAY_NAMES) + ")"
+# A month with no day or year counts as a date only in a date context: after
+# a word such as "in", "by" or "since" ("It ships in March"), after another
+# month ("March and April"), or at the start of a sentence or list item ("-
+# May: launch"). Elsewhere it is usually a name ("Ask June", "Brian May").
+_DATE_PREP_RE = re.compile(
+    r"(?:\b(?:in|on|by|since|until|till|from|during|last|next|this|early|late|mid|before|after|of|for"
+    r"|between|through|throughout|around)[\s-]+"
+    r"|\b" + _MONTHS + r"\b,?\s+(?:and|or|to|through|until|till)\s+"
+    r"|\b" + _MONTHS + r"\b\s*(?:,|-|–|to)\s*)$",
+    re.IGNORECASE,
+)
+# At the start of a sentence, "May" before one of these words is the verb
+# ("May I ask"), and "March" before one of these is the verb too.
+_MONTH_VERB_NEXT = {
+    "May": {"i", "we", "you", "they", "he", "she", "it", "the", "this", "that", "these", "those", "all",
+            "your", "our", "his", "her", "their", "its", "god", "everyone"},
+    "March": {"forward", "forwards", "on", "onward", "onwards", "ahead", "in", "into", "out", "to", "through",
+              "past", "with", "along", "up", "down", "back", "off", "together", "toward", "towards", "across"},
+}
+_ORD = r"(?:st|nd|rd|th)?"
+_YEAR = r"(?:,?\s+(\d{4})\b)?"
+# Each form of date has its own groups, so dates compare by value: "4 March",
+# "4th March" and "March 4" are one date, and so are "March 4, 2026" and "4
+# March 2026". A month with no day ("March", "March 2025") is a date too.
+_DATE_PATTERN = (
+    r"\b(?:(\d{1,2})" + _ORD + r"\s+(" + _MONTHS + r")\b" + _YEAR  # 1 day, 2 month, 3 year
+    + r"|(" + _MONTHS + r")\s+(\d{1,2})" + _ORD + r"\b" + _YEAR  # 4 month, 5 day, 6 year
+    + r"|(" + _MONTHS + r")\b" + _YEAR  # 7 month, 8 year
+    + r"|(" + _DAYS + r")\b"  # 9 weekday
+    + r"|Q([1-4])(?:\s+(\d{4}))?\b"  # 10 quarter, 11 year
+    + r"|(\d{4})-(\d{1,2})-(\d{1,2})\b"  # 12 year, 13 month, 14 day
+    # Slashed dates are kept as written, so a day and month swap shows up.
+    + r"|(\d{1,2}/\d{1,2}/\d{2,4})\b)"  # 15
+)
+_DATE_RE = re.compile(_DATE_PATTERN)
+# To decide whether a date is still there, any case will do: a proofread
+# that capitalises "tuesday" has not added a date.
+_DATE_RE_ANY_CASE = re.compile(_DATE_PATTERN, re.IGNORECASE)
+_CURRENCY = r"(?:US\$|(?:AU|NZ|HK|CA|A|C|S|R)\$|[$£€¥₹])"
+# Units of measure. The unit is part of the fact, so "100GB" to "100TB", or
+# "5 ms" to "5 s", is a change. "m" and "b" are left to the scale words
+# below, because "5m" can be five million or five metres.
+_MEASURE = (
+    r"(?:(?:[kmgtp]i?b(?:ps)?|bytes?|ns|[µμ]s|ms|msecs?|milliseconds?|secs?|seconds?|s|mins?|minutes?"
+    r"|hrs?|hours?|h|days?|weeks?|wks?|months?|years?|yrs?|mm|cm|km|kilomet(?:re|er)s?|met(?:re|er)s?"
+    r"|ft|feet|foot|miles?|mg|kg|g|grams?|kilograms?|lbs?|oz|tonnes?|[kmg]?hz|kwh|kw|mah|px|fps|rpm|dpi)\b"
+    r"|°[cf]\b)"
 )
 # A number keeps its sign, currency, scale and unit in its key, so "$5
 # million" and "$5 billion", or "9am" and "9pm", do not compare as equal.
+# _number_info decides whether a minus sign after a number and a space is a
+# range dash ("5 -10 days") or a sign ("2024 -5%"). A unit of two or more
+# letters may follow a hyphen: "7-day".
 _NUMBER_RE = re.compile(
-    r"(?<![\w.])([-−](?=[$£€\d]))?([$£€])?(\d[\d,]*(?:\.\d+)?)"
-    r"(\s?(?:%|per\s?cent\b|percent\b|thousand\b|million\b|billion\b|trillion\b"
-    r"|k\b|bn\b|m\b|b\b|tn\b|am\b|pm\b|a\.m\.|p\.m\.))?",
+    r"(?<![\w.])(?:([-−])(?=" + _CURRENCY + r"|\.?\d))?(" + _CURRENCY + r")?(\d[\d,]*(?:\.\d+)?|\.\d+)"
+    r"(\s?(?:%|per\s?cent\b|percent\b|thousand\b|million\b|billion\b|trillion\b|bn\b|tn\b"
+    r"|a\.m\.|p\.m\.|am\b|pm\b|" + _MEASURE + r"|k\b|m\b|b\b)|-(?=[a-z]{2})" + _MEASURE + r")?",
+    re.IGNORECASE,
+)
+# A clock time is one fact: "9:30am" is read whole, and "10am", "10 a.m."
+# and "10:00" are the same time.
+_TIME_RE = re.compile(
+    r"(?<![\w.:])(\d{1,2}):([0-5]\d)(?::([0-5]\d))?(?:\s?(am|pm|a\.m\.|p\.m\.)(?!\w)|(?![\w:]))",
     re.IGNORECASE,
 )
 _SCALE = {"thousand": 3, "k": 3, "million": 6, "m": 6, "billion": 9, "bn": 9, "b": 9, "trillion": 12, "tn": 12}
-_NUMBER_WORDS = {
-    "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
-    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30,
-    "forty": 40, "fifty": 50, "hundred": 100, "thousand": 1000, "dozen": 12,
+_UNIT_ALIAS = {
+    "msec": "ms", "msecs": "ms", "millisecond": "ms", "milliseconds": "ms", "μs": "µs",
+    "sec": "s", "secs": "s", "second": "s", "seconds": "s", "mins": "min", "minute": "min", "minutes": "min",
+    "hr": "h", "hrs": "h", "hour": "h", "hours": "h", "days": "day", "weeks": "week", "wk": "week",
+    "wks": "week", "months": "month", "years": "year", "yr": "year", "yrs": "year",
+    "kilometre": "km", "kilometres": "km", "kilometer": "km", "kilometers": "km", "metres": "metre",
+    "meter": "metre", "meters": "metre", "feet": "ft", "foot": "ft", "mile": "mi", "miles": "mi",
+    "gram": "g", "grams": "g", "kilogram": "kg", "kilograms": "kg", "lbs": "lb", "tonnes": "tonne",
+    "byte": "B", "bytes": "B",
 }
-_NUMBER_WORD_RE = re.compile(
-    r"\b(" + "|".join(_NUMBER_WORDS) + r")(?:\s+(thousand|million|billion|trillion))?\b", re.IGNORECASE
+_SMALL_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}
+_TENS_WORDS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_SCALE_WORDS = {"thousand": 3, "million": 6, "billion": 9, "trillion": 12}
+_NUMBER_WORDS = {**_SMALL_WORDS, **_TENS_WORDS, "hundred": 100, "dozen": 12, **{w: 10**e for w, e in _SCALE_WORDS.items()}}
+_NW = "|".join(sorted(_NUMBER_WORDS, key=len, reverse=True))
+# A run of number words, such as "two hundred and fifty" or "twenty-five".
+# Each word needs a separator before it, so the run cannot backtrack badly.
+_NUMBER_WORD_RE = re.compile(r"\b(?:%s)\b(?:(?:[\s-]+and\s+|[\s-]+)(?:%s)\b)*" % (_NW, _NW), re.IGNORECASE)
+_UNIT_AFTER_WORDS_RE = re.compile(
+    r"(?:\s(%|per\s?cent\b|percent\b|" + _MEASURE + r")|-(?=[a-z]{2})(" + _MEASURE + r"))", re.IGNORECASE
 )
-_QUOTE_RE = re.compile(r"\"([^\"\n]{3,160})\"")
+_LINK_RE = re.compile(r"https?://[^\s<>\"\[\]`]+")
 _CODE_RE = re.compile(r"`([^`\n]+)`")
 _VERSION_RE = re.compile(r"\bv?\d+\.\d+(?:\.\d+)+\b|\bv\d+(?:\.\d+)?\b")
-# Latin letters with accents count as letters, so "José García" and "Zoë"
-# are names too.
-_UP = "A-Z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.isupper())
-_LO = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x250)) if c.islower())
+# A decimal after one of these words is a version, so "Python 3.1" and
+# "Python 3.10" differ. Words that are also plain English ("Go", "Rust")
+# count only when they do not open the sentence.
+_VERSION_WORDS = {"version", "ver", "release", "build", "v"}
+_PRODUCT_WORDS = {
+    "Python", "Node", "Node.js", "iOS", "iPadOS", "Android", "macOS", "Ubuntu", "Debian", "Fedora", "Java",
+    "PHP", "Perl", "Postgres", "PostgreSQL", "MySQL", "SQLite", "Django", "Kubernetes", "Docker", "TypeScript",
+    "Kotlin", "Swift", "Scala", "Elixir", "Erlang", "Haskell", "Terraform", "npm", "pip", "Chrome", "Firefox",
+}
+_PLAIN_PRODUCT_WORDS = {"Go", "Rust", "Ruby", "Rails", "React", "Windows", "Angular", "Vue"}
+# A version token in the other text, read once: "v3.10.2" and "3.10.2" are
+# the same version, and "3.1" is not kept by "3.10".
+# "version 2" keeps "v2", and "v2" keeps "version 2".
+_VERSION_NAMED_RE = re.compile(r"\bversion\s+$", re.IGNORECASE)
+_VERSION_TOKEN_RE = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+)*)(?!\w|\.\d)")
+# Latin, Greek and Cyrillic letters count as letters, so "José García",
+# "Zoë" and "Иван Петров" are names too. sentences() keeps only sentences with
+# a Latin word or a digit in them, so a sentence written wholly in another
+# script is not checked for names.
+_LETTER_RANGES = [range(0xC0, 0x250), range(0x370, 0x400), range(0x400, 0x530)]
+_UP = "A-Z" + "".join(c for r in _LETTER_RANGES for c in map(chr, r) if c.isupper())
+_LO = "a-z" + "".join(c for r in _LETTER_RANGES for c in map(chr, r) if c.islower())
 _AL = _UP + _LO + "0-9"
 _NAME_RE = re.compile(
     r"(?<!\w)[%s]+[%s][%s]*(?:[ -][%s][%s]+)*(?!\w)|\b[A-Z]{2,}[0-9]*\b"
     % (_UP, _LO + "0-9", _AL, _UP, _AL)
 )
+# A label ("Quick Update:", "**Action Items:**") or a sign-off ("Kind
+# Regards,") ends in one of these words and then a colon or comma. A name
+# before a colon or comma does not: "Sam Jones: please review".
+_LABEL_WORDS = {
+    "Regards", "Wishes", "Thanks", "Cheers", "Update", "Updates", "Items", "Steps", "Notes", "Summary",
+    "Agenda", "Status", "Questions", "Takeaways", "Blockers", "Decisions",
+}
+_LABEL_END_RE = re.compile(r"(?:\*\*|__|[*_])?[ \t]*[:,]")
+# Whom a greeting is to, when that is not a name: "Hi Team", "Dear Sir".
+_GREETINGS = {"hi", "hey", "hello", "dear"}
+_GREETING_TARGETS = {"Team", "All", "Everyone", "Folks", "There", "Sir", "Madam", "World"}
+# What may come before the first word of a sentence: quote marks, brackets,
+# emphasis, block quote and heading marks, list markers and task boxes.
+_START_PREFIX_RE = re.compile(r"(?:[\s>\"'(*_~#]|\[[ xX]\]|[-+]\s|\d+[.)]\s)*")
+_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*)$", re.MULTILINE)
 _COMMON_CAPS = {
     "I", "The", "A", "An", "This", "That", "It", "We", "You", "They", "He", "She", "If", "In", "On",
     "At", "For", "And", "But", "So", "Or", "To", "Our", "My", "Your", "Its", "Their", "There", "Here",
@@ -1598,7 +1709,7 @@ _COMMON_OPENERS = set(
     then there these they this those though through to today together tomorrow too try two under unless until
     up us use used using very was we well were what whatever when where whether which while who whoever why
     will with within without would yes yesterday yet you your yours open log click select choose set check
-    add remove update install note see sign send ask call email write""".split()
+    add remove update install note see sign send ask call email write hi hey hello dear""".split()
 )
 
 
@@ -1622,56 +1733,416 @@ def _scaled(value: decimal.Decimal, unit: str) -> decimal.Decimal:
         return value.scaleb(_SCALE[unit])
 
 
-def _number_key(sign, cur, digits: str, unit) -> tuple:
-    """(key, currency, forms) for one number.
+def _fact_text(text: str) -> str:
+    """Text as compare reads it for facts: straight quotes, and NFC, so a
+    name typed with combining accents matches the same name typed whole."""
+    return prepare(unicodedata.normalize("NFC", _norm_quotes(text)), keep_quotes=True).raw
+
+
+def _at_sentence_start(text: str, i: int) -> bool:
+    j = i
+    while j > 0 and text[j - 1] in " \t\"'(*_>#[]-+":
+        j -= 1
+    return j == 0 or text[j - 1] in ".!?:|\n"
+
+
+def _year(digits):
+    return int(digits) if digits else None
+
+
+def _bare_month_is_date(text: str, start: int, end: int) -> bool:
+    """A month with no day or year, at text[start:end], is a date only when
+    spelt out in full, capitalised, and in a date context (see
+    _DATE_PREP_RE). At the start of a sentence it is a date unless a name
+    ("April Jones said") or a verb ("May I ask", "March on") reads better."""
+    word = text[start:end]
+    if word not in _FULL_MONTHS:
+        return False
+    if _DATE_PREP_RE.search(text, max(0, start - 40), start):
+        return True
+    if not _at_sentence_start(text, start):
+        return False
+    nxt = re.match(r"[ \t]+([^\W\d_][\w'’]*)", text[end : end + 40])
+    if nxt:
+        w = nxt.group(1)
+        if w[0].isupper() or w.lower() in _MONTH_VERB_NEXT.get(word, ()):
+            return False
+    return True
+
+
+def _date_matches(text: str, loose: bool = False):
+    """(match, key) for each date in text.
+
+    The key is ("d", day, month, year) for a calendar date, with None for
+    a part the text leaves out, ("w", day) for a weekday, ("q", quarter,
+    year) for a quarter, and ("s", text) for a slashed date. loose reads
+    any case and takes a capitalised month with no day in any context: it
+    decides whether a date is still there, not whether one is new.
+    """
+    for m in (_DATE_RE_ANY_CASE if loose else _DATE_RE).finditer(text):
+        g = m.groups()
+        if g[1]:
+            key = ("d", int(g[0]), _MONTH_NUM[g[1][:3].lower()], _year(g[2]))
+        elif g[3]:
+            key = ("d", int(g[4]), _MONTH_NUM[g[3][:3].lower()], _year(g[5]))
+        elif g[6]:
+            word = g[6]
+            if not g[7]:
+                # A month alone must be spelt out and capitalised: "Jan" may
+                # be a name, and "march" and "may" are verbs.
+                if loose:
+                    if word not in _FULL_MONTHS:
+                        continue
+                elif not _bare_month_is_date(text, m.start(7), m.end(7)):
+                    continue
+            key = ("d", None, _MONTH_NUM[word[:3].lower()], _year(g[7]))
+        elif g[8]:
+            key = ("w", g[8].lower())
+        elif g[9]:
+            key = ("q", int(g[9]), _year(g[10]))
+        elif g[11]:
+            y, mo, d = int(g[11]), int(g[12]), int(g[13])
+            key = ("d", d, mo, y) if 1 <= mo <= 12 and 1 <= d <= 31 else ("s", m.group(0))
+        else:
+            key = ("s", m.group(0))
+        yield m, key
+
+
+def _date_facts(text: str, loose: bool = False) -> dict:
+    """Map each date's value (see _date_matches) to the first way the text
+    wrote it."""
+    out = {}
+    for m, key in _date_matches(text, loose):
+        out.setdefault(key, m.group(0))
+    return out
+
+
+def _date_masks(keys) -> set:
+    """Each date key with any of its parts left out, so a date with less
+    detail is found by set lookup: "March" is kept by "4 March", but "4
+    March 2025" is not kept by "4 March"."""
+    out = set()
+    for k in keys:
+        for mask in itertools.product((False, True), repeat=len(k) - 1):
+            out.add((k[0],) + tuple(None if hide else x for hide, x in zip(mask, k[1:])))
+    return out
+
+
+def _measure_unit(unit: str) -> str:
+    low = unit.lower()
+    m = re.fullmatch(r"([kmgtp])(i?)b(ps)?", low)
+    if m:
+        if m.group(3):
+            # "Mbps" is megabits and "MBps" megabytes a second; all lower
+            # case is read as bits, as it usually means.
+            b = unit[-3]
+            return m.group(1).upper() + m.group(2) + ("Bps" if b == "B" else "bps")
+        # "Gb" is gigabits and "GB" gigabytes; all lower case is read as bytes.
+        bits = unit.endswith("b") and unit != low
+        return m.group(1).upper() + m.group(2) + ("b" if bits else "B")
+    low = low.replace("μ", "µ")
+    return _UNIT_ALIAS.get(low, low)
+
+
+def _number_key(sign, cur, digits: str, unit, versioned: bool = False) -> tuple:
+    """(key, currency, forms, unit) for one number.
 
     The key is what the report shows a difference by. forms are the bare
     quantities it may stand for: "5m" with no currency is five metres or
-    minutes, or five million, so it has two.
+    minutes, or five million, so it has two. unit is a unit of measure, such
+    as "ms" or "GB"; scale words and percent are part of the forms instead.
     """
     try:
         value = decimal.Decimal(digits.replace(",", ""))
     except decimal.InvalidOperation:
-        return "", "", frozenset()
+        return "", "", frozenset(), ""
     sign = "-" if sign else ""
-    unit = re.sub(r"\s+", "", (unit or "").lower()).replace(".", "")
-    forms = set()
-    if unit in ("%", "percent"):
+    cur = (cur or "").upper()
+    if cur == "US$":
+        cur = "$"
+    raw_unit = (unit or "").strip().lstrip("-")
+    u = re.sub(r"\s+", "", raw_unit.lower()).replace(".", "")
+    forms, measure = set(), ""
+    if u in ("%", "percent"):
         bare = sign + _plain(value) + "%"
-    elif unit in ("am", "pm"):
-        bare = sign + _plain(value) + unit
-    elif unit in ("m", "b") and not cur:
-        bare = sign + _plain(value) + unit
-        forms.add(sign + _plain(_scaled(value, unit)))
-    elif unit:
-        bare = sign + _plain(_scaled(value, unit))
+    elif u in ("am", "pm"):
+        if value == value.to_integral_value() and 1 <= value <= 12:
+            bare = "%02d:00" % (int(value) % 12 + (12 if u == "pm" else 0))
+        else:
+            bare = sign + _plain(value) + u
+    elif u in ("m", "b") and not cur:
+        bare = sign + _plain(value) + u
+        forms.add(sign + _plain(_scaled(value, u)))
+    elif u in _SCALE:
+        bare = sign + _plain(_scaled(value, u))
     else:
+        measure = _measure_unit(raw_unit) if u else ""
         bare = sign + _plain(value)
     forms.add(bare)
-    return (cur or "") + bare, cur or "", frozenset(forms)
+    if "." in digits and not u and not cur:
+        # "2.5" and "2.50" are one number, but "Python 3.1" and "Python
+        # 3.10" are two versions: a number written after a product name or
+        # "version" matches only its own digits.
+        literal = "v" + sign + digits.replace(",", "")
+        forms.add(literal)
+        if versioned:
+            forms.discard(bare)
+            bare = literal
+    key = cur + bare + ("|" + measure if measure else "")
+    if measure and bare == "1" and not cur:
+        forms.add("a|" + measure)  # "one hour" and "an hour"; see _number_info
+    return key, cur, frozenset(forms), measure
 
 
-def _number_info(text: str) -> dict:
-    """Map each number key to (as written, currency, forms)."""
+def _versioned(text: str, start: int) -> bool:
+    """The number at start follows a word such as "version" or a product
+    name in _PRODUCT_WORDS: "Python 3.10", "iOS 17.0". Any other capitalised
+    word does not make a version: "Rated 4.0", "EPS 2.50"."""
+    lo = max(0, start - 40)
+    m = re.search(r"([A-Za-z][\w+#.-]*)\s+$", text[lo:start])
+    if not m:
+        return False
+    w = m.group(1)
+    if w.lower() in _VERSION_WORDS or w in _PRODUCT_WORDS:
+        return True
+    return w in _PLAIN_PRODUCT_WORDS and not _at_sentence_start(text, lo + m.start(1))
+
+
+def _word_numbers(text: str, start: int, end: int) -> list:
+    """(value, start, end, weak) for each number in a run of number words.
+
+    "two hundred and fifty" is one number; "five six" is two. "one" or
+    "zero" alone is weak: it can keep a "1" from looking lost, but it is too
+    often not a number ("one of the", "no one") to count as a fact itself.
+    _number_info makes it strong again when a unit follows ("one year"),
+    unless the two make an idiom (see _one_unit_is_fact).
+    """
+    toks = [(t.group(0).lower(), start + t.start(), start + t.end()) for t in re.finditer(r"[A-Za-z]+", text[start:end])]
+    out, i = [], 0
+    while i < len(toks):
+        if toks[i][0] == "and":
+            i += 1
+            continue
+        total = cur = 0
+        last = last_scale = None
+        j = i
+        while j < len(toks):
+            w = toks[j][0]
+            if w == "and":
+                nxt = toks[j + 1][0] if j + 1 < len(toks) else ""
+                if last in ("hundred", "scale") and (nxt in _SMALL_WORDS or nxt in _TENS_WORDS):
+                    last = "and"
+                    j += 1
+                    continue
+                break
+            if w in _SMALL_WORDS and 1 <= _SMALL_WORDS[w] <= 9:
+                if last not in (None, "tens", "hundred", "scale", "and"):
+                    break
+                cur += _SMALL_WORDS[w]
+                last = "small"
+            elif w in _SMALL_WORDS or w in _TENS_WORDS:
+                if last not in (None, "hundred", "scale", "and"):
+                    break
+                cur += _SMALL_WORDS.get(w) or _TENS_WORDS.get(w, 0)
+                last = "tens" if w in _TENS_WORDS else "teen"
+            elif w == "hundred":
+                if last is None:
+                    cur = 100
+                elif last in ("small", "teen", "tens") and cur < 100:
+                    cur *= 100
+                else:
+                    break
+                last = "hundred"
+            elif w == "dozen":
+                if last is None:
+                    cur = 12
+                elif last in ("small", "teen"):
+                    cur *= 12
+                else:
+                    break
+                last = "dozen"
+            else:  # thousand, million, billion, trillion
+                e = _SCALE_WORDS[w]
+                if last not in (None, "small", "teen", "tens", "hundred", "dozen") or (
+                    last_scale is not None and e >= last_scale
+                ):
+                    break
+                total += (cur if last is not None else 1) * 10**e
+                cur, last, last_scale = 0, "scale", e
+            j += 1
+        if j == i:  # a word that cannot start a number here
+            j += 1
+            continue
+        weak = j - i == 1 and toks[i][0] in ("one", "zero")
+        out.append((total + cur, toks[i][1], toks[j - 1][2], weak))
+        i = j
+    return out
+
+
+# One number: the text as written, its currency, forms, unit, weak, offer
+# and parts. forms are the bare quantities it may stand for (see
+# _number_key). weak is False for a fact, True for a number that is not
+# reported itself but keeps another from looking lost ("one", the year of a
+# date), and "date" for a day inside a date, which is neither. offer is
+# extra forms that keep another number ("2:15" keeps "2" and "15"); parts
+# are forms that together keep this one ("2 to 15" keeps "2:15").
+_Num = collections.namedtuple("_Num", "text cur forms unit weak offer parts", defaults=(False, frozenset(), ()))
+
+
+_WEAK_RANK = {False: 0, True: 1, "date": 2}
+
+
+def _join_num(a: _Num, b: _Num) -> _Num:
+    """Two writings of one number key: keep the stronger, with every form
+    of both, so "2.5" and "2.50" both match whatever either one matches."""
+    best = a if _WEAK_RANK[a.weak] <= _WEAK_RANK[b.weak] else b
+    parts = a.parts if a.parts == b.parts else ()
+    return best._replace(forms=a.forms | b.forms, offer=a.offer | b.offer, parts=parts)
+
+
+def _number_info(text: str, date_spans: tuple = ()) -> dict:
+    """Map each number key to a _Num.
+
+    A number inside one of date_spans is weak: the date is the fact, so "4
+    March" to "5 March" is one changed date, not a changed number as well.
+    A day in a date does not keep a plain number ("12 staff on 12 May" to
+    "staff on 12 May" loses "12"), but a year does ("in 2025" and "in March
+    2025").
+    """
     out = {}
     starts, ends = [], []
-    for m in _NUMBER_RE.finditer(text):
-        key, cur, forms = _number_key(m.group(1), m.group(2), m.group(3), m.group(4))
-        if key:
-            out.setdefault(key, (m.group(0).strip(), cur, forms))
-            starts.append(m.start())
-            ends.append(m.end())
-    for m in _NUMBER_WORD_RE.finditer(text):
-        # "5 thousand" was read above as one number.
-        i = bisect.bisect_right(starts, m.start()) - 1
-        if i >= 0 and m.start() < ends[i]:
+    d_starts = [s for s, _ in date_spans]
+
+    def put(key: str, num: _Num, pos: int) -> None:
+        i = bisect.bisect_right(d_starts, pos) - 1
+        if i >= 0 and pos < date_spans[i][1]:
+            year = re.fullmatch(r"[12]\d{3}", key) is not None
+            num = num._replace(weak=True if year else "date")
+        out[key] = _join_num(out[key], num) if key in out else num
+
+    for m in _TIME_RE.finditer(text):
+        h, mi, ampm = int(m.group(1)), int(m.group(2)), (m.group(4) or "").replace(".", "").lower()
+        if ampm and 1 <= h <= 12:
+            h = h % 12 + (12 if ampm == "pm" else 0)
+        if (ampm and h > 23) or h > 24:
             continue
-        value = decimal.Decimal(_NUMBER_WORDS[m.group(1).lower()])
-        if m.group(2):
-            value = _scaled(value, m.group(2).lower())
-        key = _plain(value)
-        out.setdefault(key, (m.group(0), "", frozenset([key])))
+        key = "%02d:%02d" % (h, mi) + (":" + m.group(3) if m.group(3) else "")
+        forms, parts = {key}, ()
+        if not ampm and not m.group(3):
+            # With no am or pm, "2:15" may be a score or a verse ("John
+            # 3:16"), so it is kept by its hour and minute written apart,
+            # and "meet at 10" and "meet at 10:00" are one time. These parts
+            # are offered, not forms: see _number_index.
+            parts = (str(h),) if mi == 0 else (str(h), str(mi))
+        put(key, _Num(m.group(0).strip(), "", frozenset(forms), "", False, frozenset(parts), parts), m.start())
+        starts.append(m.start())
+        ends.append(m.end())
+
+    def covered(pos: int) -> bool:
+        i = bisect.bisect_right(starts, pos) - 1
+        return i >= 0 and pos < ends[i]
+
+    spans = []
+    prev = None
+    for m in _NUMBER_RE.finditer(text):
+        if covered(m.start()):
+            prev = None
+            continue
+        # "3.10" in "3.10.2" is part of a version, which is compared whole.
+        if text.startswith(".", m.end()) and text[m.end() + 1 : m.end() + 2].isdigit():
+            prev = None
+            continue
+        sign, unit = m.group(1), m.group(4)
+        if sign and prev is not None and _is_range(text, prev, m):
+            sign = None
+        prev = m
+        versioned = "." in m.group(3) and not m.group(2) and not unit and _versioned(text, m.start())
+        key, cur, forms, measure = _number_key(sign, m.group(2), m.group(3), unit, versioned)
+        plain = m.group(3).isdigit() and not (sign or m.group(2) or unit)
+        if key and plain and _VERSION_NAMED_RE.search(text, max(0, m.start() - 12), m.start()):
+            # "version 2" is "v2", and has its own key, so it neither keeps
+            # nor is kept by the "2" of "2 servers".
+            key, forms = "v" + m.group(3), frozenset({"v" + m.group(3)})
+        if key:
+            shown = m.group(0).strip()
+            if m.group(1) and not sign:
+                shown = shown[1:]  # the dash of a range
+            put(key, _Num(shown, cur, forms, measure), m.start())
+            spans.append((m.start(), m.end()))
+    # "v2" is not a number, but it keeps the "2" of "version 2".
+    for m in re.finditer(r"(?<![\w.])v(\d+)(?![\w.])", text):
+        put("v" + m.group(1), _Num(m.group(0), "", frozenset({m.group(0)}), "", True), m.start())
+    # Times and numbers were found in two passes, so sort their spans together.
+    spans = sorted(spans + list(zip(starts, ends)))
+    starts[:], ends[:] = [s for s, _ in spans], [e for _, e in spans]
+    for run in _NUMBER_WORD_RE.finditer(text):
+        for value, s, e, weak in _word_numbers(text, run.start(), run.end()):
+            # "5 thousand" was read above as one number.
+            if covered(s):
+                continue
+            unit = ""
+            u = _UNIT_AFTER_WORDS_RE.match(text, e)
+            word_unit = u and (u.group(1) or u.group(2))
+            if word_unit and (len(word_unit) > 1 or word_unit == "%"):
+                unit, e = word_unit, u.end()
+                if weak and _one_unit_is_fact(text, s, e):
+                    weak = False
+            key, cur, forms, measure = _number_key(None, None, str(value), unit)
+            if key:
+                put(key, _Num(text[s:e], cur, forms, measure, weak), s)
+    # "a year" and "an hour" keep "one year" and "one hour", but are not
+    # facts of their own. Their only form is "a|year", so they keep no "1"
+    # that has no unit: "1 server" is not kept by "a year".
+    for m in re.finditer(r"\b(?:a|an)(?=\s)", text, re.IGNORECASE):
+        u = _UNIT_AFTER_WORDS_RE.match(text, m.end())
+        if u and u.group(1) and len(u.group(1)) > 1 and "%" not in u.group(1):
+            measure = _measure_unit(u.group(1))
+            put("a|" + measure, _Num(text[m.start() : u.end()], "", frozenset({"a|" + measure}), measure, True), m.start())
     return out
+
+
+# Words before "one day" that make it a length of time: "lasts one day".
+_DURATION_BEFORE_RE = re.compile(
+    r"\b(?:for|in|within|after|every|per|lasts?|lasted|takes?|took|up\s+to)[ \t]+$", re.IGNORECASE
+)
+# Words before "one minute" or "one second" that make it an idiom: "give me
+# one minute", "just one second".
+_WAIT_BEFORE_RE = re.compile(r"\b(?:give\s+me|wait|just|hang\s+on|hold\s+on)[ \t]+$", re.IGNORECASE)
+
+
+def _one_unit_is_fact(text: str, start: int, end: int) -> bool:
+    """"one" and a unit, at text[start:end], is a fact ("The warranty is one
+    year"), except in an idiom: "one day" with no word of duration before
+    it ("We will get there one day"), and "one minute" or "one second"
+    after "give me", "wait", "just", "hang on" or "hold on", or opening a
+    sentence before a comma ("One second, I will check")."""
+    phrase, before = text[start:end], text[max(0, start - 20) : start]
+    if re.fullmatch(r"one\s+day", phrase, re.IGNORECASE):
+        return _DURATION_BEFORE_RE.search(before) is not None
+    if re.fullmatch(r"one\s+(?:minute|min|second|sec)", phrase, re.IGNORECASE):
+        if text.startswith(",", end) and _at_sentence_start(text, start):
+            return False
+        return _WAIT_BEFORE_RE.search(before) is None
+    return True
+
+
+def _is_range(text: str, prev, m) -> bool:
+    """A minus sign after a number and a space is a range dash ("5 -10
+    days") when the first number is the smaller, in the same currency and
+    unit, and neither is a percentage. Otherwise it is a sign: "2024 -5%",
+    "3% -2%"."""
+    gap = text[prev.end() : m.start()]
+    if not gap or gap.strip(" \t"):  # a line break is not a range: "Step 1\n-5 points"
+        return False
+    pu, u = (prev.group(4) or "").strip().lower(), (m.group(4) or "").strip().lower()
+    if "%" in pu + u or "cent" in pu + u or (pu and pu != u) or prev.group(1):
+        return False
+    if prev.group(2) and prev.group(2).upper() != (m.group(2) or "").upper():
+        return False
+    try:
+        return decimal.Decimal(prev.group(3).replace(",", "")) < decimal.Decimal(m.group(3).replace(",", ""))
+    except decimal.InvalidOperation:
+        return False
 
 
 def _numbers(text: str) -> dict:
@@ -1679,110 +2150,369 @@ def _numbers(text: str) -> dict:
     return {key: info[0] for key, info in _number_info(text).items()}
 
 
-def _number_present(info: tuple, other: dict) -> bool:
+def _number_index(other: dict, mine: dict = None) -> dict:
+    """Map each form of the numbers in other to their (currency, unit). A
+    day inside a date keeps no plain number, so it is left out.
+
+    A time with no am or pm offers its hour and minute ("2:15" keeps "2"
+    and "15") only when mine, the text being checked, does not have that
+    time too: then the time was written apart, as "2 to 15". When both
+    texts have "9:45", a plain "9" elsewhere in mine is a fact of its own.
+    """
+    idx = collections.defaultdict(list)
+    for key, o in other.items():
+        if o[4] == "date":
+            continue
+        offer = o[5] if not mine or key not in mine else frozenset()
+        for f in o[2] | offer:
+            idx[f].append((o[1], o[3]))
+    return idx
+
+
+def _number_present(info: tuple, idx: dict) -> bool:
     """A number is kept when the other text has one of its forms in the same
-    currency. One side with no currency also matches ("5 dollars" and "$5"),
-    unless the other text has the number in a different currency: "$20" to
-    "€20" is a change even when "20 users" is there too."""
-    _, cur, forms = info
-    same = [ocur for _, ocur, oforms in other.values() if forms & oforms]
+    currency and unit. One side with no currency or unit also matches ("5
+    dollars" and "$5", "5 seconds" and "5"), unless the other text has the
+    number in a different one: "$20" to "€20" is a change even when "20
+    users" is there too. idx is _number_index of the other text."""
+    _, cur, forms, unit, _, _, parts = info
+    same = [cu for f in forms for cu in idx.get(f, ())]
     if not same:
+        return bool(parts) and all(p in idx for p in parts)
+
+    def fits(mine: str, theirs: list) -> bool:
+        if not mine or mine in theirs:
+            return True
+        return "" in theirs and not any(t and t != mine for t in theirs)
+
+    return fits(cur, [c for c, _ in same]) and fits(unit, [u for _, u in same])
+
+
+def _one_script(word: str) -> bool:
+    """word is written in one script, and a Greek or Cyrillic word has two
+    letters or more: "Δt" and "Δ1" are symbols, not names."""
+    scripts = {"L" if c < "\u0250" else "G" if c < "\u0400" else "C" for c in word if c.isalpha()}
+    if len(scripts) != 1:
         return False
-    if not cur or cur in same:
-        return True
-    return "" in same and not any(o and o != cur for o in same)
+    return scripts == {"L"} or sum(c.isalpha() for c in word) >= 2
+
+
+def _name_runs(sent: str):
+    """(offset, text) of each run of capitalised words in sent. A word that
+    is part of a date ("In March Acme Corp launched") or that mixes scripts
+    is split off. A month that is not a date stays: "Brian May", "Jan
+    Smith"."""
+    spans = [m.span() for m, _ in _date_matches(sent)]
+    d_starts = [s for s, _ in spans]
+
+    def in_date(a: int, b: int) -> bool:
+        i = bisect.bisect_right(d_starts, a) - 1
+        return i >= 0 and b <= spans[i][1]
+
+    for m in _NAME_RE.finditer(sent):
+        text, base = m.group(0), m.start()
+        run = None
+        for w in re.finditer(r"[^ -]+", text):
+            if in_date(base + w.start(), base + w.end()) or not _one_script(w.group(0)):
+                if run:
+                    yield base + run[0], text[run[0] : run[1]]
+                run = None
+            else:
+                run = (run[0] if run else w.start(), w.end())
+        if run:
+            yield base + run[0], text[run[0] : run[1]]
+
+
+def _headings(prose: str) -> list:
+    """The text of each ATX heading, which sentences() leaves out."""
+    out = []
+    for m in _HEADING_RE.finditer(prose):
+        t = m.group(1).rstrip()
+        # A closing run of "#" goes, but not the "#" of "C#".
+        if t.endswith("#"):
+            bare = t.rstrip("#")
+            if not bare or bare[-1] in " \t":
+                t = bare.rstrip()
+        if t:
+            out.append(t)
+    return out
+
+
+# A line that starts a list item, table row or heading. A quote does not run
+# on to one.
+_BLOCK_START_RE = re.compile(r"[ \t>]*(?:[-*+][ \t]|\d+[.)][ \t]|\||#)")
+
+
+def _can_open(line: str, i: int) -> bool:
+    """The mark at line[i] may open a quote: a word, or an ellipsis and a
+    word ("...and then", "... and then"), follows it, and no letter or digit comes before
+    it, as in the inch mark of 12"."""
+    nxt = line[i + 1 : i + 2]
+    ellipsis = re.match(r"\.\.\.[ \t]?\w", line[i + 1 : i + 6]) is not None
+    if not nxt or nxt.isspace() or (nxt in ".,;:!?)]}" and not ellipsis):
+        return False
+    return i == 0 or not line[i - 1].isalnum()
+
+
+def _quotes(prose: str, raw: str) -> set:
+    """Text between pairs of double quote marks, as raw has it, so inline
+    code and links in a quote stay. Marks pair within a line first. A quote
+    left open at the end of a line may close on the next one, so a
+    re-wrapped quote is the same quote, but not across a blank line or into
+    a new list item or table row."""
+    out = set()
+
+    def add(body: str) -> None:
+        q = _flat(body)
+        if 3 <= len(q) <= 160:
+            out.add(q)
+
+    pos, carry = 0, None
+    for line in prose.split("\n"):
+        off, pos = pos, pos + len(line) + 1
+        if not line.strip(" \t>") or (carry is not None and _BLOCK_START_RE.match(line)):
+            carry = None
+            if not line.strip(" \t>"):
+                continue
+        opener = None
+        for i in (i for i, c in enumerate(line) if c == '"'):
+            if opener is not None:
+                add(raw[off + opener + 1 : off + i])
+                opener = None
+            elif carry is not None:
+                # A quote left open on the line before closes here first:
+                # 'the build\non Friday!"... then' ends at this mark.
+                add(raw[carry + 1 : off + i])
+                carry = None
+            elif _can_open(line, i):
+                opener = i
+        carry = off + opener if opener is not None else None
+    return out
+
+
+def _flat(text: str) -> str:
+    """text with each line break, and any block quote marks after it, read as one space."""
+    return " ".join(re.sub(r"\n[ \t]*(?:>[ \t]*)*", " ", text).split())
+
+
+def _links(raw: str) -> set:
+    """Each URL, without the sentence punctuation, emphasis marks or
+    unbalanced closing bracket that follow it in the text. Brackets that
+    balance are part of the URL: "https://example.org/wiki/Foo_(bar)"."""
+    out = set()
+    for m in _LINK_RE.finditer(raw):
+        url, depth = m.group(0), 0
+        for i, c in enumerate(url):
+            depth += (c == "(") - (c == ")")
+            if depth < 0:  # "[text](https://example.org)."
+                url = url[:i]
+                break
+        while True:
+            trimmed = url.rstrip(".,;:!?'\"*_~")
+            if trimmed == url:
+                break
+            url = trimmed
+        if len(url) > len("https://"):
+            out.add(url)
+    return out
+
+
+def _name_ok(sent: str, start: int, name: str) -> bool:
+    if name in _COMMON_CAPS:
+        return False
+    # "GB" in "5 GB" is a unit, which the number keeps.
+    return not (re.fullmatch(_MEASURE, name, re.IGNORECASE) and re.search(r"\d\s?$", sent[max(0, start - 2) : start]))
 
 
 def anchors(text: str) -> dict:
     """Facts that a rewrite should keep: numbers, dates, names, quotes, code, links."""
-    prep = prepare(_norm_quotes(text), keep_quotes=True)
+    prep = prepare(unicodedata.normalize("NFC", _norm_quotes(text)), keep_quotes=True)
     prose, raw = prep.prose, prep.raw
     names, openers = set(), set()
     for sent in sentences(prose):
-        for m in _NAME_RE.finditer(sent):
-            name = m.group(0)
-            if name in _COMMON_CAPS or re.fullmatch(_MONTHS + "|" + _DAYS, name):
+        lead = _START_PREFIX_RE.match(sent).end()
+        for start, name in _name_runs(sent):
+            if not _name_ok(sent, start, name):
                 continue
             # The first word of a sentence is capitalised anyway, so it counts
             # as a name only when it is not a common word.
-            if m.start() == 0 or sent[: m.start()].strip() in {'"', "'", "(", "*", "**"}:
+            if start <= lead:
                 first = name.split()[0]
                 if first.lower() in _COMMON_OPENERS:
                     rest = name[len(first):].strip()
-                    if rest:
+                    if rest and not (first.lower() in _GREETINGS and rest in _GREETING_TARGETS):
                         names.add(rest)
                     continue
                 # A lone capitalised first word is usually an ordinary word
                 # ("Eventually", "Fixes"), so only a run of capitalised words
-                # counts, and only to spot new names, never lost ones.
-                if " " in name:
+                # counts. It is kept by the run without its first word too:
+                # "Eventually Sarah" by "Sarah". A label or sign-off ("Quick
+                # Update:", "**Action Items:**", "Kind Regards,") is not a
+                # name, unless it opens with a month: "March Update:".
+                label = name.rsplit(" ", 1)[-1] in _LABEL_WORDS and _LABEL_END_RE.match(sent, start + len(name))
+                if " " in name and (first in _FULL_MONTHS or not label):
                     openers.add(name)
                 continue
             names.add(name)
+    # A heading capitalises its first words, or all of them in title case
+    # ("## Next Steps"), so in a heading only acronyms count, and words that
+    # follow a lower-case word: "# Report for Acme" names "Acme".
+    for head in _headings(prose):
+        for start, name in _name_runs(head):
+            if not _name_ok(head, start, name):
+                continue
+            before = re.search(r"([^\W\d_][\w'’]*)\W*$", head[max(0, start - 60) : start])
+            if before and before.group(1)[0].islower():
+                names.add(name)
+            elif not before and " " in name and name.split(" ", 1)[0] in _FULL_MONTHS:
+                # "## March Update" is neither a date nor a name, but
+                # "## April Update" changes it.
+                openers.add(name)
+            else:
+                names.update(a for a in re.findall(r"\b[A-Z]{2,}[0-9]*\b", name) if a not in _COMMON_CAPS)
+    dates = {}
+    spans = []
+    for m, key in _date_matches(prose):
+        dates.setdefault(key, m.group(0))
+        spans.append(m.span())
+    info = _number_info(prose, tuple(spans))
     return {
-        "numbers": {key: info[0] for key, info in _number_info(prose).items()},
-        "number_info": _number_info(prose),
-        "dates": sorted({m.group(0) for m in _DATE_RE.finditer(prose)}),
+        "numbers": {key: i[0] for key, i in info.items()},
+        "number_info": info,
+        "dates": sorted(set(dates.values())),
+        "date_info": dates,
         "names": sorted(names),
         "opening_names": sorted(openers - names),
-        "quotes": sorted({m.group(1).strip() for m in _QUOTE_RE.finditer(prose)}),
+        "quotes": sorted(_quotes(prose, raw)),
         "code": sorted({m.group(1) for m in _CODE_RE.finditer(raw)}),
         "code_lines": sorted({l.strip() for l in prep.code_lines if l.strip()}),
-        "links": sorted(set(_URL_RE.findall(raw))),
+        "links": sorted(_links(raw)),
         "versions": sorted(set(_VERSION_RE.findall(prose))),
     }
 
 
-def _contains_word(text: str, low: str, phrase: str, suffix: str = "", ordinals: bool = False) -> bool:
+def _merge_anchors(a: dict, b: dict) -> dict:
+    """The anchors of two texts together, as if they were one text."""
+    out = {}
+    for key, value in a.items():
+        if key == "number_info":
+            out[key] = dict(b[key])
+            for k, num in value.items():
+                out[key][k] = _join_num(out[key][k], num) if k in out[key] else num
+        elif isinstance(value, dict):
+            out[key] = {**b[key], **value}
+        else:
+            out[key] = sorted(set(value) | set(b[key]))
+    return out
+
+
+def _word_index(text: str) -> dict:
+    """Map each lower-cased word of text to the places it starts, so a name
+    is looked up there, not searched for through the whole text."""
+    idx = collections.defaultdict(list)
+    for m in re.finditer(r"\w+", text):
+        idx[m.group(0).lower()].append(m.start())
+    return idx
+
+
+def _contains_word(text: str, words: dict, phrase: str, suffix: str = "") -> bool:
     """phrase occurs in text as whole words, in any case: "Sam" is not in
     "same". suffix is an ending the other text may add ("API" and "APIs").
-    With ordinals, each day number may have one: "4 March" and "4th March"."""
-    if phrase.split()[0].lower() not in low:
-        return False  # cheap test first; most names are found or not here
-    parts = []
-    for w in phrase.split():
-        w = re.escape(w)
-        if ordinals:
-            w = re.sub(r"(\d+)", r"\1(?:st|nd|rd|th)?", w)
-        parts.append(w)
-    pat = r"\s+".join(parts) + ("(?:" + suffix + ")?" if suffix else "")
-    return re.search(r"(?<!\w)" + pat + r"(?!\w)", text, re.IGNORECASE) is not None
+    words is _word_index(text): the pattern is tried only where the first
+    word of phrase, or that word with an "s", starts, and phrase written
+    the same way is tested first, with no pattern to build."""
+    pat = r"\s+".join(re.escape(w) for w in phrase.split()) + ("(?:" + suffix + ")?" if suffix else "")
+    first = re.match(r"\w+", phrase)
+    if not first:
+        return re.search(r"(?<!\w)" + pat + r"(?!\w)", text, re.IGNORECASE) is not None
+    key = first.group(0).lower()
+    places = words.get(key, []) + words.get(key + "s", [])
+    for pos in places:
+        end = pos + len(phrase)
+        if text.startswith(phrase, pos) and (end == len(text) or not (text[end].isalnum() or text[end] == "_")):
+            return True
+    if not places:
+        return False
+    pat = re.compile(r"(?<!\w)" + pat + r"(?!\w)", re.IGNORECASE)
+    return any(pat.match(text, pos) for pos in places)
 
 
-def _name_present(b_raw: str, low: str, name: str) -> bool:
+def _name_present(b_raw: str, words: dict, name: str) -> bool:
     """A name may gain a possessive; an acronym may gain or lose a plural
     ("API" and "APIs"). An ordinary word does not stand in for a name: "Mark"
     is not kept by "marks"."""
     if re.fullmatch(r"[A-Z]{2,}[0-9]*", name):
-        return _contains_word(b_raw, low, name, r"['’]?s")
+        return _contains_word(b_raw, words, name, r"['’]?s")
     if re.fullmatch(r"[A-Z]{2,}[0-9]*['’]?s", name):
-        return _contains_word(b_raw, low, re.sub(r"['’]?s$", "", name), r"['’]?s")
-    return _contains_word(b_raw, low, name, r"['’]s")
+        return _contains_word(b_raw, words, re.sub(r"['’]?s$", "", name), r"['’]?s")
+    return _contains_word(b_raw, words, name, r"['’]s")
 
 
 def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     """Anchors in a that b does not contain."""
     out = {}
-    gone = [info[0] for info in a["number_info"].values() if not _number_present(info, b["number_info"])]
+    idx = _number_index(b["number_info"], a["number_info"])
+    gone = [info[0] for info in a["number_info"].values() if not info[4] and not _number_present(info, idx)]
     if gone:
         out["numbers"] = gone
-    # Whole words, but any case: a proofread that capitalises "hey priya"
-    # has not added a name. A date may gain an ordinal ("4" to "4th"), and a
-    # name may gain or lose a plural or possessive ending.
-    low = b_raw.lower()
-    gone = [
-        x for x in a["dates"]
-        if not _contains_word(b_raw, low, re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", x), ordinals=True)
-    ]
+    # A date may be written another way ("4 March" and "March 4th"), and in
+    # any case: a proofread that capitalises "tuesday" has not added a date.
+    b_dates = _date_masks(set(b["date_info"]) | set(_date_facts(b_raw, loose=True)))
+    gone = sorted({w for key, w in a["date_info"].items() if key not in b_dates})
     if gone:
         out["dates"] = gone
-    gone = [x for x in a["names"] if not _name_present(b_raw, low, x)]
+    # Whole words, but any case: a proofread that capitalises "hey priya"
+    # has not added a name. A name may gain or lose a plural or possessive.
+    # A run that opens a sentence is kept by the run without its first word.
+    # When that word is a month or weekday, it must be there too: "March
+    # Update" is kept by "Update for March", but not by "April Update".
+    words = _word_index(b_raw) if a["names"] or a["opening_names"] else {}
+    gone = [x for x in a["names"] if not _name_present(b_raw, words, x)]
+    gone += [
+        x for x in a["opening_names"]
+        if not _name_present(b_raw, words, x)
+        and not (
+            _name_present(b_raw, words, x.split(" ", 1)[1])
+            and (x.split(" ", 1)[0] not in _FULL_MONTHS + _DAY_NAMES or _name_present(b_raw, words, x.split(" ", 1)[0]))
+        )
+    ]
     if gone:
-        out["names"] = gone
-    for kind in ("quotes", "code", "links", "versions"):
-        gone = [x for x in a[kind] if x not in b_raw]
-        if gone:
-            out[kind] = gone
+        out["names"] = sorted(gone)
+    flat = _flat(b_raw)
+    gone = [x for x in a["quotes"] if x not in flat]
+    if gone:
+        out["quotes"] = gone
+    gone = [x for x in a["code"] if x not in b_raw]
+    if gone:
+        out["code"] = gone
+    # A trailing slash does not make a different link, and a link is kept by
+    # the same link with a query or fragment: removing "?utm_source=" from a
+    # link does not add a new one.
+    b_links = sorted({u.rstrip("/") for u in _links(b_raw)})
+    b_set = set(b_links)
+
+    def link_kept(x: str) -> bool:
+        base = x.rstrip("/")
+        if base in b_set:
+            return True
+        for p in (base + "?", base + "#", base + "/?", base + "/#"):
+            i = bisect.bisect_left(b_links, p)
+            if i < len(b_links) and b_links[i].startswith(p):
+                return True
+        return False
+
+    gone = [x for x in a["links"] if not link_kept(x)]
+    if gone:
+        out["links"] = gone
+    # "v3.1" is not kept by "v3.10", but "3.1" is kept by "v3.1". A "v" is
+    # dropped only from a dotted version: "v2" is not kept by a bare "2",
+    # but it is kept by "version 2".
+    b_tokens = {m.group(0) for m in _VERSION_TOKEN_RE.finditer(b_raw)}
+    b_tokens |= {"v" + n for n in re.findall(r"\bversion\s+(\d+)\b", b_raw, re.IGNORECASE)}
+    b_dotted = {t.lstrip("v") for t in b_tokens if "." in t}
+    gone = [x for x in a["versions"] if (x.lstrip("v") not in b_dotted if "." in x else x not in b_tokens)]
+    if gone:
+        out["versions"] = gone
     # Fenced code is compared line by line and exactly: a command that
     # changed is a changed fact. A line that moved into or out of a fence,
     # as inline code or a line of its own, is still there.
@@ -1814,12 +2544,14 @@ def compare(old: str, new: str, context: str = "") -> dict:
         drift.append({"metric": key, "before": a, "after": b, "flag": flag})
 
     a_old, a_new = anchors(old), anchors(new)
-    a_ctx = anchors(old + "\n\n" + context) if context else a_old
-    old_raw = prepare(_norm_quotes(old + "\n\n" + context), keep_quotes=True).raw
-    new_raw = prepare(_norm_quotes(new), keep_quotes=True).raw
+    # The context is read on its own, so a code fence that old leaves open
+    # does not swallow it. It is read after a blank line, so front matter at
+    # its top ("price: $49") counts as facts, not as metadata to skip.
+    a_ctx = _merge_anchors(a_old, anchors("\n\n" + context)) if context else a_old
+    old_raw = _fact_text(old) + ("\n\n" + _fact_text(context) if context else "")
+    new_raw = _fact_text(new)
     missing = _diff_anchors(a_old, a_new, new_raw)
-    a_new_all = dict(a_new, names=sorted(set(a_new["names"]) | set(a_new["opening_names"])))
-    added = _diff_anchors(a_new_all, a_ctx, old_raw)
+    added = _diff_anchors(a_new, a_ctx, old_raw)
     s_old, s_new = scan(old), scan(new)
     return {
         "words": {
