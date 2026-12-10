@@ -137,14 +137,15 @@ Add `--json` for machine-readable output. `scan --fail-on artefacts` exits 1 whe
 
 Each fixture in [`evals/fixtures/`](./evals/fixtures/) is a brief, an input, the facts that must survive, and what must go. The runner starts Claude Code with none of your settings, loads this repo as a plugin, and leaves the model to find the skill from its description. A second model then lists any claim in the output that the source does not support.
 
-Results on 8 December 2026, one run per fixture:
+Results, one run per fixture. The checks became stricter on 10 December 2026, before that day's run, so compare results only within one date:
 
-| Model | With Blue Pencil | Without |
-| --- | --- | --- |
-| Claude Opus 5.5 | 14 of 14 | not run |
-| Claude Sonnet 5.5 | 12 of 14 | 7 of 14 |
+| Date | Model | With Blue Pencil | Without |
+| --- | --- | --- | --- |
+| 10 December 2026 | Claude Sonnet 5.5 | 8 of 14 | not run |
+| 8 December 2026 | Claude Opus 5.5 | 14 of 14 | not run |
+| 8 December 2026 | Claude Sonnet 5.5 | 12 of 14 | 7 of 14 |
 
-Without the skill, the failures were invented lines ("and that was the part that scared me"), a dropped source link, lost hedges in a keep-my-voice edit, and a post that grew by half. One fixture, the review, expects pattern IDs, which only the skill provides. Fourteen fixtures and one run each cannot measure small differences; read the outputs, not only the count. [`evals/README.md`](./evals/README.md) explains how to run them.
+On 10 December, two fixtures failed in every run: the churn report kept an unsourced "industry experts" claim, and the review went past its 500-word limit. The other failures changed from run to run. On 8 December, without the skill, the failures were invented lines ("and that was the part that scared me"), a dropped source link, lost hedges in a keep-my-voice edit, and a post that grew by half. One fixture, the review, expects pattern IDs, which only the skill provides. Fourteen fixtures and one run each cannot measure small differences; read the outputs, not only the count. [`evals/README.md`](./evals/README.md) explains how to run them.
 
 ## What it will not do
 
