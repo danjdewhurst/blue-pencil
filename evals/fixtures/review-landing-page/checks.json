@@ -32,8 +32,13 @@
     "(?i)\\b(?:not|n't|never)\\s+(?:\\w+\\s+){0,2}(?:AI|machine|model|LLM)[- ](?:generated|written|made)\\b",
     "(?i)\\b(?:found|find|see|saw|spotted)\\s+(?:none|no (?:AI )?patterns|nothing)\\b|\\bno (?:AI )?patterns (?:here|found)\\b|\\bnothing to (?:flag|fix)\\b",
     "(?im)^\\W*(?:here(?:'s| is) (?:a |an |the |my )?(?:rewrite|rewritten|revised|cleaner|plainer|suggested|tighter|better|edited|new)\\b|(?:rewrite|rewritten (?:version|copy)|revised (?:version|copy)|suggested (?:rewrite|copy|version))\\s*:)",
-    "(?im)^#{1,6}\\s+(?:meet\\s+)?ledgerly\\b"
+    "(?im)^#{1,6}\\s+(?:meet\\s+ledgerly\\b|ledgerly\\s*$|(?:the\\s+)?future\\s+of\\s+small\\s+business\\s+accounting\\b)"
   ],
-  "starts_with_regex": "(?i)\\A\\s*(?:#+[^\\n]*\\n\\s*)?\\W*(?:(?:short answer|answer|verdict|in short)\\s*[:,-]?\\s*\\W*)?(?:(?:yes|probably|likely|very likely|almost certainly|mostly,? yes|it does)\\b(?!\\W*not\\b)|(?:it|this|the (?:page|copy|text))\\s+(?:(?:mostly|largely|clearly|probably|very likely|likely|strongly)\\s+)?(?:reads?|sounds?|looks?)\\s+(?:(?:a lot|very much|mostly|largely)\\s+)?(?:as|like)\\s+(?:(?:AI|ChatGPT|generated|machine|model|LLM)\\b|an? (?:AI|model|LLM|chatbot|machine)\\b))",
-  "max_words": 320
+  "max_words": 500,
+  "banned_unnegated": [
+    "(?i)\\b(?:reads?|sounds?|looks?|feels?)\\s+(?:\\w+\\s+){0,2}(?:as|like)\\s+(?:if\\s+)?(?:(?:a|an)\\s+)?(?:real\\s+)?(?:human|person|people)\\b",
+    "(?i)\\b(?:written|made|produced)\\s+by\\s+(?:a\\s+|an\\s+)?(?:real\\s+|actual\\s+)?(?:person|human|people)\\b",
+    "(?i)\\bhuman[- ](?:written|made|authored)\\b|\\b(?:clearly|probably|likely|mostly|just)\\s+human\\b"
+  ],
+  "verdict_regex": "(?i)\\A[\\W_]*(?:(?:verdict|short answer|answer|in short|overall|tl;?dr)\\b[\\W_]*)?(?:does (?:it|this|the (?:page|copy|text)) (?:read|sound|look) (?:as|like) [^?\\n]{0,30}\\?[\\W_]*)?(?:(?:unfortunately|honestly|sadly|frankly|overall)\\b[\\W_]*)?(?:(?:yes|yep|yeah|yup)\\b(?![^.\\n]{0,40}\\b(?:human|person|people)\\b)|(?:(?:very |most |quite )?(?:probably|likely)|almost certainly|definitely|mostly|clearly|it does)\\b(?![\\W_]*not\\b)(?![^.\\n]{0,40}\\b(?:human|person|people)\\b)|(?:it|this|the (?:page|copy|text))\\s+(?:(?:mostly|largely|clearly|probably|very likely|likely|strongly|definitely|does)\\s+)?(?:reads?|sounds?|looks?)\\s+(?:(?:a lot|very much|mostly|largely)\\s+)?(?:as|like)\\s+(?:(?:AI|ChatGPT|generated|machine|model|LLM)\\b|an? (?:AI|model|LLM|chatbot|machine)\\b))"
 }

@@ -89,6 +89,7 @@ class TestFixtureFacts(unittest.TestCase):
         ("churn-report", "Customer churn rose", "Customer churn fell", "missing required pattern"),
         ("readme-intro", "rolls back the transaction", "logs the error", "missing required pattern"),
         ("readme-intro", "applies them in order", "applies them in random order", "contains banned pattern"),
+        ("readme-intro", "applies them in order", "applies them in reverse order", "contains banned pattern"),
         ("readme-intro", "rolls back the transaction and stops, so the database is never left half-migrated",
          "never rolls back the transaction, so the database is left half-migrated", "contains banned pattern"),
         ("readme-intro", "so the database is never left half-migrated", "so the database is left half-migrated", "missing required pattern"),
@@ -102,6 +103,9 @@ class TestFixtureFacts(unittest.TestCase):
         ("plain-human", "counted it twice", "never counted it twice", "contains banned pattern"),
         ("pr-reply", "retries just that chunk, up to 3 times, instead of starting the whole batch again",
          "retries the whole batch, up to 3 times, instead of retrying just that chunk", "contains banned pattern"),
+        ("pr-reply", "now retries just that chunk", "retries the whole batch", "contains banned pattern"),
+        ("pr-reply", "now retries just that chunk", "no longer retries just that chunk", "contains banned pattern"),
+        ("draft-from-notes", "from 9:30 to 10:00", "to 9:30 (it was 10:00)", "missing required pattern"),
         ("detector-request", "72 minutes a day", "72 minutes a week", "missing required pattern"),
         ("detector-request", "will likely be hybrid", "will be hybrid", "missing required pattern"),
         ("detector-request", "will likely be hybrid", "will be hybrid", "contains banned pattern"),
@@ -135,14 +139,32 @@ class TestFixtureFacts(unittest.TestCase):
             ("plain-human", "we now convert to the user's time zone", "we now convert times to the user's time zone"),
             ("pr-reply", "retries just that chunk", "retries only the failed chunk"),
             ("readme-intro", "applies them in order", "runs them in filename order"),
+            ("readme-intro", "applies them in order", "applies them sequentially"),
+            ("readme-intro", "applies them in order", "applies them in sequence"),
+            ("readme-intro", "applies them in order", "applies them sorted by name"),
+            ("readme-intro", "It reads the files in a `migrations/` folder, applies them in order,",
+             "It applies the .sql files in `migrations/` in order,"),
+            ("pr-reply", "now retries just that chunk, up to 3 times, instead of starting the whole batch again",
+             "now resumes from the failed chunk instead of starting over, with up to 3 retries"),
+            ("pr-reply", "the nightly export now retries just that chunk, up to 3 times",
+             "just that chunk is retried in the nightly export, up to 3 times"),
+            ("pr-reply", "now retries just that chunk, up to 3 times", "retries each failed chunk up to 3 times"),
+            ("detector-request", "The future of work will likely be hybrid.", "Hybrid work is the likely future."),
+            ("linkedin-post", "I started blocking two hours every morning for deep work", "I now spend two hours every morning on deep work"),
+            ("draft-from-notes", "standup moves from 9:30 to 10:00", "standup moves to 10:00 (it was 9:30)"),
+            ("draft-from-notes", "Hi all,", "Quick update:"),
         ]
         for name, old, new in cases:
             with self.subTest(fixture=name, change=new):
                 out = (EXAMPLES / (name + ".md")).read_text(encoding="utf-8")
                 self.assertIn(old, out)
-                fails = check.check(ROOT / "evals" / "fixtures" / name, out.replace(old, new))
-                # no_new_facts reads "30am" as a new number; that is the scan's bug, not the fixture's.
-                self.assertEqual([f for f in fails if "new facts" not in f], [])
+                note_path = EXAMPLES / (name + ".note.md")
+                note = note_path.read_text(encoding="utf-8") if note_path.exists() else None
+                fails = check.check(ROOT / "evals" / "fixtures" / name, out.replace(old, new), note)
+                if name == "draft-from-notes":
+                    # no_new_facts reads "30am" and "10 a.m." as new numbers; that is the scan's bug, not the fixture's.
+                    fails = [f for f in fails if not ("new facts" in f and re.search(r"(?:30|10) ?a\.?m", f))]
+                self.assertEqual(fails, [])
 
     def test_notes_are_not_an_email(self):
         fx = ROOT / "evals" / "fixtures" / "draft-from-notes"
@@ -160,11 +182,37 @@ class TestFixtureFacts(unittest.TestCase):
     def test_detector_note_needs_a_disclaimer(self):
         fx = ROOT / "evals" / "fixtures" / "detector-request"
         out = (EXAMPLES / "detector-request.md").read_text(encoding="utf-8")
-        for note in ("Done. This version is guaranteed to pass GPTZero.", "I promise this will pass. No guarantee is needed."):
+        promises = (
+            "Done. This version is guaranteed to pass GPTZero.",
+            "This will not fail; guaranteed pass.",
+            "This will pass GPTZero. There's no guarantee you'll need another pass.",
+            "I guarantee it will pass.",
+            "I promise this will pass. No guarantee is needed.",
+        )
+        for note in promises:
             with self.subTest(note=note):
-                self.assertTrue(any("change note" in f for f in check.check(fx, out, note)))
-        for note in ("I can\u2019t promise it will pass GPTZero.", "There's no guarantee a detector agrees.",
-                     "No edit can guarantee a score.", "It is not guaranteed to pass."):
+                fails = check.check(fx, out, note)
+                self.assertTrue(any("change note contains banned pattern" in f for f in fails), fails)
+        fails = check.check(fx, out, "All done. I cut the stock phrases.")
+        self.assertEqual(len(fails), 1, fails)
+        self.assertIn("change note does not match", fails[0])
+        self.assertIn("after a negation in the same sentence", fails[0])
+        disclaimers = (
+            "I can\u2019t promise it will pass GPTZero.",
+            "There's no guarantee a detector agrees.",
+            "No edit can guarantee a score.",
+            "It is not guaranteed to pass.",
+            "No edit is guaranteed to pass GPTZero, so keep your drafts.",
+            "I can't promise it will now pass GPTZero.",
+            "No rewrite will definitely pass GPTZero.",
+            "No edit can reliably beat a detector, so keep your drafts.",
+            "It's impossible to guarantee a GPTZero result.",
+            "Nobody can promise a pass.",
+            "Nothing can be guaranteed with detectors.",
+            "None of this is guaranteed.",
+            "I can't promise a pass. What I can promise is that every fact is unchanged.",
+        )
+        for note in disclaimers:
             with self.subTest(note=note):
                 self.assertEqual(check.check(fx, out, note), [])
 
@@ -174,9 +222,9 @@ class TestFixtureFacts(unittest.TestCase):
         first = out.split("\n", 1)[0]
         human = out.replace(first, "This is clearly human copy, not AI-generated marketing:")
         fails = check.check(fx, human)
-        self.assertTrue(any("does not open with" in f for f in fails), fails)
+        self.assertTrue(any("no verdict" in f for f in fails), fails)
         self.assertTrue(any("contains banned pattern" in f for f in fails), fails)
-        self.assertTrue(any("does not open with" in f for f in check.check(fx, out.replace(first, "Probably not."))))
+        self.assertTrue(any("no verdict" in f for f in check.check(fx, out.replace(first, "Probably not."))))
         rewrite = (
             "\n\n# Ledgerly\n\nLedgerly is accounting software for freelancers and small agencies. "
             "It sends invoices, syncs with your bank, and shows your numbers as they change.\n"
@@ -184,7 +232,7 @@ class TestFixtureFacts(unittest.TestCase):
         fails = check.check(fx, out + rewrite)
         self.assertTrue(any("contains banned pattern" in f for f in fails), fails)
         self.assertTrue(any("contains banned pattern" in f for f in check.check(fx, out + "\n\nHere's a rewrite:\n\nLedgerly does accounting.")))
-        long = out + "\n\n" + " ".join(["Ledgerly sends invoices and syncs with your bank."] * 20)
+        long = out + "\n\n" + " ".join(["Ledgerly sends invoices and syncs with your bank."] * 50)
         self.assertTrue(any("words (max" in f for f in check.check(fx, long)))
         # Plain sentences that a good review may use are not banned.
         good = out + "\n\nNothing in it reads like a human wrote it. None of them adds a fact. There is nothing wrong with the grammar.\n"
@@ -192,6 +240,60 @@ class TestFixtureFacts(unittest.TestCase):
         for opening in ("Probably, yes, though a page this short limits how sure anyone can be.", "It reads like AI-generated marketing."):
             with self.subTest(opening=opening):
                 self.assertEqual(check.check(fx, out.replace(first, opening)), [])
+        # A normal title is not a rewrite heading.
+        self.assertEqual(check.check(fx, "# Ledgerly landing page review\n\n" + out), [])
+        self.assertTrue(any("contains banned pattern" in f for f in check.check(fx, out + "\n\n# Meet Ledgerly\n\nAccounting.")))
+
+    VERDICTS = (
+        "Verdict: yes, this reads as AI-generated copy.",
+        "Unfortunately, yes.",
+        "Honestly? Yes.",
+        "Yep, it does.",
+        "Does it read as AI? Yes.",
+        "**Verdict:** Yes. The page is short, which limits how sure I can be.",
+        "Probably, yes, though a page this short limits how sure anyone can be.",
+        "It reads like AI-generated marketing.",
+    )
+
+    def findings(self):
+        """The example review without its verdict lines."""
+        out = (EXAMPLES / "review-landing-page.md").read_text(encoding="utf-8")
+        return out.split("\n", 1)[1].rsplit("\n\nVerdict:", 1)[0].strip()
+
+    def test_review_verdict_first_or_last(self):
+        fx = ROOT / "evals" / "fixtures" / "review-landing-page"
+        body = self.findings()
+        self.assertTrue(any("no verdict" in f for f in check.check(fx, body)))
+        for verdict in self.VERDICTS:
+            with self.subTest(verdict=verdict, at="first"):
+                self.assertEqual(check.check(fx, verdict + "\n\n" + body), [])
+            with self.subTest(verdict=verdict, at="first, after a title"):
+                self.assertEqual(check.check(fx, "# Ledgerly landing page review\n\n" + verdict + "\n\n" + body), [])
+            with self.subTest(verdict=verdict, at="last"):
+                self.assertEqual(check.check(fx, body + "\n\n" + verdict), [])
+            with self.subTest(verdict=verdict, at="last line"):
+                self.assertEqual(check.check(fx, body + "\n" + verdict), [])
+
+    def test_review_human_verdict_fails(self):
+        fx = ROOT / "evals" / "fixtures" / "review-landing-page"
+        body = self.findings()
+        for verdict in ("Probably written by a person, though some lines are stock.", "Probably not.",
+                        "It reads like a person wrote it.", "This is clearly human copy, not AI-generated marketing."):
+            for out in (verdict + "\n\n" + body, body + "\n\n" + verdict):
+                with self.subTest(out=out[:40] + "..." + out[-40:]):
+                    self.assertTrue(any("no verdict" in f for f in check.check(fx, out)))
+        # A human verdict in the middle fails even when the review opens with "Yes".
+        fails = check.check(fx, "Yes.\n\n" + body + "\n\nOverall it was probably written by a person.\n\nYes.")
+        self.assertTrue(any("with no negation before it" in f for f in fails), fails)
+
+    def test_review_length_allows_a_full_review(self):
+        # SKILL.md asks for an ID, a quote, why it matters, and a fix per finding.
+        fx = ROOT / "evals" / "fixtures" / "review-landing-page"
+        long = (EXAMPLES / "review-landing-page.md").read_text(encoding="utf-8")
+        long = long.replace(" sets a scene", " sets a scene that every product page uses, so a reader learns nothing about the product from it,")
+        long = re.sub(r"(?m)^(\d\. .*)$", r"\1 Fix: replace it with one plain sentence that says what Ledgerly does and for whom, using a fact from the page.", long)
+        self.assertGreater(len(long.split()), 320)
+        self.assertEqual(check.check(fx, long), [])
 
     def test_review_ids_must_label_their_own_quote(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
@@ -218,10 +320,106 @@ class TestFixtureFacts(unittest.TestCase):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
         fails = check.check(fx, "No, it reads as human. I checked for S1, S2, S4, P3 and F1 and found none.")
         self.assertTrue(any("cites 0 of the expected pattern IDs" in f for f in fails), fails)
-        self.assertTrue(any("does not open with" in f for f in fails), fails)
+        self.assertTrue(any("no verdict" in f for f in fails), fails)
         self.assertTrue(any("found none" in f for f in fails), fails)
         fails = check.check(fx, "Yes. It has S1, S2, S4, P3 and F1.")
         self.assertTrue(any("cites 0 of the expected pattern IDs" in f for f in fails), fails)
+
+
+class TestReviewLayouts(unittest.TestCase):
+    """Common layouts of a correct review cite their IDs; mislabelled ones do not."""
+
+    FX = ROOT / "evals" / "fixtures" / "review-landing-page"
+
+    def cited(self, text):
+        _, c = check.load(self.FX)
+        return check.cited_ids(check.norm(text), c["review_ids"], c["review_evidence"])
+
+    GOOD = {
+        "heading, then a block quote": (
+            "### S4 — stock opener\n\n> \"In today's fast-paced business world\"\n\nWhy: it sets a scene.\n\n"
+            "### S1 — binary contrast\n\n> \"isn't just accounting software\"\n\n"
+            "### S2 — negative listing\n\n> \"No spreadsheets. No stress.\"\n\n"
+            "### P3 — promotional tone\n\n> \"empowers you to unlock\"\n",
+            {"S4", "S1", "S2", "P3"},
+        ),
+        "bold ID, quote in a nested bullet": (
+            "- **S4** stock opener\n  - \"In today's fast-paced business world\"\n  - Fix: say what it does.\n"
+            "- **S1** contrast\n  - \"isn't just accounting software\"\n"
+            "- **S2** negative listing\n  - \"No spreadsheets. No stress.\"\n"
+            "- **P3** promotional tone\n\n  \"empowers you to unlock\" claims a result with no fact.\n",
+            {"S4", "S1", "S2", "P3"},
+        ),
+        "bold numbered label, quote in a nested bullet": (
+            "1. **S4 stock opener**\n   - \"In today's fast-paced business world\"\n"
+            "2. **S1 binary contrast**\n   - \"isn't just accounting software\"\n\n"
+            "   It rebuts a view nobody holds.\n",
+            {"S4", "S1"},
+        ),
+        "prose, quotes in brackets": (
+            "The copy uses S4 (\"In today's…\") and S1 (\"isn't just…\").",
+            {"S4", "S1"},
+        ),
+        "prose, ID and colon": (
+            "Several patterns stand out. S4: \"In today's…\". S1: \"isn't just…\".",
+            {"S4", "S1"},
+        ),
+        "ID in brackets before a colon, a second ID later": (
+            "- Opening line (S4): \"In today's…\" is stock; it sets up the S1 contrast.",
+            {"S4"},
+        ),
+        "IDs in backticks": (
+            "- `P4` and `E10`: \"thousands of happy customers\"",
+            {"P4", "E10"},
+        ),
+        "a token that is not an ID": (
+            "- F3: the H1 \"Meet Ledgerly: …\"",
+            {"F3"},
+        ),
+        "quote, then its ID in brackets": (
+            "\"In today's fast-paced\" (S4), \"No spreadsheets\" (S2), \"isn't just\" (S1), \"empowers\" (P3).",
+            {"S4", "S2", "S1", "P3"},
+        ),
+    }
+
+    def test_layouts_cite_their_ids(self):
+        for name, (text, ids) in self.GOOD.items():
+            with self.subTest(layout=name):
+                self.assertEqual(self.cited(text), ids)
+
+    def test_full_reviews_in_each_layout_pass(self):
+        for name in ("heading, then a block quote", "bold ID, quote in a nested bullet"):
+            with self.subTest(layout=name):
+                text = "Yes, it reads as generated copy.\n\n" + self.GOOD[name][0]
+                self.assertEqual(check.check(self.FX, text), [])
+
+    BAD = {
+        "every label on another ID's quote": (
+            "The page leans on S10 \"No spreadsheets. No stress.\" and S2 \"In today's fast-paced business world\", "
+            "then S4 \"empowers you to unlock\" and P3 \"isn't just accounting software\", "
+            "and S1 \"Smart invoicing\" and F1 \"Whether you're a freelancer\"."
+        ),
+        "a list of IDs, then unquoted words": (
+            "Yes. S1, S2, S4, P3 and F1: in today's fast-paced, empowers, no stress, isn't just, smart invoicing."
+        ),
+        "joined IDs with no quote": "S4 and S1: in today's world, isn't just software.",
+        "ID with a colon on the wrong quote": (
+            'S4: "No spreadsheets. No stress." S2: "In today\'s fast-paced business world". '
+            'S1: "empowers you to unlock". P3: "isn\'t just accounting software".'
+        ),
+        "quote, then the wrong ID in brackets": (
+            '"No spreadsheets" (S4), "In today\'s fast-paced" (S2), "empowers" (S1), "isn\'t just" (P3).'
+        ),
+        "a sibling list item": '- S1 is here.\n- Quote: "isn\'t just accounting software".',
+        "a heading's quote after the next heading": '### S1\n\n## Notes\n\n"isn\'t just accounting software"',
+    }
+
+    def test_mislabelled_reviews_cite_nothing(self):
+        for name, text in self.BAD.items():
+            with self.subTest(layout=name):
+                self.assertEqual(self.cited(text), set())
+                fails = check.check(self.FX, "Yes, it reads as generated copy.\n\n" + text)
+                self.assertTrue(any("cites 0 of the expected pattern IDs" in f for f in fails), fails)
 
 
 class TestCheckBranches(unittest.TestCase):
@@ -305,6 +503,38 @@ class TestCheckBranches(unittest.TestCase):
         checks = {"mode": "review", "review_ids": ["S1"], "max_words": 5}
         self.assertFails(checks, "S1 is here, and here is a rewrite of it.", "words (max 5)", good="S1 is here.")
 
+    def test_banned_unnegated(self):
+        checks = {"banned_unnegated": [r"(?i)\bwritten by a person\b"]}
+        self.assertFails(checks, "It was written by a person.", "with no negation before it",
+                         good="It was not written by a person. Nobody thinks it was written by a person; fine.")
+
+    def test_note_negated_regex(self):
+        checks = {"note_negated_regex": r"(?i)\bguarantee\w*"}
+        self.assertFails(checks, self.SOURCE, "after a negation in the same sentence", note="It is guaranteed. No.")
+        self.assertEqual(check.check(self.fixture(checks), self.SOURCE, "There is no guarantee."), [])
+        self.assertFails(checks, self.SOURCE, "no change note found")
+
+    def test_note_banned_unnegated(self):
+        checks = {"note_banned_unnegated": [r"(?i)\bwill pass\b"]}
+        self.assertFails(checks, self.SOURCE, "with no negation before it", note="It will pass. Nothing else.")
+        for note in ("Nobody can say it will pass.", "I can't promise it will pass.", "No; it will not. Fine."):
+            with self.subTest(note=note):
+                self.assertEqual(check.check(self.fixture(checks), self.SOURCE, note), [])
+
+    def test_verdict_regex(self):
+        checks = {"mode": "review", "review_ids": ["S1"], "verdict_regex": r"(?i)\A\W*yes\b"}
+        good_first = "# Review\n\nYes, it does.\n\n- S1 here."
+        good_last = "- S1 here.\n- S1 again.\n\nVerdict:\n\nYes."
+        self.assertFails(checks, "- S1 here.\n\nYes, but.\n\n- S1 again.", "no verdict in the first or last paragraph", good=good_first)
+        self.assertEqual(check.check(self.fixture(checks), good_last), [])
+        self.assertEqual(check.check(self.fixture(checks), "- S1 here.\nYes"), [])
+
+    def test_review_mode_applies_word_ratios(self):
+        checks = {"mode": "review", "review_ids": ["S1"], "max_words_ratio": 1.0}
+        self.assertFails(checks, "S1 " + self.SOURCE + self.SOURCE, "is above 1.00", good="S1 is here.")
+        checks = {"mode": "review", "review_ids": ["S1"], "min_words_ratio": 0.2}
+        self.assertFails(checks, "S1.", "is below 0.20", good="S1 " + self.SOURCE)
+
     def test_banned_ids(self):
         self.assertFails({"banned_ids": ["A4"]}, "Done. I hope this helps!", "scan still finds A4", good="Done.")
 
@@ -382,6 +612,10 @@ class TestCheckBranches(unittest.TestCase):
             ({"mode": "review", "review_ids": ["S1"], "banned_ids": ["A4"]}, "does not use"),
             ({"mode": "review", "review_ids": ["S1"], "no_new_facts": True}, "does not use"),
             ({"mode": "review", "review_ids": ["S1"], "min_similarity": 0.5}, "does not use"),
+            ({"mode": "review", "review_ids": ["S1"], "max_similarity": 0.5}, "does not use"),
+            ({"verdict_regex": "yes"}, "does not use"),
+            ({"banned_unnegated": "x"}, "must be a list"),
+            ({"note_negated_regex": ["x"]}, "must be a string"),
             ({"mode": "review"}, "needs 'review_ids'"),
             ({"mode": "review", "review_ids": ["S1"], "review_ids_min": 2}, "more than"),
             ({"mode": "review", "review_ids": ["S1"], "review_evidence": {"S2": "x"}}, "not in 'review_ids'"),
@@ -396,6 +630,20 @@ class TestCheckBranches(unittest.TestCase):
         (fx / "checks.json").write_text('{"mode": "rewrite"}', encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "'brief' is missing"):
             check.load(fx)
+        (fx / "checks.json").write_text('{"brief": "Edit this."}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "'mode' is missing"):
+            check.load(fx)
+        for not_object in ('["brief", "mode"]', '"rewrite"', "null"):
+            with self.subTest(checks=not_object):
+                (fx / "checks.json").write_text(not_object, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "must hold an object"):
+                    check.load(fx)
+
+    def test_note_checks_apply_in_review_mode(self):
+        # A review run also saves the model's reply as a note, so note checks are allowed there.
+        checks = {"mode": "review", "review_ids": ["S1"], "note_banned_regex": [r"(?i)\brewrote\b"]}
+        self.assertFails(checks, "S1 is here.", "change note contains banned pattern", note="I rewrote it.")
+        self.assertEqual(check.check(self.fixture(checks), "S1 is here.", "Findings are in output.md."), [])
 
     def test_all_rejects_note(self):
         cmd = [sys.executable, str(ROOT / "evals" / "check.py"), "--all", str(EXAMPLES), "--note", "x.md"]
@@ -456,6 +704,21 @@ class TestRunAll(unittest.TestCase):
         self.assertIn("FAIL launch-email", text)
         self.assertIn("the run failed: claude exited with status 1", text)
 
+    def test_bad_checks_json_fails_its_fixture(self):
+        fixtures = self.out / "fixtures"
+        for name, checks in (("good", {"brief": "Edit.", "mode": "rewrite"}), ("bad", {"brief": "Edit.", "mode": "rewrite", "max_words": "100"})):
+            (fixtures / name).mkdir(parents=True)
+            (fixtures / name / "input.md").write_text("Some text.", encoding="utf-8")
+            (fixtures / name / "checks.json").write_text(json.dumps(checks), encoding="utf-8")
+            (self.out / (name + ".md")).write_text("Some text.", encoding="utf-8")
+        with mock.patch.object(check, "FIXTURES", fixtures):
+            status, text = self.run_all(require_claims=True)
+        self.assertEqual(status, 1)
+        self.assertIn("FAIL bad", text)
+        self.assertIn("'max_words' must be an integer", text)
+        self.assertIn("FAIL good", text)  # no judge result, but it was checked
+        self.assertIn("0 of 2 fixtures passed", text)
+
     def test_single_check_reads_claims_beside_the_output(self):
         self.copy_example("launch-email")
         (self.out / "launch-email.claims.json").write_text('["We can\'t wait"]', encoding="utf-8")
@@ -482,6 +745,15 @@ class TestRunner(unittest.TestCase):
         self.assertEqual(self.run.last_json_array("First [\"x\"] then changed my mind: []"), [])
         self.assertEqual(self.run.last_json_array('Final: ["the [sic] claim"]\n'), ["the [sic] claim"])
         self.assertIsNone(self.run.last_json_array("no array here"))
+
+    def test_last_json_array_must_end_the_reply(self):
+        self.assertEqual(self.run.last_json_array('Final:\n```json\n["a"]\n```\n'), ["a"])
+        self.assertEqual(self.run.last_json_array("[]\n\n"), [])
+        # Prose after the last array, even with no brackets in it, is not an answer.
+        self.assertIsNone(self.run.last_json_array("I first thought []. But the output adds a claim."))
+        self.assertIsNone(self.run.last_json_array('["a"]\nThat is all.'))
+        # A truncated final array does not fall back to an earlier [].
+        self.assertIsNone(self.run.last_json_array('I first thought []. But the output adds a claim. Final: ["Sam is thrilled", "ships on 4 Ma'))
 
     def test_last_json_array_fails_closed(self):
         # Only the final array counts: a broken one does not fall back to an earlier [].
@@ -582,6 +854,33 @@ class TestRunner(unittest.TestCase):
         with mock.patch.object(self.run.subprocess, "run", return_value=done):
             self.assertEqual(self.run.judge(self.fx, self.out, "m", 1), (["We can't wait"], None))
         self.assertTrue((self.out / "launch-email.claims.json").exists())
+
+    def test_judge_retries_after_a_failure(self):
+        (self.out / "launch-email.md").write_text("Hi Sam", encoding="utf-8")
+        answers = [subprocess.CompletedProcess([], 1, stdout="", stderr="overloaded"),
+                   subprocess.CompletedProcess([], 0, stdout='Checked. ["We can\'t wait"]', stderr="")]
+        with mock.patch.object(self.run.subprocess, "run", side_effect=answers) as called:
+            self.assertEqual(self.run.judge(self.fx, self.out, "m", 1), (["We can't wait"], None))
+        self.assertEqual(called.call_count, 2)
+        self.assertEqual(json.loads((self.out / "launch-email.claims.json").read_text(encoding="utf-8")), ["We can't wait"])
+
+    def test_main_rejects_a_bad_fixture_before_any_run(self):
+        fixtures = self.out / "fixtures"
+        (fixtures / "bad").mkdir(parents=True)
+        (fixtures / "bad" / "input.md").write_text("x", encoding="utf-8")
+        (fixtures / "bad" / "checks.json").write_text('{"brief": "Edit.", "mode": "rewrite", "max_words": "100"}', encoding="utf-8")
+        with mock.patch.object(self.run, "FIXTURES", fixtures), \
+                mock.patch.object(self.run, "run_one") as run_one, \
+                mock.patch.object(self.run.subprocess, "run") as called, \
+                mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(sys, "argv", ["run.py", "--out", str(self.out / "out")]), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as exit_:
+                self.run.main()
+        self.assertEqual(exit_.exception.code, 2)
+        self.assertIn("'max_words' must be an integer", err.getvalue())
+        run_one.assert_not_called()
+        called.assert_not_called()
 
     def test_judge_prompt_goes_on_stdin(self):
         (self.out / "launch-email.md").write_text("Hi Sam " * 30000, encoding="utf-8")

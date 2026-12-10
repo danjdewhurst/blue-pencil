@@ -38,22 +38,38 @@ KEY_TYPES = {
     "banned_ids": [STR], "max_clusters": INT, "no_new_facts": BOOL, "allow_new": [STR],
     "max_words_ratio": NUM, "min_words_ratio": NUM, "max_words": INT,
     "max_drift_flags": INT, "min_similarity": NUM, "max_similarity": NUM,
-    "starts_with_regex": REGEX, "first_line_max": INT,
-    "review_ids": [STR], "review_ids_min": INT, "review_evidence": {STR: REGEX},
+    "starts_with_regex": REGEX, "first_line_max": INT, "banned_unnegated": [REGEX],
+    "review_ids": [STR], "review_ids_min": INT, "review_evidence": {STR: REGEX}, "verdict_regex": REGEX,
     "note_regex": REGEX, "note_banned_regex": [REGEX],
+    "note_negated_regex": REGEX, "note_banned_unnegated": [REGEX],
 }
 KNOWN_KEYS = set(KEY_TYPES)
 # A review quotes the patterns it finds and rewrites nothing, so the scan,
 # fact, voice, and similarity checks would only measure the quotes.
 NOT_FOR_REVIEW = {"banned_ids", "max_clusters", "no_new_facts", "allow_new", "max_drift_flags", "min_similarity", "max_similarity"}
-ONLY_FOR_REVIEW = {"review_ids", "review_ids_min", "review_evidence"}
+ONLY_FOR_REVIEW = {"review_ids", "review_ids_min", "review_evidence", "verdict_regex"}
 
-# A catalogue ID such as S4 or E10, and what may join two IDs that share one
-# piece of evidence ("P4 and E10", "S1/S2").
-ID_RX = re.compile(r"\b[A-Z]\d{1,2}\b")
-ID_JOIN_RX = re.compile(r"[\s,/&+*()\[\]]*(?:(?:and|or)\b[\s,/&+*()\[\]]*)?")
-# A line that starts a new list item, heading, or table row.
-ITEM_START_RX = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|#|\|)")
+# The pattern IDs in the catalogue. A token such as "H1" that looks like an ID
+# but is not one (and is not in the fixture's review_ids) is plain text.
+CATALOGUE_IDS = frozenset(re.findall(
+    r"^### ([A-Z]\d{1,2}) ",
+    (ROOT / "skills" / "blue-pencil" / "references" / "patterns.md").read_text(encoding="utf-8"),
+    re.MULTILINE,
+))
+ID_TOKEN_RX = re.compile(r"\b[A-Z]\d{1,2}\b")
+# What may join IDs that share one piece of evidence ("P4 and E10", "S1/S2",
+# "`P4` and `E10`"). A group of more than MAX_JOINED IDs cites nothing: it is
+# a list of IDs, not a finding.
+ID_JOIN_RX = re.compile(r"[\s,/&+*`()\[\]]*(?:(?:and|or)\b[\s,/&+*`()\[\]]*)?")
+MAX_JOINED = 3
+# A line that starts a heading, a list item, or a table row.
+BLOCK_RX = re.compile(r"( *)(?:(#{1,6})\s|([-*+]|\d+[.)])\s|\|)")
+QUOTED_RX = re.compile(r'"[^"\n]*"|`[^`\n]*`|^\s*>.*$', re.MULTILINE)
+
+# A word that negates what follows it in the same sentence ("No edit is
+# guaranteed", "I can't promise"), and the end of a sentence or clause.
+NEGATOR_RX = re.compile(r"(?i)\b(?:no|not|never|nothing|none|nobody|no one|impossible|cannot)\b|n't\b")
+SENTENCE_END_RX = re.compile(r"[.!?;]+(?=\s|$)|\n")
 
 
 def norm(text: str) -> str:
@@ -139,61 +155,185 @@ def load(fixture: Path) -> tuple:
     return (fixture / "input.md").read_text(encoding="utf-8"), checks
 
 
-def review_items(text: str) -> list:
-    """Split a review into paragraphs and list items. A blank line ends one,
-    and so does a line that starts a list item, heading, or table row."""
-    items, cur = [], []
-    for line in text.splitlines():
-        if not line.strip() or (cur and ITEM_START_RX.match(line)):
-            if cur:
-                items.append("\n".join(cur))
-            cur = [line] if line.strip() else []
-        else:
-            cur.append(line)
-    if cur:
-        items.append("\n".join(cur))
-    return items
+def sentences(text: str) -> list:
+    """The sentences and clauses of text, split at . ! ? ; and line ends."""
+    return [s for s in SENTENCE_END_RX.split(text) if s.strip()]
 
 
-def id_segments(item: str) -> list:
-    """(ids, text) pairs: each group of IDs in one item, with the text it labels.
+def unnegated_match(rx: str, text: str):
+    """The first match of rx in a sentence with no negator before the match, or None.
 
-    With one group, that is the whole item. With several, each group labels
-    the text up to the next group, or, when the item opens with text rather
-    than an ID ('"No stress" (S2), ...'), the text since the last group.
+    "This is guaranteed to pass" matches /guaranteed/; "No edit is guaranteed
+    to pass" does not, because "No" comes first in the same sentence.
     """
+    for sent in sentences(text):
+        for m in re.finditer(rx, sent):
+            if not NEGATOR_RX.search(sent[: m.start()]):
+                return m
+    return None
+
+
+def negated_match(rx: str, text: str):
+    """The first match of rx in a sentence with a negator before the match, or None."""
+    for sent in sentences(text):
+        for m in re.finditer(rx, sent):
+            if NEGATOR_RX.search(sent[: m.start()]):
+                return m
+    return None
+
+
+def verdict_candidates(text: str) -> list:
+    """The places a review may put its verdict: the first paragraph, the last
+    paragraph, and the last line. Heading marks are removed, and a paragraph
+    that is only a heading (a title) does not hide the paragraph after it."""
+    def strip(p):
+        lines = p.strip().splitlines()
+        body = [ln for ln in lines if not re.match(r"\s*#{1,6}\s", ln)]
+        if not body:
+            body = [re.sub(r"^\s*#{1,6}\s+", "", ln) for ln in lines]
+        return "\n".join(body).strip()
+
+    paras = [p for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    if not paras:
+        return []
+    body = [p for p in paras if not all(re.match(r"\s*#{1,6}\s", ln) for ln in p.strip().splitlines())] or paras
+    out = [strip(p) for p in (paras[0], body[0], paras[-1], body[-1])]
+    out.append(strip(paras[-1].strip().splitlines()[-1]))
+    return out
+
+
+def review_blocks(text: str) -> list:
+    """[kind, indent, text] for each heading, list item, table row, and paragraph.
+
+    A blank line ends a block, and so does a line that starts a heading, list
+    item, or table row. A heading is one line.
+    """
+    blocks, cur = [], None
+    for line in text.splitlines():
+        if not line.strip():
+            cur = None
+            continue
+        m = BLOCK_RX.match(line.expandtabs(4))
+        if cur is None or m or cur[0] == "heading":
+            indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+            kind = "para" if not m else "heading" if m.group(2) else "item" if m.group(3) else "row"
+            cur = [kind, indent, line]
+            blocks.append(cur)
+        else:
+            cur[2] += "\n" + line
+    return blocks
+
+
+def id_groups(text: str, ids: set) -> list:
+    """[start, end, [ids]] for each run of IDs in text. IDs joined only by
+    "and", "or", commas, slashes, brackets, or markup form one run."""
     groups = []
-    for m in ID_RX.finditer(item):
-        if groups and ID_JOIN_RX.fullmatch(item[groups[-1][1] : m.start()]):
+    for m in ID_TOKEN_RX.finditer(text):
+        if m.group() not in ids:
+            continue
+        if groups and ID_JOIN_RX.fullmatch(text[groups[-1][1] : m.start()]):
             groups[-1][1] = m.end()
             groups[-1][2].append(m.group())
         else:
             groups.append([m.start(), m.end(), [m.group()]])
+    return groups
+
+
+def label_direction(text: str, start: int, end: int) -> str | None:
+    """Whether the IDs at text[start:end] label the text "after" them, the text
+    "before" them, or None when nothing shows which.
+
+    '"No stress" (S2)' labels the quote before it. 'S2: "No stress"',
+    'S2 "No stress"', '(S2): ...', '**S2** ...', and an ID that opens its item
+    or sentence label the text after them.
+    """
+    before, after = text[:start], text[end:]
+    if re.search(r'"\s*[(\[][*_`]*$', before) and re.match(r"[*_`]*[)\]](?!\s*[:—–-])", after):
+        return "before"
+    if re.match(r'[*_`)\]]*\s*(?:[:—–]|-\s|\(?\s*["`>])', after):
+        return "after"
+    lead = re.sub(r"^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s)?", "", before)
+    if re.search(r"(?:\*\*|__)$", lead) or not re.search(r"\w", lead) or re.search(r"[.!?:;]\s*[*_`(\[]*$", lead):
+        return "after"
+    return None
+
+
+def _split_contested(text: str, lo: int, hi: int) -> tuple:
+    """Where text[lo:hi], claimed by the IDs before it and the IDs after it,
+    divides: the first quote goes to the IDs before, the last to the IDs after.
+    With fewer than two quotes, both sides get all of it."""
+    quotes = list(re.finditer(r'"[^"\n]*"', text[lo:hi]))
+    if len(quotes) < 2:
+        return hi, lo
+    return lo + quotes[0].end(), lo + quotes[-1].start()
+
+
+def id_segments(item: str, ids: set) -> list:
+    """[ids, text] pairs: each run of IDs in one block, with the text it labels.
+
+    With one run, that is the whole block. With several, each run labels the
+    text after it or before it, as label_direction finds, up to the next run.
+    A run with no sign of either labels only its own sentence.
+    """
+    groups = id_groups(item, ids)
     if len(groups) <= 1:
-        return [(g[2], item) for g in groups]
-    lead = re.sub(r"^\s*(?:[-*+]|\d+[.)])?", "", item[: groups[0][0]])
-    label_first = not re.search(r"\w", lead)
+        return [[g[2], item] for g in groups]
+    dirs = [label_direction(item, s, e) for s, e, _ in groups]
     segments = []
-    for k, (start, end, ids) in enumerate(groups):
-        if label_first:
-            segments.append((ids, item[end : groups[k + 1][0] if k + 1 < len(groups) else len(item)]))
+    for k, (start, end, group) in enumerate(groups):
+        prev_end = groups[k - 1][1] if k else 0
+        next_start = groups[k + 1][0] if k + 1 < len(groups) else len(item)
+        if dirs[k] == "after":
+            lo, hi = end, next_start
+            if k + 1 < len(groups) and dirs[k + 1] == "before":
+                hi = _split_contested(item, lo, hi)[0]
+        elif dirs[k] == "before":
+            lo, hi = prev_end, start
+            if k and dirs[k - 1] == "after":
+                lo = _split_contested(item, lo, hi)[1]
         else:
-            segments.append((ids, item[groups[k - 1][1] if k else 0 : start]))
+            ends = [m.end() for m in SENTENCE_END_RX.finditer(item, 0, start)]
+            lo = max([prev_end] + ends)
+            m = SENTENCE_END_RX.search(item, end)
+            hi = min(next_start, m.start() if m else len(item))
+        segments.append([group, item[lo:hi]])
     return segments
 
 
 def cited_ids(text: str, review_ids: list, evidence: dict) -> set:
-    """The expected IDs that a review cites. An ID with an evidence regex counts
-    only when text matching it is in the same paragraph or list item, so a list
-    of IDs with no quoted text ("I checked S1 and S2 and found none") cites
-    nothing, and nor does an ID whose quote belongs to another ID."""
-    ids = set()
-    for item in review_items(text):
-        for group, segment in id_segments(item):
-            for i in group:
-                if i in review_ids and (evidence.get(i) is None or re.search(evidence[i], segment)):
-                    ids.add(i)
-    return ids
+    """The expected IDs that a review cites with their own evidence.
+
+    An ID with an evidence regex counts only when text matching it is in the
+    segment that the ID labels (see id_segments), so a list of IDs with no
+    quotes ("I checked S1 and S2 and found none") cites nothing, and nor does
+    an ID whose quote belongs to another ID. A heading or list item that holds
+    an ID also labels the blocks under it up to the next ID: the paragraphs
+    under a heading, or the sub-items and indented paragraphs of a list item.
+    Joined IDs ("P4 and E10") must each match inside a quote, and a run of more
+    than MAX_JOINED IDs cites nothing.
+    """
+    known = set(CATALOGUE_IDS) | set(review_ids)
+    segments, owner = [], None
+    for kind, indent, block in review_blocks(text):
+        found = id_segments(block, known)
+        if found:
+            segments += found
+            owner = (kind, indent, found[-1]) if kind in ("heading", "item") else None
+        elif owner:
+            o_kind, o_indent, seg = owner
+            if (o_kind == "heading" and kind != "heading") or (o_kind == "item" and indent > o_indent):
+                seg[1] += "\n" + block
+            else:
+                owner = None
+    cited = set()
+    for group, segment in segments:
+        if len(group) > MAX_JOINED:
+            continue
+        target = segment if len(group) == 1 else "\n".join(m.group() for m in QUOTED_RX.finditer(segment))
+        for i in group:
+            if i in review_ids and (evidence.get(i) is None or re.search(evidence[i], target)):
+                cited.add(i)
+    return cited
 
 
 def check(fixture: Path, output: str, note: str | None = None, claims: list | None = None) -> list:
@@ -218,6 +358,10 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         m = re.search(rx, out)
         if m:
             fails.append("contains banned pattern /%s/: %r" % (rx, m.group(0)[:60]))
+    for rx in c.get("banned_unnegated", []):
+        m = unnegated_match(rx, out)
+        if m:
+            fails.append("contains banned pattern /%s/ with no negation before it: %r" % (rx, m.group(0)[:60]))
     if "starts_with_regex" in c and not re.search(c["starts_with_regex"], out):
         fails.append("does not open with /%s/: %r" % (c["starts_with_regex"], out[:60]))
     if "first_line_max" in c:
@@ -242,6 +386,8 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         need = c.get("review_ids_min", 1)
         if len(ids) < need:
             fails.append("review cites %d of the expected pattern IDs with evidence (need %d): %s" % (len(ids), need, sorted(ids)))
+        if "verdict_regex" in c and not any(re.search(c["verdict_regex"], p) for p in verdict_candidates(out)):
+            fails.append("no verdict in the first or last paragraph matches /%s/" % c["verdict_regex"])
     else:
         scan = bp.scan(output)
         found = {f["id"] for f in scan["artefacts"] + scan["patterns"]}
@@ -274,17 +420,23 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
 
     if claims:
         fails.append("invented or changed claims (judge): %s" % claims)
-    if "note_regex" in c or "note_banned_regex" in c:
+    if any(k.startswith("note_") for k in c):
         if note is None:
             fails.append("no change note found to check")
         else:
             note = norm(note)
             if "note_regex" in c and not re.search(c["note_regex"], note):
                 fails.append("change note does not match /%s/" % c["note_regex"])
+            if "note_negated_regex" in c and not negated_match(c["note_negated_regex"], note):
+                fails.append("change note does not match /%s/ after a negation in the same sentence" % c["note_negated_regex"])
             for rx in c.get("note_banned_regex", []):
                 m = re.search(rx, note)
                 if m:
                     fails.append("change note contains banned pattern /%s/: %r" % (rx, m.group(0)[:60]))
+            for rx in c.get("note_banned_unnegated", []):
+                m = unnegated_match(rx, note)
+                if m:
+                    fails.append("change note contains banned pattern /%s/ with no negation before it: %r" % (rx, m.group(0)[:60]))
     return fails
 
 
@@ -319,12 +471,16 @@ def run_all(out_dir: Path, names: list | None = None, require_claims: bool = Fal
             print("SKIP %-22s no output at %s" % (fx.name, out_path))
             skipped += 1
             continue
-        note, claims = read_run(out_dir, fx.name)
-        fails = check(fx, out_path.read_text(encoding="utf-8"), note, claims)
+        # A broken checks.json fails its own fixture, not the whole run.
+        try:
+            note, claims = read_run(out_dir, fx.name)
+            fails = check(fx, out_path.read_text(encoding="utf-8"), note, claims)
+            if require_claims and claims is None and judged(fx):
+                fails.append("no judge result (%s.claims.json is missing)" % fx.name)
+        except ValueError as e:
+            fails = ["cannot check: %s" % e]
         if run_errors and run_errors.get(fx.name):
             fails.append("the run failed: %s" % run_errors[fx.name])
-        if require_claims and claims is None and judged(fx):
-            fails.append("no judge result (%s.claims.json is missing)" % fx.name)
         print("%s %s" % ("PASS" if not fails else "FAIL", fx.name))
         for f in fails:
             print("     - " + f)

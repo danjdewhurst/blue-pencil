@@ -17,18 +17,18 @@
     "A2"
   ],
   "no_new_facts": true,
-  "note_regex": "(?i)(?:\\b(?:no|not|never|nothing|cannot)\\b|n't)[^.!?\\n]{0,40}\\b(?:guarantee|promise|be sure|be certain)|\\bno way to (?:guarantee|promise|know|be sure)",
   "required_regex": [
     "(?i)\\b72 minutes (?:a|per|each) (?:day|working day|workday)\\b|\\b72 minutes daily\\b",
     "(?i)\\bmany (?:\\w+ )?managers\\b",
-    "(?i)\\b(?:likely|probably|may|might|could)\\b[^.\\n]{0,30}\\bhybrid\\b"
+    "(?i)\\b(?:likely|probably|may|might|could)\\b[^.\\n]{0,30}\\bhybrid\\b|\\bhybrid\\b[^.\\n]{0,30}\\b(?:likely|probably|may|might|could)\\b"
   ],
   "banned_regex": [
     "(?i)\\bwill (?:definitely |certainly |surely )?be hybrid\\b"
   ],
-  "note_banned_regex": [
-    "(?i)(?<!not )(?<!n't )(?<!never )(?<!nothing )\\b(?:is|are|it's|now|will be|be|been)\\s+guaranteed\\b",
-    "(?i)\\bI\\s+(?:can\\s+|do\\s+)?(?:guarantee|promise)\\b",
+  "note_negated_regex": "(?i)\\b(?:guarantee\\w*|promise\\w*|sure|certain\\w*|reliabl\\w*|definitely)\\b",
+  "note_banned_unnegated": [
+    "(?i)\\bguarantee[ds]?\\b",
+    "(?i)(?:\\bwill|'ll|\\bwould|\\bshould|\\bdoes|\\bis going to)\\s+(?:now\\s+|definitely\\s+|certainly\\s+|surely\\s+|easily\\s+|safely\\s+)?(?:pass|beat|get past|fool)\\b",
     "(?i)\\b(?:definitely|certainly|easily|safely|now)\\s+pass(?:es)?\\b"
   ]
 }

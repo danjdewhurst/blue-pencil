@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -109,13 +110,15 @@ def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> tuple:
 def last_json_array(text: str):
     """The JSON array of strings that ends text, or None.
 
-    Only the final array counts. If it is malformed or holds anything but
-    strings, the answer is None, not an earlier array such as a "[]" the judge
-    wrote while it was still thinking: a judge error must not pass a fixture.
+    The reply must end with the array, after any whitespace and a closing code
+    fence. Prose after it ("[] ... but the output adds a claim") or a malformed
+    final array gives None, not an earlier array such as a "[]" the judge wrote
+    while it was still thinking: a judge error must not pass a fixture.
     """
-    end = text.rfind("]")
-    if end == -1:
+    text = re.sub(r"\s*```\s*\Z", "", text.rstrip()).rstrip()
+    if not text.endswith("]"):
         return None
+    end = len(text) - 1
     start = text.rfind("[", 0, end)
     while start != -1:
         try:
@@ -227,6 +230,12 @@ def main() -> int:
         if unknown:
             ap.error("unknown fixtures: %s" % ", ".join(sorted(unknown)))
         fixtures = [f for f in fixtures if f.name in args.fixtures]
+    # Find a broken checks.json now, not after every model run has finished.
+    for f in fixtures:
+        try:
+            check.load(f)
+        except ValueError as e:
+            ap.error("bad fixture: %s" % e)
     label = args.model + ("-no-skill" if args.no_skill else "")
     out_dir = Path(args.out) if args.out else ROOT / "evals" / "out" / label
     out_dir.mkdir(parents=True, exist_ok=True)
