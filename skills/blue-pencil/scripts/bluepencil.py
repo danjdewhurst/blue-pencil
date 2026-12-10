@@ -2053,7 +2053,9 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
         key, cur, forms, measure = _number_key(sign, m.group(2), m.group(3), unit, versioned)
         plain = m.group(3).isdigit() and not (sign or m.group(2) or unit)
         if key and plain and _VERSION_NAMED_RE.search(text, max(0, m.start() - 12), m.start()):
-            forms |= {"v" + m.group(3)}  # "version 2" and "v2"
+            # "version 2" is "v2", and has its own key, so it neither keeps
+            # nor is kept by the "2" of "2 servers".
+            key, forms = "v" + m.group(3), frozenset({"v" + m.group(3)})
         if key:
             shown = m.group(0).strip()
             if m.group(1) and not sign:
@@ -2081,6 +2083,13 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
             key, cur, forms, measure = _number_key(None, None, str(value), unit)
             if key:
                 put(key, _Num(text[s:e], cur, forms, measure, weak), s)
+    # "a year" and "an hour" keep "one year" and "one hour", but are not
+    # facts of their own.
+    for m in re.finditer(r"\b(?:a|an)(?=\s)", text, re.IGNORECASE):
+        u = _UNIT_AFTER_WORDS_RE.match(text, m.end())
+        if u and u.group(1) and len(u.group(1)) > 1 and "%" not in u.group(1):
+            key, cur, forms, measure = _number_key(None, None, "1", u.group(1))
+            put(key, _Num(text[m.start() : u.end()], cur, forms, measure, True), m.start())
     return out
 
 
@@ -2090,18 +2099,21 @@ _DURATION_BEFORE_RE = re.compile(
 )
 # Words before "one minute" or "one second" that make it an idiom: "give me
 # one minute", "just one second".
-_WAIT_BEFORE_RE = re.compile(r"\b(?:give\s+me|wait|just|hang\s+on)[ \t]+$", re.IGNORECASE)
+_WAIT_BEFORE_RE = re.compile(r"\b(?:give\s+me|wait|just|hang\s+on|hold\s+on)[ \t]+$", re.IGNORECASE)
 
 
 def _one_unit_is_fact(text: str, start: int, end: int) -> bool:
     """"one" and a unit, at text[start:end], is a fact ("The warranty is one
     year"), except in an idiom: "one day" with no word of duration before
     it ("We will get there one day"), and "one minute" or "one second"
-    after "give me", "wait", "just" or "hang on"."""
+    after "give me", "wait", "just", "hang on" or "hold on", or opening a
+    sentence before a comma ("One second, I will check")."""
     phrase, before = text[start:end], text[max(0, start - 20) : start]
     if re.fullmatch(r"one\s+day", phrase, re.IGNORECASE):
         return _DURATION_BEFORE_RE.search(before) is not None
     if re.fullmatch(r"one\s+(?:minute|min|second|sec)", phrase, re.IGNORECASE):
+        if text.startswith(",", end) and _at_sentence_start(text, start):
+            return False
         return _WAIT_BEFORE_RE.search(before) is None
     return True
 
@@ -2225,10 +2237,10 @@ _BLOCK_START_RE = re.compile(r"[ \t>]*(?:[-*+][ \t]|\d+[.)][ \t]|\||#)")
 
 def _can_open(line: str, i: int) -> bool:
     """The mark at line[i] may open a quote: a word, or an ellipsis and a
-    word ("...and then"), follows it, and no letter or digit comes before
+    word ("...and then", "... and then"), follows it, and no letter or digit comes before
     it, as in the inch mark of 12"."""
     nxt = line[i + 1 : i + 2]
-    ellipsis = re.match(r"\.\.\.\w", line[i + 1 : i + 5]) is not None
+    ellipsis = re.match(r"\.\.\.[ \t]?\w", line[i + 1 : i + 6]) is not None
     if not nxt or nxt.isspace() or (nxt in ".,;:!?)]}" and not ellipsis):
         return False
     return i == 0 or not line[i - 1].isalnum()

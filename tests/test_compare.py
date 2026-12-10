@@ -499,6 +499,37 @@ class TestCompare(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertSame(old, new)
 
+    def test_quote_that_opens_with_a_spaced_ellipsis(self):
+        for old, new, gone, came in [
+            ('The memo said "... and then the build failed" yesterday.',
+             'The memo said "... and then the build passed" yesterday.',
+             "... and then the build failed", "... and then the build passed"),
+            ('"... the results were inconclusive," the report said.', '"... the results were clear," the report said.',
+             "... the results were inconclusive,", "... the results were clear,"),
+        ]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "quotes", [gone], [came])
+        self.assertEqual(bp.anchors('She typed "..." and left.')["quotes"], [])
+
+    def test_version_number_has_its_own_key(self):
+        for old, new, gone, came in [("Version 2 runs on 2 servers.", "v2 runs on several servers.", ["2"], None),
+                                     ("We ship v2 next week.", "We ship version 2 to 2 regions next week.", None, ["2"]),
+                                     ("We had 2 users. Use v2.", "Use v2.", ["2"], None)]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "numbers", gone, came)
+
+    def test_a_and_one_with_a_unit_are_the_same(self):
+        for old, new in [("I spent one hour on the report.", "I spent an hour on the report."),
+                         ("The warranty is one year.", "The warranty is a year."),
+                         ("We need one week to finish.", "We need a week to finish."),
+                         ("The warranty is a year.", "The warranty is one year."),
+                         ("Hold on one second, I will check.", "Hold on, I will check."),
+                         ("One second, I will check.", "Let me check."),
+                         ("One minute, please.", "Please wait.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("The warranty is one year.", "The warranty is two years.", "numbers", ["one year"], ["two years"])
+
     def test_version_word_keeps_a_v_version(self):
         self.assertSame("Use v2 of the API.", "Use version 2 of the API.")
         self.assertSame("Use version 2 of the API.", "Use v2 of the API.")
