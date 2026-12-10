@@ -120,10 +120,12 @@ LinkedIn, X, Bluesky, Threads, newsletters.
 
 ## Fiction
 
-**Register.** The writer's style, including an ornate or mannered one, belongs to the writer. Flag; do not strip.
+**Register.** The writer's style, including an ornate or mannered one, belongs to the writer. Flag it; do not strip it.
 
 **Common here.** Names models over-use (Elara, Kael, Lyra, Thorne), "a breath she didn't know she was holding", "the air was thick with", hearts hammering against ribs, emotion shown only through the body, a moral stated at the end, and tidy resolutions.
 
-**Fix.** Cut the over-used phrase for the plain one, end on the last event instead of its meaning, and let feeling show through what a character does or loses. Do not invent events, backstory, or interiority. Mark the gap for the writer.
+**Flag, do not change.** Over-used names and tidy resolutions. Names and plot are the writer's decisions, and a new name or ending is invented story.
+
+**Fix.** Cut the over-used phrase for the plain one, and end on the last event instead of a stated moral. Where feeling shows only through the body, let it show through what a character does or loses, but only through actions and losses the source already has. Do not invent events, backstory, or interiority; where the scene needs one, mark the gap for the writer.
 
 **Exempt.** Fragments, dashes, repetition, and rhythm used on purpose.

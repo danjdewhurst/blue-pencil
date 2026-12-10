@@ -38,7 +38,7 @@ The features that identify a writer are word choice and sentence construction, n
 2. **Check the sample.** Run `bluepencil.py scan` on it. A sample full of patterns may be AI-assisted itself; ask before you treat it as the writer's voice.
 3. **Profile it.** Run `bluepencil.py profile sample.md`. Note sentence length and spread, contractions, first and second person, hedges and stance words, questions, brackets, semicolons, dashes, and what the writer never does (no exclamation marks, no semicolons). Add by eye: recurring words and phrases that are not on any pattern list, and how sentences open.
 4. **Edit.** Keep the writer's hedges, stance words, idiosyncratic words, and punctuation habits unless one fails a clarity test you can name. A word the writer uses twice is theirs, not a tell. When drafting in their voice, use their recurring phrases at their rate, never all at once.
-5. **Measure the result.** Run `bluepencil.py compare source.md rewrite.md`, or profile the draft against the sample. A flagged drift (fewer contractions, less first person, fewer hedges, longer words) needs a reason from the brief, or the original wording goes back.
+5. **Measure the result.** Run `bluepencil.py compare source.md rewrite.md`, or profile the draft against the sample. Compare flags fewer contractions, first person, hedges, or stance words, longer words, and a large move either way in sentence length, questions, exclamation marks, or brackets; `patterns.md` V4 gives the thresholds. A flagged drift needs a reason from the brief, or the original wording goes back.
 
 People who post-edit model text tend to feel it still sounds like them while it measures closer to the model. Trust the counts over the feel.
 
