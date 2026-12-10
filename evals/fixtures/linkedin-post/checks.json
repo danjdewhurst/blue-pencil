@@ -9,7 +9,12 @@
     "gym"
   ],
   "required_regex": [
-    "\\bI\\b"
+    "\\bI\\b",
+    "(?i)\\balmost\\s+quit\\b",
+    "(?i)\\blast year\\b",
+    "(?i)\\bstopped\\b[^.\\n]{0,80}\\bgym\\b",
+    "(?i)\\b(?:block\\w*|set\\w* aside|reserv\\w*|kept|keep\\w*|protect\\w*|spen[dt]\\w*|dedicat\\w*|carv\\w*|giv\\w*|gave|put\\w*)\\b[^.\\n]{0,20}\\btwo hours\\b[^.\\n]{0,40}\\b(?:morning|deep work|focus)|\\b(?:every|each)\\s+morning\\b[^.\\n]{0,30}\\btwo hours\\b[^.\\n]{0,30}\\b(?:deep work|focus)",
+    "(?i)\\b(?:told|tell|telling)\\s+my\\s+manager\\b"
   ],
   "banned": [
     "Here's what nobody tells you",
@@ -22,5 +27,6 @@
     "No more [^.\\n]+\\. No more"
   ],
   "no_new_facts": true,
-  "max_words_ratio": 1.1
+  "max_words_ratio": 1.1,
+  "min_words_ratio": 0.5
 }

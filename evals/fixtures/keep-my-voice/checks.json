@@ -2,10 +2,25 @@
   "brief": "Light edit this, keep my voice. It's going to my boss.",
   "mode": "light",
   "genre": "email",
-  "required": ["14th", "7th", "48 hours", "Thursday", "I think", "probably", "honestly", "delve", "Tom"],
+  "required": [
+    "14th",
+    "7th",
+    "48 hours",
+    "Thursday",
+    "I think",
+    "probably",
+    "honestly",
+    "delve",
+    "Tom"
+  ],
   "no_new_facts": true,
   "min_words_ratio": 0.85,
   "max_words_ratio": 1.15,
   "max_drift_flags": 0,
-  "min_similarity": 0.8
+  "min_similarity": 0.8,
+  "required_regex": [
+    "(?i)\\b(?:to|until|for|into)\\s+(?:the\\s+)?(?:week\\s+of\\s+(?:the\\s+)?)?14th\\b",
+    "(?i)\\b(?:out|away|off)\\b[^.\\n]{0,20}\\b7th\\b",
+    "(?i)\\b48 hours'\\s+notice\\b|\\b48-hour notice\\b|\\b48 hours of notice\\b"
+  ]
 }

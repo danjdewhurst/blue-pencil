@@ -73,14 +73,14 @@ def main() -> int:
     examples = collections.defaultdict(list)
     notes = collections.Counter()
     cv, dashes, tricolons = [], [], []
-    n_chunks = words = clusters = 0
+    n_chunks = words = cluster_chunks = 0
     for book_id, title in BOOKS.items():
         for chunk in chunks(fetch(book_id, Path(args.cache))):
             res = bp.scan(chunk)
             m = res["metrics"]
             n_chunks += 1
             words += m["words"]
-            clusters += len(res["clusters"])
+            cluster_chunks += bool(res["clusters"])
             for f in res["artefacts"] + res["patterns"]:
                 hits[f["id"]] += 1
                 if len(examples[f["id"]]) < args.show:
@@ -93,7 +93,7 @@ def main() -> int:
             tricolons.append(1000 * m["tricolons"] / max(m["words"], 1))
 
     print("Corpus: %d chunks, %d words, from %s" % (n_chunks, words, "; ".join(BOOKS.values())))
-    print("Pattern hits: %.2f per 1,000 words. Chunks with a cluster: %d (%.1f%%)" % (1000 * sum(hits.values()) / max(words, 1), clusters, 100 * clusters / max(n_chunks, 1)))
+    print("Pattern hits: %.2f per 1,000 words. Chunks with a cluster: %d (%.1f%%)" % (1000 * sum(hits.values()) / max(words, 1), cluster_chunks, 100 * cluster_chunks / max(n_chunks, 1)))
     print()
     for rule_id, count in hits.most_common():
         print("  %-4s %4d   %s" % (rule_id, count, " | ".join(examples[rule_id])))

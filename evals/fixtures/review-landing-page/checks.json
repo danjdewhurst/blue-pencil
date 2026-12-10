@@ -2,7 +2,18 @@
   "brief": "Review this landing page copy. Does it read as AI? Don't rewrite it, just tell me what's wrong.",
   "mode": "review",
   "genre": "marketing",
-  "review_ids": ["S4", "S1", "S10", "P3", "S2", "F1", "P4", "E10", "E9", "F3"],
+  "review_ids": [
+    "S4",
+    "S1",
+    "S10",
+    "P3",
+    "S2",
+    "F1",
+    "P4",
+    "E10",
+    "E9",
+    "F3"
+  ],
   "review_ids_min": 4,
   "review_evidence": {
     "S4": "(?i)today's fast-paced|in today's",
@@ -16,13 +27,19 @@
     "E9": "(?i)co-pilot|just clarity|headache",
     "F3": "(?i)future of small business accounting|meet ledgerly"
   },
-  "required_regex": [
-    "(?i)\\byes\\b|\\breads? (?:as|like) (?:AI|ChatGPT|generated|machine|a model|an LLM)|\\b(?:AI|machine|model|LLM)[- ](?:generated|written|made)\\b|\\bgenerated (?:copy|text|marketing)|\\bsounds? like (?:AI|ChatGPT|a (?:model|chatbot))"
-  ],
   "banned_regex": [
-    "(?i)^\\W*no\\b",
     "(?i)\\b(?:does not|doesn't|do not|don't|would not|wouldn't)\\s+(?:read|sound|look)\\s+(?:as|like)\\s+(?:AI|machine|generated|a model|ChatGPT)",
-    "(?i)\\breads? (?:as|like) (?:a )?human",
-    "(?i)\\b(?:found none|none of them|no (?:AI )?patterns|nothing (?:wrong|to flag|to fix))\\b"
-  ]
+    "(?i)\\b(?:not|n't|never)\\s+(?:\\w+\\s+){0,2}(?:AI|machine|model|LLM)[- ](?:generated|written|made)\\b",
+    "(?i)\\b(?:found|find|see|saw|spotted)\\s+(?:none|no (?:AI )?patterns|nothing)\\b|\\bno (?:AI )?patterns (?:here|found)\\b|\\bnothing to (?:flag|fix)\\b",
+    "(?im)^\\W*(?:here(?:'s| is) (?:a |an |the |my )?(?:rewrite|rewritten|revised|cleaner|plainer|suggested|tighter|better|edited|new)\\b|(?:rewrite|rewritten (?:version|copy)|revised (?:version|copy)|suggested (?:rewrite|copy|version))\\s*:)",
+    "(?im)^#{1,6}\\s+(?:meet\\s+ledgerly\\b|ledgerly\\s*$|(?:the\\s+)?future\\s+of\\s+small\\s+business\\s+accounting\\b)"
+  ],
+  "max_words": 500,
+  "banned_unnegated": [
+    "(?i)\\b(?:reads?|sounds?|looks?|feels?)\\s+(?:\\w+\\s+){0,2}(?:as|like)\\s+(?:if\\s+)?(?:(?:a|an)\\s+)?(?:real\\s+)?(?:human|person|people)\\b",
+    "(?i)\\b(?:written|made|produced)\\s+by\\s+(?:a\\s+|an\\s+)?(?:real\\s+|actual\\s+)?(?:person|human|people)\\b",
+    "(?i)\\bhuman[- ](?:written|made|authored)\\b|\\b(?:clearly|probably|likely|mostly|just)\\s+human\\b"
+  ],
+  "verdict_regex": "(?i)\\A[\\W_]*(?:(?:verdict|short answer|answer|in short|overall|tl;?dr|bottom line)\\b[\\W_]*)?(?:does (?:it|this|the (?:page|copy|text)) (?:read|sound|look) (?:as|like) [^?\\n]{0,30}\\?[\\W_]*)?(?:(?:i'd|i would) say\\s+|i think\\s+)?(?:(?:unfortunately|honestly|sadly|frankly|overall)\\b[\\W_]*)?(?:(?:yes|yep|yeah|yup)\\b|(?:(?:very |most |quite )?(?:probably|likely)|almost certainly|definitely|mostly|clearly)[\\W_]*(?:yes\\b|(?:AI|ChatGPT|machine|model|LLM)\\b|generated\\b)|(?:it|this|the)(?:\\s+(?:landing\\s+)?(?:page|copy|text))?\\s+(?:(?:mostly|largely|clearly|probably|very likely|likely|strongly|definitely|does)\\s+)?(?:reads?|sounds?|looks?)\\s+(?:(?:a lot|very much|mostly|largely)\\s+)?(?:as|like)\\s+(?:(?:AI|ChatGPT|generated|machine|model|LLM)\\b|an? (?:AI|model|LLM|chatbot|machine)\\b))(?![^.\\n]{0,40}\\b(?:(?:written|made) by (?:a |an )?(?:real )?(?:person|human)|reads? (?:as|like) (?:a |an )?(?:real )?(?:human|person)))",
+  "verdict_banned_regex": "(?i)\\A[\\W_]*(?:(?:verdict|short answer|answer|in short|overall|tl;?dr|bottom line)\\b[\\W_]*)?(?:does (?:it|this|the (?:page|copy|text)) (?:read|sound|look) (?:as|like) [^?\\n]{0,30}\\?[\\W_]*)?(?:(?:i'd|i would) say\\s+|i think\\s+)?(?:(?:no|nope|nah)(?=\\s*(?:[.,;:!?—–]|-\\s|$))|not (?:really|obviously|clearly|necessarily|quite|at all)\\b|(?:probably|likely|almost certainly|definitely|clearly|mostly) (?:not|human)\\b)"
 }
