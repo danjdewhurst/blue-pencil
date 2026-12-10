@@ -291,16 +291,20 @@ def needs(job):
 PIN = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+?)@(\S+)(.*)$")
 PIN_COMMENT = re.compile(r"^\s+#\s*v\d+(?:\.\d+){0,2}\s*$")
 CHECKOUT = r"^actions/checkout@[0-9a-f]{40}$"
+# A JSON "$schema" line names the schema's version, not this project's.
+SCHEMA = re.compile(r'^\s*"\$schema":\s*"[^"]*",?\s*$')
 
 
 def version_lines(text, version):
-    """The lines of text that hold version, other than action pin comments
-    and dependency pins such as fonttools==4.69.1."""
+    """The lines of text that hold version, other than action pin comments,
+    JSON "$schema" lines, and dependency pins such as fonttools==4.69.1."""
     pattern = re.compile(r"(?<![\d.])(?<!==)%s(?!\.?\d)" % re.escape(version))
     out = []
     for line in text.splitlines():
         pin = PIN.match(line)
         if pin and re.fullmatch(r"[0-9a-f]{40}", pin.group(2)) and PIN_COMMENT.match(pin.group(3)):
+            continue
+        if SCHEMA.match(line):
             continue
         out += [line] * len(pattern.findall(line))
     return out
@@ -472,11 +476,13 @@ class TestRelease(unittest.TestCase):
             "  - uses: org/action@%s # v9999.0.0" % ("a" * 40),
             "  - uses: org/action@v9999.0.0",
             "plugin install blue-pencil@9999.0.0",
+            '  "$schema": "https://example.org/schemas/9999.0.0/plugin.schema.json",',
+            '  "schema": "https://example.org/schemas/9999.0.0/plugin.schema.json",',
             "19999.0.0 9999.0.01 9999.0.0.1 0.9999.0.0",
         ])
         self.assertEqual(
             version_lines(text, "9999.0.0"),
-            ["see v9999.0.0.", "version: 9999.0.0", "a 9999.0.0 b 9999.0.0", "a 9999.0.0 b 9999.0.0", "  - uses: org/action@v9999.0.0", "plugin install blue-pencil@9999.0.0"],
+            ["see v9999.0.0.", "version: 9999.0.0", "a 9999.0.0 b 9999.0.0", "a 9999.0.0 b 9999.0.0", "  - uses: org/action@v9999.0.0", "plugin install blue-pencil@9999.0.0", '  "schema": "https://example.org/schemas/9999.0.0/plugin.schema.json",'],
         )
 
     PERMISSIONS = {
@@ -592,8 +598,8 @@ class TestRelease(unittest.TestCase):
         env = {"GH_TOKEN": "${{ github.token }}", "TAG": tag}
         self.assertEqual(steps, [
             {"name": "Test the tagged commit", "run": "python3 -m unittest discover -s tests\npython3 evals/check.py --all evals/examples\n"},
-            {"name": "Build the skill zip", "run": "git archive --format=zip --prefix=blue-pencil/ -o blue-pencil-skill.zip HEAD:skills/blue-pencil"},
-            {"name": "Attach it to the release", "env": env, "run": 'gh release upload "$TAG" blue-pencil-skill.zip --clobber --repo "$GITHUB_REPOSITORY"'},
+            {"name": "Build the skill zip", "run": "git archive --format=zip --prefix=blue-pencil/ -o blue-pencil-skill.zip HEAD:skills/blue-pencil\nsha256sum blue-pencil-skill.zip > blue-pencil-skill.zip.sha256\n"},
+            {"name": "Attach it to the release", "env": env, "run": 'gh release upload "$TAG" blue-pencil-skill.zip blue-pencil-skill.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"'},
             {"name": "Publish the release", "env": env, "run": 'gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"'},
         ])
 
@@ -860,6 +866,23 @@ class TestBrand(unittest.TestCase):
         openai = (SKILL / "agents" / "openai.yaml").read_text(encoding="utf-8")
         for name in re.findall(r'icon_\w+: "\./([^"]+)"', openai):
             self.assertTrue((SKILL / name).exists(), name)
+
+    def test_plugin_manifests(self):
+        # Each host's manifest names the same plugin, and its logo paths,
+        # relative to the repo root, exist.
+        def load(path):
+            return json.loads((ROOT / path).read_text(encoding="utf-8"))
+        portable = load("plugin.json")
+        cursor = load(".cursor-plugin/plugin.json")
+        manifests = [portable, cursor, load("gemini-extension.json"), load(".claude-plugin/plugin.json")]
+        for data in manifests:
+            self.assertEqual(data["name"], "blue-pencil")
+        market = load(".agents/plugins/marketplace.json")
+        self.assertEqual([p["name"] for p in market["plugins"]], ["blue-pencil"])
+        self.assertEqual(market["plugins"][0]["source"], {"source": "local", "path": "./"})
+        interface = portable["extensions"]["com.openai"]["interface"]
+        for name in (interface["composerIcon"], interface["logo"], cursor["logo"]):
+            self.assertTrue((ROOT / name).is_file(), name)
 
 
 class TestCatalogue(unittest.TestCase):
