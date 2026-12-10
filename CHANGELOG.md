@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.2](https://github.com/danjdewhurst/blue-pencil/compare/v0.2.1...v0.2.2) (2026-12-10)
+
+
+### Fixes
+
+* **compare:** catch changed months, units, and heading names ([#9](https://github.com/danjdewhurst/blue-pencil/issues/9)) ([5065b60](https://github.com/danjdewhurst/blue-pencil/commit/5065b60f3b2a4f58c786703611691c8c68911761))
+* **evals:** close check gaps that let wrong edits pass ([#7](https://github.com/danjdewhurst/blue-pencil/issues/7)) ([11a167f](https://github.com/danjdewhurst/blue-pencil/commit/11a167f3eb903fdb21cc5e2d0ed1e8bd6d0d3c01))
+* **scan:** remove quadratic slowdowns and fix rule misses ([#8](https://github.com/danjdewhurst/blue-pencil/issues/8)) ([9f18a2f](https://github.com/danjdewhurst/blue-pencil/commit/9f18a2fcb389818bae953bb298cffa9fb053905b))
+* **skill:** resolve conflicting rules and wrong README claims ([#5](https://github.com/danjdewhurst/blue-pencil/issues/5)) ([c57bfbb](https://github.com/danjdewhurst/blue-pencil/commit/c57bfbb5bb762083764c56cb17be9337c5529a86))
+
 ## [0.2.1](https://github.com/danjdewhurst/blue-pencil/compare/v0.2.0...v0.2.1) (2026-12-09)
 
 
