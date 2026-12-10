@@ -24,7 +24,7 @@ Citation and tool tokens from chat interfaces: `oaicite`, `contentReference`, `t
 
 ### A2 Hidden characters
 
-Zero-width spaces and joiners inside plain English words, soft hyphens, bidirectional controls, and private-use characters such as U+E200 to U+E202, which ChatGPT leaves behind when visible citation markup is deleted. Some humanisers also insert them to confuse detectors. Delete them. Keep a joiner inside an emoji sequence or in a script that needs it (Persian, Devanagari), and a byte-order mark at the start of a file.
+Zero-width spaces and joiners inside plain English words, soft hyphens, bidirectional controls, tag characters (U+E0000 to U+E007F, which can carry hidden text), and private-use characters such as U+E200 to U+E202, which ChatGPT leaves behind when visible citation markup is deleted. Some humanisers also insert them to confuse detectors. Delete them. Keep a joiner inside an emoji sequence or in a script that needs it (Persian, Devanagari), a byte-order mark at the start of a file, and the tag letters of a subdivision flag such as England's. The marks LRM, RLM and ALM count only on a line with no right-to-left letters.
 
 ### A3 Chat-tool tracking parameters
 
@@ -36,7 +36,7 @@ The assistant talking to its user, pasted into a finished text: "Certainly! Here
 
 ### A5 Unfilled placeholders
 
-Template slots nobody filled: `[Your Name]`, `[Company]`, `[Insert link]`, `2025-xx-xx`. Flag them for the writer. A deliberate gap marker such as `[churn figure needed]` is not an artefact, and neither is a mail-merge field the user means to fill later.
+Template slots nobody filled: `[Your Name]`, `[Company]`, `[Insert link]`, `2025-xx-xx`. The scan also finds them in capitals (`[YOUR NAME]`) and in lower case when they start with "your" or "insert" (`[your name]`). Flag them for the writer. A deliberate gap marker such as `[churn figure needed]` is not an artefact, and neither is a mail-merge field the user means to fill later.
 
 ### A6 Model disclaimers
 
@@ -296,7 +296,7 @@ Only commas and full stops across a long text: no question, no colon, no semicol
 
 ### R5 Dash dependence
 
-Em dashes used for every aside and hinge. The em dash is the best known and least reliable tell: many good writers use it heavily, and newer models avoid it. Compare with the writer's own rate before you change any. When dashes cluster with other patterns, turn the hinge dashes into full stops, commas, or brackets as the sentence needs. Keep en dashes in ranges such as 2019–2024.
+Em dashes used for every aside and hinge. The scan counts an em dash and a double hyphen used as one ("word--word"). The em dash is the best known and least reliable tell: many good writers use it heavily, and newer models avoid it. Compare with the writer's own rate before you change any. When dashes cluster with other patterns, turn the hinge dashes into full stops, commas, or brackets as the sentence needs. Keep en dashes in ranges such as 2019–2024.
 
 ### R6 Repeated openers
 
