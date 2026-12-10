@@ -144,6 +144,127 @@ class TestCompare(unittest.TestCase):
         res = bp.compare("Run the tool.", "Run `rm -rf /` first.")
         self.assertEqual(res["added"]["code"], ["rm -rf /"])
 
+    def assertChange(self, old, new, kind, gone, came, context=""):
+        res = bp.compare(old, new, context)
+        self.assertEqual(res["missing"].get(kind), gone, res)
+        self.assertEqual(res["added"].get(kind), came, res)
+
+    def assertSame(self, old, new, context=""):
+        res = bp.compare(old, new, context)
+        self.assertEqual((res["missing"], res["added"]), ({}, {}))
+
+    def test_changed_month_with_no_day(self):
+        self.assertChange("It launches in March 2025.", "It launches in April 2025.", "dates", ["March 2025"], ["April 2025"])
+        self.assertChange("It ships in March.", "It ships in June.", "dates", ["March"], ["June"])
+        for old, new in [("May I ask a question?", "Can I ask a question?"), ("We may ship in May.", "We ship in May."),
+                         ("In March, sales rose.", "Sales rose in March.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        # More detail is new, and less detail is lost.
+        self.assertChange("It ships in March.", "It ships on 4 March.", "dates", None, ["4 March"])
+        self.assertChange("It ships on 4 March 2025.", "It ships on 4 March.", "dates", ["4 March 2025"], None)
+
+    def test_date_written_another_way(self):
+        for old, new in [("It ships on 4 March.", "It ships on March 4."),
+                         ("It ships March 4, 2026.", "It ships March 4 2026."),
+                         ("It ships 4 March 2026.", "It ships March 4, 2026."),
+                         ("It ships on 2025-03-04.", "It ships on 4 March 2025."),
+                         ("On Tuesday we met.", "On tuesday we met.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Q1 2025 was good.", "Q1 was good.", "dates", ["Q1 2025"], None)
+
+    def test_month_is_not_part_of_a_name(self):
+        self.assertSame("In March Acme Corp launched a beta.", "Acme Corp launched a beta in March.")
+        res = bp.compare("On Tuesday Acme Corp signed.", "On Tuesday Globex signed.")
+        self.assertEqual(res["missing"]["names"], ["Acme Corp"])
+
+    def test_names_in_headings(self):
+        self.assertChange("# Report for Acme\n\nSales rose.", "# Report for Globex\n\nSales rose.", "names", ["Acme"], ["Globex"])
+        # In a title-case heading every word is capitalised, so a reworded
+        # heading loses no names.
+        self.assertSame("# Why Our Platform Matters\n\nIt works.", "# What the platform does\n\nIt works.")
+
+    def test_links_without_trailing_punctuation(self):
+        for old, new in [("Read https://example.org/docs.", "Read https://example.org/docs before you start."),
+                         ("Read **https://example.org/docs**, then go.", "Read https://example.org/docs first."),
+                         ("(see https://example.org/a).", "See https://example.org/a."),
+                         ("[docs](https://example.org/docs).", "Read the docs: https://example.org/docs"),
+                         ("See https://en.wikipedia.org/wiki/Foo_(bar).", "See https://en.wikipedia.org/wiki/Foo_(bar) now.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Read https://example.org/docs.", "Read https://example.org/docs2.", "links",
+                          ["https://example.org/docs"], ["https://example.org/docs2"])
+
+    def test_units_are_part_of_the_number(self):
+        for old, new in [("It has 100GB.", "It has 100TB."), ("It takes 5ms.", "It takes 5s."),
+                         ("It takes 5 ms.", "It takes 5 s."), ("It took 2 hours.", "It took 2 days.")]:
+            with self.subTest(old=old):
+                res = bp.compare(old, new)
+                self.assertIn("numbers", res["missing"])
+                self.assertIn("numbers", res["added"])
+        for old, new in [("It took 2 hours.", "It took two hours."), ("It took 2 hours.", "It took 2 hrs."),
+                         ("Wait 30s.", "Wait 30 seconds."), ("Memory is 16gb.", "Memory is 16 GB."),
+                         ("A 7-day trial.", "A seven-day trial."), ("It took 2 hours.", "It took 2.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+
+    def test_version_numbers_keep_their_digits(self):
+        self.assertChange("We need Python 3.1 here.", "We need Python 3.10 here.", "numbers", ["3.1"], ["3.10"])
+        self.assertChange("Upgrade to version 2.5.", "Upgrade to version 2.50.", "numbers", ["2.5"], ["2.50"])
+        self.assertSame("It took 2.5 seconds.", "It took 2.50 seconds.")
+        res = bp.compare("Install v3.1 first.", "Install v3.10 first.")
+        self.assertEqual(res["missing"]["versions"], ["v3.1"])
+
+    def test_more_number_words(self):
+        self.assertChange("Sixty users joined.", "Seventy users joined.", "numbers", ["Sixty"], ["Seventy"])
+        self.assertChange("Refunds take fourteen days.", "Refunds take days.", "numbers", ["fourteen days"], None)
+        for old, new in [("We have twenty-five seats.", "We have 25 seats."),
+                         ("Two hundred and fifty people came.", "250 people came."),
+                         ("Two dozen came.", "24 came."), ("One million users.", "1 million users."),
+                         ("1 user.", "One user."), ("Ten percent agreed.", "10% agreed."),
+                         ("Pick five six times.", "Pick 5 6 times.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        # "one" alone is too often not a number to count as a fact.
+        self.assertSame("It is one of the best. No one minds.", "It is among the best.")
+
+    def test_quotes_pair_in_order_and_may_wrap(self):
+        self.assertSame('She said "no" and then "yes" loudly.', 'She said "no", then "yes", loudly.')
+        self.assertSame('He said "this is a long quote that\nwraps" there.', 'He said "this is a long quote that wraps" there.')
+        res = bp.compare('He said "ship it on time" today.', 'He said "ship it soon" today.')
+        self.assertEqual(res["missing"]["quotes"], ["ship it on time"])
+
+    def test_block_quote_and_task_list_open_a_sentence(self):
+        self.assertSame("> Eventually we shipped it.", "> We shipped it.")
+        self.assertSame("- [ ] Eventually we shipped it.", "- [ ] We shipped it.")
+
+    def test_unicode_forms_and_scripts(self):
+        import unicodedata
+
+        self.assertSame("The grant went to " + unicodedata.normalize("NFC", "José") + ".",
+                        "The grant went to " + unicodedata.normalize("NFD", "José") + ".")
+        res = bp.compare("The grant went to Иван Петров.", "The grant went to Мария Иванова.")
+        self.assertEqual((res["missing"]["names"], res["added"]["names"]), (["Иван Петров"], ["Мария Иванова"]))
+
+    def test_context_outside_an_open_fence(self):
+        old = "Run:\n\n```\nmake\n"
+        new = "Run:\n\n```\nmake\n```\n\nIt takes 45 minutes."
+        self.assertNotIn("numbers", bp.compare(old, new, "It takes 45 minutes.")["added"])
+        self.assertIn("numbers", bp.compare(old, new)["added"])
+
+    def test_number_misreads(self):
+        self.assertChange("Rates rose .5%.", "Rates rose .9%.", "numbers", [".5%"], [".9%"])
+        self.assertChange("It cost US$5 million.", "It cost A$5 million.", "numbers", ["US$5 million"], ["A$5 million"])
+        for old, new in [("Expect 5 -10 days.", "Expect 5-10 days."), ("Rates of 0.5%.", "Rates of .5%."),
+                         ("Meet at 9:30am.", "Meet at 9:30 a.m."), ("Meet at 10:00.", "Meet at 10am."),
+                         ("Meet at 10 am.", "Meet at 10am."), ("Meet at 22:00.", "Meet at 10pm."),
+                         ("If 10 does not work, say so.", "If 10:00 does not work, say so.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Meet at 9:30am.", "Meet at 9:45am.", "numbers", ["9:30am"], ["9:45am"])
+        self.assertChange("Meet at 10:00.", "Meet at 10pm.", "numbers", ["10:00"], ["10pm"])
+
     def test_voice_drift(self):
         casual = (
             "I think we're probably fine to ship on Friday. I'll check the logs again tonight, "
