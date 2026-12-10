@@ -3,8 +3,9 @@ name: Release
 # release-please reads the Conventional Commit messages on main and keeps a
 # release PR open with the next version and changelog. Merging that PR tags the
 # release and creates it as a draft. The skill-zip job then tests the tagged
-# commit, attaches the skill as a zip, and only then publishes the release, so
-# releases/latest always has the zip that the README links to.
+# commit, attaches the skill as a zip with its SHA-256 checksum, and only then
+# publishes the release, so releases/latest always has the zip that the README
+# links to.
 
 on:
   push:

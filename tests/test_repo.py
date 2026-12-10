@@ -879,6 +879,8 @@ class TestBrand(unittest.TestCase):
             self.assertEqual(data["name"], "blue-pencil")
         market = load(".agents/plugins/marketplace.json")
         self.assertEqual([p["name"] for p in market["plugins"]], ["blue-pencil"])
+        claude_market = load(".claude-plugin/marketplace.json")
+        self.assertEqual([p["name"] for p in claude_market["plugins"]], ["blue-pencil"])
         self.assertEqual(market["plugins"][0]["source"], {"source": "local", "path": "./"})
         interface = portable["extensions"]["com.openai"]["interface"]
         for name in (interface["composerIcon"], interface["logo"], cursor["logo"]):
