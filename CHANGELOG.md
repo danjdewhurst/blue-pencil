@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.2.2...v0.3.0) (2026-12-10)
+
+
+### Features
+
+* add Codex, Cursor and Gemini plugin manifests ([#11](https://github.com/danjdewhurst/blue-pencil/issues/11)) ([fca5206](https://github.com/danjdewhurst/blue-pencil/commit/fca5206540887ef22d91566954cbfb9f08f7c97a))
+
 ## [0.2.2](https://github.com/danjdewhurst/blue-pencil/compare/v0.2.1...v0.2.2) (2026-12-10)
 
 
