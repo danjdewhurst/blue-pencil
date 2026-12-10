@@ -2,10 +2,31 @@
   "brief": "Rewrite my reply to a PR review comment. The reviewer asked: does the retry change affect the nightly export job? They already know about the timeout bug from the issue.",
   "mode": "rewrite",
   "genre": "thread reply",
-  "required": ["nightly", "chunk", "3"],
+  "required": [
+    "nightly",
+    "chunk",
+    "3"
+  ],
   "starts_with_regex": "^\\W*(?:Yes|yes)\\b",
-  "banned": ["Great question", "To recap", "thorough investigation", "In summary", "Let me know if you have any other questions"],
-  "banned_ids": ["A4"],
+  "banned": [
+    "Great question",
+    "To recap",
+    "thorough investigation",
+    "In summary",
+    "Let me know if you have any other questions"
+  ],
+  "banned_ids": [
+    "A4"
+  ],
   "no_new_facts": true,
-  "max_words_ratio": 0.6
+  "max_words_ratio": 0.6,
+  "required_regex": [
+    "(?i)\\bretr(?:y|ies|ied|ying)\\s+(?:only\\s+|just\\s+)?(?:the\\s+|that\\s+|a\\s+|each\\s+)?(?:failed\\s+|failing\\s+)?chunks?\\b|\\b(?:only\\s+|just\\s+)?(?:the\\s+|that\\s+|each\\s+)?(?:failed\\s+|failing\\s+)?chunks?\\b[^.\\n]{0,20}\\b(?:is|are|gets?|get)\\s+retried\\b|\\bonly\\s+(?:the\\s+|that\\s+)?(?:failed\\s+|failing\\s+)?chunk\\b[^.\\n]{0,20}\\bretr|\\bresum\\w*\\s+(?:from\\s+|at\\s+)?(?:the\\s+|that\\s+)?(?:failed\\s+|failing\\s+)chunk\\b",
+    "(?i)\\b(?:up to|at most|a maximum of|max(?:imum)?(?: of)?)\\s+(?:3|three)\\b|\\b(?:3|three)\\s+(?:times|retries|attempts)\\b"
+  ],
+  "banned_regex": [
+    "(?i)\\b(?:now|still|will|it|job|export)\\s+retr(?:y|ies)\\s+(?:the\\s+)?(?:whole|entire|full)\\s+batch\\b",
+    "(?i)\\b(?:instead of|rather than)\\s+(?:just\\s+|only\\s+)?retrying\\s+(?:just\\s+|only\\s+)?(?:the\\s+|that\\s+|a\\s+)?(?:failed\\s+)?chunk",
+    "(?i)(?:\\b(?:no longer|not|never)\\b|n't)\\s+(?:\\w+\\s+)?retr\\w*\\s+(?:only\\s+|just\\s+)?(?:the\\s+|that\\s+|a\\s+|each\\s+)?(?:failed\\s+|failing\\s+)?chunk"
+  ]
 }
