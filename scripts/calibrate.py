@@ -73,14 +73,14 @@ def main() -> int:
     examples = collections.defaultdict(list)
     notes = collections.Counter()
     cv, dashes, tricolons = [], [], []
-    n_chunks = words = clusters = 0
+    n_chunks = words = cluster_chunks = 0
     for book_id, title in BOOKS.items():
         for chunk in chunks(fetch(book_id, Path(args.cache))):
             res = bp.scan(chunk)
             m = res["metrics"]
             n_chunks += 1
             words += m["words"]
-            clusters += len(res["clusters"])
+            cluster_chunks += bool(res["clusters"])
             for f in res["artefacts"] + res["patterns"]:
                 hits[f["id"]] += 1
                 if len(examples[f["id"]]) < args.show:
@@ -93,7 +93,7 @@ def main() -> int:
             tricolons.append(1000 * m["tricolons"] / max(m["words"], 1))
 
     print("Corpus: %d chunks, %d words, from %s" % (n_chunks, words, "; ".join(BOOKS.values())))
-    print("Pattern hits: %.2f per 1,000 words. Chunks with a cluster: %d (%.1f%%)" % (1000 * sum(hits.values()) / max(words, 1), clusters, 100 * clusters / max(n_chunks, 1)))
+    print("Pattern hits: %.2f per 1,000 words. Chunks with a cluster: %d (%.1f%%)" % (1000 * sum(hits.values()) / max(words, 1), cluster_chunks, 100 * cluster_chunks / max(n_chunks, 1)))
     print()
     for rule_id, count in hits.most_common():
         print("  %-4s %4d   %s" % (rule_id, count, " | ".join(examples[rule_id])))
@@ -103,7 +103,7 @@ def main() -> int:
         print("  %-28s %4d (%.1f%%)" % (note, count, 100 * count / max(n_chunks, 1)))
     print()
     print("Sentence CV   p1 %.2f  p5 %.2f  p50 %.2f   (note below %.2f)" % (pct(cv, 0.01), pct(cv, 0.05), pct(cv, 0.5), bp.SENTENCE_CV_NOTE))
-    print("Em dashes/1k  p50 %.1f  p90 %.1f  p95 %.1f   (note at %d)" % (pct(dashes, 0.5), pct(dashes, 0.9), pct(dashes, 0.95), bp.DASH_NOTE_PER_1000))
+    print("Dashes/1k     p50 %.1f  p90 %.1f  p95 %.1f   (note at %d)" % (pct(dashes, 0.5), pct(dashes, 0.9), pct(dashes, 0.95), bp.DASH_NOTE_PER_1000))
     print("Tricolons/1k  p50 %.1f  p95 %.1f  p99 %.1f   (note at %d)" % (pct(tricolons, 0.5), pct(tricolons, 0.95), pct(tricolons, 0.99), bp.TRICOLON_NOTE_PER_1000))
     return 0
 

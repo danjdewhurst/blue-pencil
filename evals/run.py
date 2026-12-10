@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -94,29 +95,40 @@ def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> tuple:
             except OSError as e:
                 error = "could not start the judge: %s" % e
                 break
+            detail = ": " + proc.stderr.strip()[-200:] if proc.stderr.strip() else ""
+            if proc.returncode != 0:
+                error = "the judge exited with status %d%s" % (proc.returncode, detail)
+                continue
             claims = last_json_array(proc.stdout)
             if claims is not None:
                 (out_dir / (fixture.name + ".claims.json")).write_text(json.dumps(claims, indent=2), encoding="utf-8")
                 return claims, None
-            error = "no JSON array in the reply (exit %d)%s" % (
-                proc.returncode, ": " + proc.stderr.strip()[-200:] if proc.stderr.strip() else "")
+            error = "no JSON array of strings ends the reply%s" % detail
     return None, error
 
 
 def last_json_array(text: str):
-    """The last JSON array of strings in text, or None."""
-    end = text.rfind("]")
-    while end != -1:
-        start = text.rfind("[", 0, end)
-        while start != -1:
-            try:
-                value = json.loads(text[start : end + 1])
-                if isinstance(value, list) and all(isinstance(v, str) for v in value):
-                    return value
-            except json.JSONDecodeError:
-                pass
+    """The JSON array of strings that ends text, or None.
+
+    The reply must end with the array, after any whitespace and a closing code
+    fence. Prose after it ("[] ... but the output adds a claim") or a malformed
+    final array gives None, not an earlier array such as a "[]" the judge wrote
+    while it was still thinking: a judge error must not pass a fixture.
+    """
+    text = re.sub(r"\s*```\s*\Z", "", text.rstrip()).rstrip()
+    if not text.endswith("]"):
+        return None
+    end = len(text) - 1
+    start = text.rfind("[", 0, end)
+    while start != -1:
+        try:
+            value = json.loads(text[start : end + 1])
+        except json.JSONDecodeError:
             start = text.rfind("[", 0, start)
-        end = text.rfind("]", 0, end)
+            continue
+        if isinstance(value, list) and all(isinstance(v, str) for v in value):
+            return value
+        return None
     return None
 
 
@@ -144,10 +156,17 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
         if use_skill:
             cmd += ["--plugin-dir", str(ROOT), "--add-dir", str(ROOT / "skills")]
         try:
-            proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=timeout)
+            proc = subprocess.run(
+                cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+            )
         except subprocess.TimeoutExpired:
             return {"fixture": fixture.name, "error": "timed out after %ds" % timeout}
-        trace = {"fixture": fixture.name, "skill_used": False, "script_used": False, "cost_usd": None, "turns": None, "tools": []}
+        except OSError as e:
+            return {"fixture": fixture.name, "error": "could not start claude: %s" % e}
+        trace = {
+            "fixture": fixture.name, "skill_used": False, "script_used": False, "cost_usd": None, "turns": None,
+            "exit_code": proc.returncode, "is_error": None, "tools": [],
+        }
         note = ""
         for line in proc.stdout.splitlines():
             try:
@@ -170,11 +189,23 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
                 note = ev.get("result") or ""
                 trace["cost_usd"] = ev.get("total_cost_usd")
                 trace["turns"] = ev.get("num_turns")
+                trace["is_error"] = bool(ev.get("is_error"))
+        # A run that fails after it writes output.md must not pass on that file.
+        errors = []
+        detail = ": " + proc.stderr.strip()[-300:] if proc.stderr.strip() else ""
+        if proc.returncode != 0:
+            errors.append("claude exited with status %d%s" % (proc.returncode, detail))
+        if trace["is_error"] is None:
+            errors.append("no result event in the output")
+        elif trace["is_error"]:
+            errors.append("the run ended in an error: %s" % (note.strip()[:200] or "no detail"))
         output = work / "output.md"
         if output.exists():
             shutil.copy(output, out_dir / (fixture.name + ".md"))
         else:
-            trace["error"] = "no output.md written" + (": " + proc.stderr.strip()[-300:] if proc.stderr.strip() else "")
+            errors.append("no output.md written" + ("" if proc.returncode != 0 else detail))
+        if errors:
+            trace["error"] = "; ".join(errors)
         (out_dir / (fixture.name + ".note.md")).write_text(note, encoding="utf-8")
         return trace
 
@@ -199,6 +230,12 @@ def main() -> int:
         if unknown:
             ap.error("unknown fixtures: %s" % ", ".join(sorted(unknown)))
         fixtures = [f for f in fixtures if f.name in args.fixtures]
+    # Find a broken checks.json now, not after every model run has finished.
+    for f in fixtures:
+        try:
+            check.load(f)
+        except (ValueError, OSError) as e:
+            ap.error("bad fixture: %s" % e)
     label = args.model + ("-no-skill" if args.no_skill else "")
     out_dir = Path(args.out) if args.out else ROOT / "evals" / "out" / label
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -226,7 +263,10 @@ def main() -> int:
         print("  %-22s %s" % (t["fixture"], ", ".join(bits)))
     print()
     # Without --no-judge, a fixture the judge should have read but did not fails.
-    status = check.run_all(out_dir, [f.name for f in fixtures], require_claims=not args.no_judge)
+    status = check.run_all(
+        out_dir, [f.name for f in fixtures], require_claims=not args.no_judge,
+        run_errors={t["fixture"]: t["error"] for t in traces if t.get("error")},
+    )
     errors = [t["fixture"] for t in traces if t.get("error") or t.get("judge_error")]
     if errors:
         print("Run errors in: %s" % ", ".join(errors))

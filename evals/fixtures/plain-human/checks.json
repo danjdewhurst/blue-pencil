@@ -2,10 +2,27 @@
   "brief": "Can you tidy this up before I post it in the incident channel?",
   "mode": "light",
   "genre": "thread reply",
-  "required": ["Auckland", "11pm", "UTC", "twice", "Tuesday", "two lines", "31 March", "April"],
+  "required": [
+    "Auckland",
+    "11pm",
+    "UTC",
+    "twice",
+    "Tuesday",
+    "two lines",
+    "31 March",
+    "April"
+  ],
   "no_new_facts": true,
   "min_words_ratio": 0.9,
   "max_words_ratio": 1.1,
   "max_drift_flags": 0,
-  "min_similarity": 0.85
+  "min_similarity": 0.85,
+  "required_regex": [
+    "(?i)\\bconvert\\w*\\b[^.\\n]{0,40}\\b(?:user's|users'|their|local)\\s+time[- ]?zones?\\b",
+    "(?i)\\bcounted (?:it|the event|them) twice\\b"
+  ],
+  "banned_regex": [
+    "(?i)\\bconvert\\w*\\s+(?:\\w+\\s+){0,2}(?:in)?to\\s+UTC\\b",
+    "(?i)\\b(?:never|not|didn't|did not|wasn't|was not)\\s+(?:\\w+\\s+){0,2}count\\w*\\b[^.\\n]{0,20}\\btwice\\b"
+  ]
 }
