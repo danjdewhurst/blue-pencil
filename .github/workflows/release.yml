@@ -3,8 +3,9 @@ name: Release
 # release-please reads the Conventional Commit messages on main and keeps a
 # release PR open with the next version and changelog. Merging that PR tags the
 # release and creates it as a draft. The skill-zip job then tests the tagged
-# commit, attaches the skill as a zip, and only then publishes the release, so
-# releases/latest always has the zip that the README links to.
+# commit, attaches the skill as a zip with its SHA-256 checksum, and only then
+# publishes the release, so releases/latest always has the zip that the README
+# links to.
 
 on:
   push:
@@ -68,9 +69,14 @@ jobs:
           python3 -m unittest discover -s tests
           python3 evals/check.py --all evals/examples
       # git archive packs only tracked files and stores symlinks as links, so
-      # nothing outside the skill folder can end up in the zip.
+      # nothing outside the skill folder can end up in the zip. The checksum
+      # is also a second asset: Gemini CLI installs a release's only asset as
+      # the extension, but with two or more it installs the source tarball,
+      # which holds gemini-extension.json.
       - name: Build the skill zip
-        run: git archive --format=zip --prefix=blue-pencil/ -o blue-pencil-skill.zip HEAD:skills/blue-pencil
+        run: |
+          git archive --format=zip --prefix=blue-pencil/ -o blue-pencil-skill.zip HEAD:skills/blue-pencil
+          sha256sum blue-pencil-skill.zip > blue-pencil-skill.zip.sha256
       # The release is still a draft here. gh finds a draft by its tag, and
       # force-tag-creation in release-please-config.json makes the tag exist
       # before the release is published, so the checkout above can use it.
@@ -78,7 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: gh release upload "$TAG" blue-pencil-skill.zip --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" blue-pencil-skill.zip blue-pencil-skill.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"
       # Publish last. If a step above fails, the release stays a draft and
       # releases/latest still points at the previous release and its zip.
       - name: Publish the release

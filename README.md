@@ -24,6 +24,8 @@ Editors once marked copy with a blue pencil because the mark did not show up whe
 
 Blue Pencil is an [Agent Skill](https://agentskills.io): a folder of instructions, references, and a small script that your coding or chat agent loads when you ask it to edit, review, or draft prose. It removes the habits that make text read as generic or machine-made, and it checks its own work so that no fact is lost or invented on the way.
 
+Blue Pencil is the successor to [Better Writing](https://github.com/forjd/better-writing).
+
 ## Install
 
 Any agent that reads [Agent Skills](https://agentskills.io) (Claude Code, Codex, Cursor, Gemini CLI, and others):
@@ -37,6 +39,19 @@ As a Claude Code plugin:
 ```text
 /plugin marketplace add danjdewhurst/blue-pencil
 /plugin install blue-pencil@blue-pencil
+```
+
+As a Codex plugin:
+
+```bash
+codex plugin marketplace add danjdewhurst/blue-pencil
+codex plugin add blue-pencil@blue-pencil
+```
+
+As a Gemini CLI extension:
+
+```bash
+gemini extensions install https://github.com/danjdewhurst/blue-pencil
 ```
 
 In the Claude apps: download [`blue-pencil-skill.zip`](https://github.com/danjdewhurst/blue-pencil/releases/latest/download/blue-pencil-skill.zip) from the latest release and upload it on the Skills page of Claude's settings.
