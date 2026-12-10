@@ -447,12 +447,62 @@ class TestCompare(unittest.TestCase):
 
     def test_one_and_a_unit_in_an_idiom(self):
         for old, new in [("We will get there one day.", "We will get there eventually."),
-                         ("Give me one minute to check.", "Give me a moment to check."),
-                         ("Wait for one day.", "Wait a bit.")]:
+                         ("Give me one minute to check.", "Give me a moment to check.")]:
             with self.subTest(old=old):
                 self.assertSame(old, new)
         self.assertChange("Sign a one-year contract.", "Sign a contract.", "numbers", ["one-year"], None)
         self.assertChange("It is valid for one year.", "It is valid for a while.", "numbers", ["one year"], None)
+
+    def test_one_and_a_unit_outside_an_idiom_is_a_fact(self):
+        for old, new, gone in [("The warranty is one year.", "The warranty is lifetime.", "one year"),
+                               ("Refunds take up to one week.", "Refunds are fast.", "one week"),
+                               ("Uptime fell by one percent.", "Uptime fell.", "one percent"),
+                               ("The trial lasts one day.", "The trial is short.", "one day")]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "numbers", [gone], None)
+
+    def test_name_before_a_colon_or_comma_is_still_a_name(self):
+        for old, new, gone, came in [
+            ("Sam Jones: please review.", "Priya Patel: please review.", "Sam Jones", "Priya Patel"),
+            ("- **Sam Jones:** owns the deploy.", "- **Priya Patel:** owns the deploy.", "Sam Jones", "Priya Patel"),
+            ("Acme Corp: Q3 results are in.", "Globex Inc: Q3 results are in.", "Acme Corp", "Globex Inc"),
+            ("Sarah Jones, Bob Smith.", "Ann Lee, Bob Smith.", "Sarah Jones", "Ann Lee"),
+            ("Sam Jones, CEO", "Priya Patel, CEO", "Sam Jones", "Priya Patel"),
+            ("Thanks to everyone.\n\nSarah Jones,\nAcme Corp", "Thanks to everyone.\n\nPriya Patel,\nAcme Corp",
+             "Sarah Jones", "Priya Patel"),
+        ]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "names", [gone], [came])
+        self.assertSame("Kind Regards,\nSam Jones\nHead of Ops", "Best wishes,\nSam Jones\nHead of Ops")
+
+    def test_month_that_only_moves_keeps_the_run(self):
+        for old, new in [("## March Sales Report\n\nX.", "## Sales report for March\n\nX."),
+                         ("## March Sales Report\n\nX.", "## Sales Report: March\n\nX."),
+                         ("## May Release Notes\n\nX.", "## Release Notes (May)\n\nX."),
+                         ("March Update: we shipped.", "Update for March: we shipped."),
+                         ("January Acme Corp revenue rose.", "Acme Corp revenue rose in January.")]:
+            with self.subTest(old=old, new=new):
+                self.assertSame(old, new)
+        self.assertChange("March Update: we shipped.", "April Update: we shipped.", "names", ["March Update"], ["April Update"])
+
+    def test_wrapped_quote_closes_before_an_ellipsis(self):
+        res = bp.compare('He said "we will ship the build\non Friday!"... then left.',
+                         'He said "we will ship the build\non Monday!"... then left.')
+        self.assertEqual((res["missing"]["quotes"], res["added"]["quotes"]),
+                         (["we will ship the build on Friday!"], ["we will ship the build on Monday!"]))
+        self.assertEqual(bp.anchors('She typed "..." and left.')["quotes"], [])
+
+    def test_greeting_to_a_group_is_not_a_name(self):
+        for old, new in [("Hi Team,\n\nThe build is green.", "Hi everyone,\n\nThe build is green."),
+                         ("Hello World,\n\nThe build is green.", "Hi all,\n\nThe build is green."),
+                         ("Dear Sir,\n\nThe build is green.", "Hello,\n\nThe build is green.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+
+    def test_version_word_keeps_a_v_version(self):
+        self.assertSame("Use v2 of the API.", "Use version 2 of the API.")
+        self.assertSame("Use version 2 of the API.", "Use v2 of the API.")
+        self.assertChange("We had 2 users. Use v2.", "Use v2.", "numbers", ["2"], None)
 
     def test_line_break_is_not_a_range(self):
         self.assertChange("Step 1\n-5 points for late work.", "Step 1\n5 points for late work.", "numbers", ["-5"], ["5"])

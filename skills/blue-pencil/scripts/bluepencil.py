@@ -1651,6 +1651,8 @@ _PRODUCT_WORDS = {
 _PLAIN_PRODUCT_WORDS = {"Go", "Rust", "Ruby", "Rails", "React", "Windows", "Angular", "Vue"}
 # A version token in the other text, read once: "v3.10.2" and "3.10.2" are
 # the same version, and "3.1" is not kept by "3.10".
+# "version 2" keeps "v2", and "v2" keeps "version 2".
+_VERSION_NAMED_RE = re.compile(r"\bversion\s+$", re.IGNORECASE)
 _VERSION_TOKEN_RE = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+)*)(?!\w|\.\d)")
 # Latin, Greek and Cyrillic letters count as letters, so "José García",
 # "Zoë" and "Иван Петров" are names too. sentences() keeps only sentences with
@@ -1664,12 +1666,17 @@ _NAME_RE = re.compile(
     r"(?<!\w)[%s]+[%s][%s]*(?:[ -][%s][%s]+)*(?!\w)|\b[A-Z]{2,}[0-9]*\b"
     % (_UP, _LO + "0-9", _AL, _UP, _AL)
 )
-# What follows a label ("Quick Update:", "**Action Items:**") or a sign-off
-# ("Kind Regards," and then only the sender's name). A comma with more text
-# after it is not a sign-off: "Sarah Jones, our lead, shipped it."
-_LABEL_END_RE = re.compile(
-    r"(?:\*\*|__|[*_])?[ \t]*(?::|,(?:\s+[%s][%s]*)*[ \t]*[.!]?[ \t]*$)" % (_UP, _AL + "'’-")
-)
+# A label ("Quick Update:", "**Action Items:**") or a sign-off ("Kind
+# Regards,") ends in one of these words and then a colon or comma. A name
+# before a colon or comma does not: "Sam Jones: please review".
+_LABEL_WORDS = {
+    "Regards", "Wishes", "Thanks", "Cheers", "Update", "Updates", "Items", "Steps", "Notes", "Summary",
+    "Agenda", "Status", "Questions", "Takeaways", "Blockers", "Decisions",
+}
+_LABEL_END_RE = re.compile(r"(?:\*\*|__|[*_])?[ \t]*[:,]")
+# Whom a greeting is to, when that is not a name: "Hi Team", "Dear Sir".
+_GREETINGS = {"hi", "hey", "hello", "dear"}
+_GREETING_TARGETS = {"Team", "All", "Everyone", "Folks", "There", "Sir", "Madam", "World"}
 # What may come before the first word of a sentence: quote marks, brackets,
 # emphasis, block quote and heading marks, list markers and task boxes.
 _START_PREFIX_RE = re.compile(r"(?:[\s>\"'(*_~#]|\[[ xX]\]|[-+]\s|\d+[.)]\s)*")
@@ -1900,8 +1907,8 @@ def _word_numbers(text: str, start: int, end: int) -> list:
     "two hundred and fifty" is one number; "five six" is two. "one" or
     "zero" alone is weak: it can keep a "1" from looking lost, but it is too
     often not a number ("one of the", "no one") to count as a fact itself.
-    _number_info makes it strong again when a unit follows in a phrase of
-    duration ("for one year"; see _one_unit_is_fact).
+    _number_info makes it strong again when a unit follows ("one year"),
+    unless the two make an idiom (see _one_unit_is_fact).
     """
     toks = [(t.group(0).lower(), start + t.start(), start + t.end()) for t in re.finditer(r"[A-Za-z]+", text[start:end])]
     out, i = [], 0
@@ -2044,12 +2051,18 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
         prev = m
         versioned = "." in m.group(3) and not m.group(2) and not unit and _versioned(text, m.start())
         key, cur, forms, measure = _number_key(sign, m.group(2), m.group(3), unit, versioned)
+        plain = m.group(3).isdigit() and not (sign or m.group(2) or unit)
+        if key and plain and _VERSION_NAMED_RE.search(text, max(0, m.start() - 12), m.start()):
+            forms |= {"v" + m.group(3)}  # "version 2" and "v2"
         if key:
             shown = m.group(0).strip()
             if m.group(1) and not sign:
                 shown = shown[1:]  # the dash of a range
             put(key, _Num(shown, cur, forms, measure), m.start())
             spans.append((m.start(), m.end()))
+    # "v2" is not a number, but it keeps the "2" of "version 2".
+    for m in re.finditer(r"(?<![\w.])v(\d+)(?![\w.])", text):
+        put("v" + m.group(1), _Num(m.group(0), "", frozenset({m.group(0)}), "", True), m.start())
     # Times and numbers were found in two passes, so sort their spans together.
     spans = sorted(spans + list(zip(starts, ends)))
     starts[:], ends[:] = [s for s, _ in spans], [e for _, e in spans]
@@ -2063,7 +2076,7 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
             word_unit = u and (u.group(1) or u.group(2))
             if word_unit and (len(word_unit) > 1 or word_unit == "%"):
                 unit, e = word_unit, u.end()
-                if weak and _one_unit_is_fact(text, s, e, bool(u.group(2))):
+                if weak and _one_unit_is_fact(text, s, e):
                     weak = False
             key, cur, forms, measure = _number_key(None, None, str(value), unit)
             if key:
@@ -2071,23 +2084,26 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
     return out
 
 
-# Words before "one" and a unit that make it a length of time or a rate:
-# "for one year", "takes one week", "per one minute".
+# Words before "one day" that make it a length of time: "lasts one day".
 _DURATION_BEFORE_RE = re.compile(
-    r"\b(?:for|in|within|after|every|per|lasts?|lasted|takes?|took)[ \t]+$", re.IGNORECASE
+    r"\b(?:for|in|within|after|every|per|lasts?|lasted|takes?|took|up\s+to)[ \t]+$", re.IGNORECASE
 )
+# Words before "one minute" or "one second" that make it an idiom: "give me
+# one minute", "just one second".
+_WAIT_BEFORE_RE = re.compile(r"\b(?:give\s+me|wait|just|hang\s+on)[ \t]+$", re.IGNORECASE)
 
 
-def _one_unit_is_fact(text: str, start: int, end: int, hyphen: bool) -> bool:
-    """"one" and a unit, at text[start:end], is a fact after a word of
-    duration ("lasts one year", "within one week") or hyphenated before a
-    noun ("a one-year contract"). Elsewhere it is often an idiom: "one day",
-    "give me one minute". "one day" is never a fact by itself."""
-    if re.fullmatch(r"one\s+day", text[start:end], re.IGNORECASE):
-        return False
-    if hyphen:
-        return re.match(r"[ \t]+[^\W\d_]", text[end : end + 2]) is not None
-    return _DURATION_BEFORE_RE.search(text, max(0, start - 20), start) is not None
+def _one_unit_is_fact(text: str, start: int, end: int) -> bool:
+    """"one" and a unit, at text[start:end], is a fact ("The warranty is one
+    year"), except in an idiom: "one day" with no word of duration before
+    it ("We will get there one day"), and "one minute" or "one second"
+    after "give me", "wait", "just" or "hang on"."""
+    phrase, before = text[start:end], text[max(0, start - 20) : start]
+    if re.fullmatch(r"one\s+day", phrase, re.IGNORECASE):
+        return _DURATION_BEFORE_RE.search(before) is not None
+    if re.fullmatch(r"one\s+(?:minute|min|second|sec)", phrase, re.IGNORECASE):
+        return _WAIT_BEFORE_RE.search(before) is None
+    return True
 
 
 def _is_range(text: str, prev, m) -> bool:
@@ -2208,11 +2224,12 @@ _BLOCK_START_RE = re.compile(r"[ \t>]*(?:[-*+][ \t]|\d+[.)][ \t]|\||#)")
 
 
 def _can_open(line: str, i: int) -> bool:
-    """The mark at line[i] may open a quote: a word or an ellipsis
-    ("...and then") follows it, and no letter or digit comes before it, as
-    in the inch mark of 12"."""
+    """The mark at line[i] may open a quote: a word, or an ellipsis and a
+    word ("...and then"), follows it, and no letter or digit comes before
+    it, as in the inch mark of 12"."""
     nxt = line[i + 1 : i + 2]
-    if not nxt or nxt.isspace() or (nxt in ".,;:!?)]}" and not line.startswith("...", i + 1)):
+    ellipsis = re.match(r"\.\.\.\w", line[i + 1 : i + 5]) is not None
+    if not nxt or nxt.isspace() or (nxt in ".,;:!?)]}" and not ellipsis):
         return False
     return i == 0 or not line[i - 1].isalnum()
 
@@ -2242,11 +2259,13 @@ def _quotes(prose: str, raw: str) -> set:
             if opener is not None:
                 add(raw[off + opener + 1 : off + i])
                 opener = None
-            elif _can_open(line, i):
-                opener, carry = i, None
             elif carry is not None:
+                # A quote left open on the line before closes here first:
+                # 'the build\non Friday!"... then' ends at this mark.
                 add(raw[carry + 1 : off + i])
                 carry = None
+            elif _can_open(line, i):
+                opener = i
         carry = off + opener if opener is not None else None
     return out
 
@@ -2301,7 +2320,7 @@ def anchors(text: str) -> dict:
                 first = name.split()[0]
                 if first.lower() in _COMMON_OPENERS:
                     rest = name[len(first):].strip()
-                    if rest:
+                    if rest and not (first.lower() in _GREETINGS and rest in _GREETING_TARGETS):
                         names.add(rest)
                     continue
                 # A lone capitalised first word is usually an ordinary word
@@ -2310,7 +2329,8 @@ def anchors(text: str) -> dict:
                 # "Eventually Sarah" by "Sarah". A label or sign-off ("Quick
                 # Update:", "**Action Items:**", "Kind Regards,") is not a
                 # name, unless it opens with a month: "March Update:".
-                if " " in name and (first in _FULL_MONTHS or not _LABEL_END_RE.match(sent, start + len(name))):
+                label = name.rsplit(" ", 1)[-1] in _LABEL_WORDS and _LABEL_END_RE.match(sent, start + len(name))
+                if " " in name and (first in _FULL_MONTHS or not label):
                     openers.add(name)
                 continue
             names.add(name)
@@ -2423,15 +2443,18 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
         out["dates"] = gone
     # Whole words, but any case: a proofread that capitalises "hey priya"
     # has not added a name. A name may gain or lose a plural or possessive.
-    # A run that opens a sentence is kept by the run without its first word,
-    # unless that word is a month or weekday: "March Update" is not kept by
-    # "April Update".
+    # A run that opens a sentence is kept by the run without its first word.
+    # When that word is a month or weekday, it must be there too: "March
+    # Update" is kept by "Update for March", but not by "April Update".
     words = _word_index(b_raw) if a["names"] or a["opening_names"] else {}
     gone = [x for x in a["names"] if not _name_present(b_raw, words, x)]
     gone += [
         x for x in a["opening_names"]
         if not _name_present(b_raw, words, x)
-        and (x.split(" ", 1)[0] in _FULL_MONTHS + _DAY_NAMES or not _name_present(b_raw, words, x.split(" ", 1)[1]))
+        and not (
+            _name_present(b_raw, words, x.split(" ", 1)[1])
+            and (x.split(" ", 1)[0] not in _FULL_MONTHS + _DAY_NAMES or _name_present(b_raw, words, x.split(" ", 1)[0]))
+        )
     ]
     if gone:
         out["names"] = sorted(gone)
@@ -2462,8 +2485,10 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     if gone:
         out["links"] = gone
     # "v3.1" is not kept by "v3.10", but "3.1" is kept by "v3.1". A "v" is
-    # dropped only from a dotted version: "v2" is not kept by a bare "2".
+    # dropped only from a dotted version: "v2" is not kept by a bare "2",
+    # but it is kept by "version 2".
     b_tokens = {m.group(0) for m in _VERSION_TOKEN_RE.finditer(b_raw)}
+    b_tokens |= {"v" + n for n in re.findall(r"\bversion\s+(\d+)\b", b_raw, re.IGNORECASE)}
     b_dotted = {t.lstrip("v") for t in b_tokens if "." in t}
     gone = [x for x in a["versions"] if (x.lstrip("v") not in b_dotted if "." in x else x not in b_tokens)]
     if gone:
