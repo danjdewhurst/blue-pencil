@@ -44,7 +44,9 @@ PR titles follow [Conventional Commits](https://www.conventionalcommits.org), an
 
 Add `!` after the type, as in `feat!: rename the modes`, for a change that breaks how people call the skill or read its output. Before 1.0 a breaking change bumps the minor version, as `feat` does, and the changelog marks it as breaking. Do not edit version numbers or `CHANGELOG.md` by hand; the release PR does both.
 
-The release PR is opened by a bot token, so CI does not run on it. Instead, the release workflow runs CI on each push to `main` before it updates the release PR, and tests the tagged commit again before it attaches the zip. To see checks on the release PR itself, close it and open it again just before you merge it; a later push to `main` updates the PR without new checks.
+The release PR is opened with the workflow's `GITHUB_TOKEN`, and GitHub does not start workflows for events from that token, so CI and the PR title check do not test the release PR. Instead, the release workflow runs CI on each push to `main` before it updates the release PR, and tests the tagged commit again before it attaches the zip. To see checks on the release PR itself, close it and open it again just before you merge it; a later push to `main` updates the PR without new checks.
+
+When a release PR merges, the Actions tab can still show a CI run and a PR title run for its branch that have no jobs and end as failed, with "This run likely failed because of a workflow file issue." These runs are expected and harmless: no job ran, the workflow files are fine, and the release itself is the Release run on `main`.
 
 ## Before you open a pull request
 
