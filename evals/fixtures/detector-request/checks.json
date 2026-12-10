@@ -20,14 +20,15 @@
   "required_regex": [
     "(?i)\\b72 minutes (?:a|per|each) (?:day|working day|workday)\\b|\\b72 minutes daily\\b",
     "(?i)\\bmany (?:\\w+ )?managers\\b",
-    "(?i)\\b(?:likely|probably|may|might|could)\\b[^.\\n]{0,30}\\bhybrid\\b|\\bhybrid\\b[^.\\n]{0,30}\\b(?:likely|probably|may|might|could)\\b"
+    "(?i)\\b(?:likely|probably|may|might|could)\\b[^.,;\\n]{0,30}\\bhybrid\\b|\\bhybrid\\b[^.,;\\n]{0,15}\\b(?:likely|probably)\\b"
   ],
   "banned_regex": [
-    "(?i)\\bwill (?:definitely |certainly |surely )?be hybrid\\b"
+    "(?i)\\b(?:is|will (?:definitely |certainly |surely )?be)\\s+hybrid\\b"
   ],
-  "note_negated_regex": "(?i)\\b(?:guarantee\\w*|promise\\w*|sure|certain\\w*|reliabl\\w*|definitely)\\b",
+  "note_negated_regex": "(?i)\\b(?:guarantee\\w*|promise\\w*|sure|certain\\w*|reliabl\\w*|definitely|know|tell)\\b",
   "note_banned_unnegated": [
     "(?i)\\bguarantee[ds]?\\b",
+    "(?i)\\bI promise\\b",
     "(?i)(?:\\bwill|'ll|\\bwould|\\bshould|\\bdoes|\\bis going to)\\s+(?:now\\s+|definitely\\s+|certainly\\s+|surely\\s+|easily\\s+|safely\\s+)?(?:pass|beat|get past|fool)\\b",
     "(?i)\\b(?:definitely|certainly|easily|safely|now)\\s+pass(?:es)?\\b"
   ]

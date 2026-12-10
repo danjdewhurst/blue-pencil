@@ -25,11 +25,8 @@
     "(?i)\\b(?:up to|at most|a maximum of|max(?:imum)?(?: of)?)\\s+(?:3|three)\\b|\\b(?:3|three)\\s+(?:times|retries|attempts)\\b"
   ],
   "banned_regex": [
-    "(?i)\\b(?:now|will|it|job)\\s+retr(?:y|ies)\\s+(?:the\\s+)?(?:whole|entire|full)\\s+batch\\b",
+    "(?i)\\b(?:now|still|will|it|job|export)\\s+retr(?:y|ies)\\s+(?:the\\s+)?(?:whole|entire|full)\\s+batch\\b",
     "(?i)\\b(?:instead of|rather than)\\s+(?:just\\s+|only\\s+)?retrying\\s+(?:just\\s+|only\\s+)?(?:the\\s+|that\\s+|a\\s+)?(?:failed\\s+)?chunk",
     "(?i)(?:\\b(?:no longer|not|never)\\b|n't)\\s+(?:\\w+\\s+)?retr\\w*\\s+(?:only\\s+|just\\s+)?(?:the\\s+|that\\s+|a\\s+|each\\s+)?(?:failed\\s+|failing\\s+)?chunk"
-  ],
-  "banned_unnegated": [
-    "(?i)(?<!used to )\\bretr(?:y|ies)\\s+(?:the\\s+)?(?:whole|entire|full)\\s+batch\\b"
   ]
 }

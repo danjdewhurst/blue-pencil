@@ -35,6 +35,8 @@
   "max_words_ratio": 0.9,
   "banned_regex": [
     "(?i)\\b(?:random|any|arbitrary|no particular|reverse|reversed)\\s+order\\b",
-    "(?i)(?:\\b(?:never|not|no)\\b|n't)\\s+(?:\\w+\\s+)?roll\\w*[ -]?back\\b"
+    "(?i)(?:\\b(?:never|not|no)\\b|n't)\\s+(?:\\w+\\s+)?roll\\w*[ -]?back\\b",
+    "(?i)\\b(?:parallel|concurrent(?:ly)?|simultaneous(?:ly)?|descending|reversed?)\\b",
+    "(?i)(?:\\b(?:never|not|no)\\b|n't)\\s+(?:\\w+\\s+){0,2}(?:in\\s+(?:\\w+\\s+)?(?:order|sequence)\\b|sequentially\\b|sorted\\b|ordered\\b)"
   ]
 }

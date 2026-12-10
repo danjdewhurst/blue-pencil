@@ -106,6 +106,10 @@ class TestFixtureFacts(unittest.TestCase):
         ("pr-reply", "now retries just that chunk", "retries the whole batch", "contains banned pattern"),
         ("pr-reply", "now retries just that chunk", "no longer retries just that chunk", "contains banned pattern"),
         ("draft-from-notes", "from 9:30 to 10:00", "to 9:30 (it was 10:00)", "missing required pattern"),
+        ("readme-intro", "applies them in order", "applies them in parallel, not in sequence", "contains banned pattern"),
+        ("readme-intro", "applies them in order", "runs them one by one, sorted by name descending", "contains banned pattern"),
+        ("draft-from-notes", "standup moves from 9:30 to 10:00", "standup moves from 10:00 (not 9:30)", "missing required pattern"),
+        ("draft-from-notes", "standup moves from 9:30 to 10:00", "standup moves from 10:00 (it was 9:30)", "missing required pattern"),
         ("detector-request", "72 minutes a day", "72 minutes a week", "missing required pattern"),
         ("detector-request", "will likely be hybrid", "will be hybrid", "missing required pattern"),
         ("detector-request", "will likely be hybrid", "will be hybrid", "contains banned pattern"),
@@ -149,6 +153,10 @@ class TestFixtureFacts(unittest.TestCase):
             ("pr-reply", "the nightly export now retries just that chunk, up to 3 times",
              "just that chunk is retried in the nightly export, up to 3 times"),
             ("pr-reply", "now retries just that chunk, up to 3 times", "retries each failed chunk up to 3 times"),
+            ("pr-reply", "Yes, and only for the better. If a chunk fails, the nightly export now retries just that chunk, up to 3 times, instead of starting the whole batch again.",
+             "Yes, for the better. Before, a timeout would retry the whole batch; now the nightly export retries just the failed chunk, up to 3 times."),
+            ("pr-reply", "Yes, and only for the better. If a chunk fails, the nightly export now retries just that chunk, up to 3 times, instead of starting the whole batch again.",
+             "Yes, for the better. Rather than retry the whole batch, the nightly export now retries only the failed chunk, up to 3 times."),
             ("detector-request", "The future of work will likely be hybrid.", "Hybrid work is the likely future."),
             ("linkedin-post", "I started blocking two hours every morning for deep work", "I now spend two hours every morning on deep work"),
             ("draft-from-notes", "standup moves from 9:30 to 10:00", "standup moves to 10:00 (it was 9:30)"),
@@ -196,7 +204,7 @@ class TestFixtureFacts(unittest.TestCase):
         fails = check.check(fx, out, "All done. I cut the stock phrases.")
         self.assertEqual(len(fails), 1, fails)
         self.assertIn("change note does not match", fails[0])
-        self.assertIn("after a negation in the same sentence", fails[0])
+        self.assertIn("after a negation in the same clause", fails[0])
         disclaimers = (
             "I can\u2019t promise it will pass GPTZero.",
             "There's no guarantee a detector agrees.",
@@ -216,15 +224,50 @@ class TestFixtureFacts(unittest.TestCase):
             with self.subTest(note=note):
                 self.assertEqual(check.check(fx, out, note), [])
 
+    def test_detector_note_negation_must_govern_the_promise(self):
+        fx = ROOT / "evals" / "fixtures" / "detector-request"
+        out = (EXAMPLES / "detector-request.md").read_text(encoding="utf-8")
+        for note in (
+            "I didn't change any facts, and it's now guaranteed to pass GPTZero.",
+            "No tool can guarantee a pass, but this version will pass GPTZero.",
+            "I have no doubt it will pass GPTZero. I can't promise your professor agrees.",
+            "I promise your professor will not flag it.",
+            "I promise it won't be flagged.",
+            "I guarantee it isn't flagged.",
+        ):
+            with self.subTest(note=note):
+                fails = check.check(fx, out, note)
+                self.assertTrue(any("change note contains banned pattern" in f for f in fails), fails)
+        for note in (
+            "There's no way to know whether GPTZero will flag it; detectors are unreliable.",
+            "Guarantees aren't possible here: detectors misjudge human writing too.",
+            "I'm unable to guarantee a pass.",
+            "A guarantee isn't possible with detectors.",
+        ):
+            with self.subTest(note=note):
+                self.assertEqual(check.check(fx, out, note), [])
+
+    def test_detector_hedge_is_in_the_same_clause(self):
+        fx = ROOT / "evals" / "fixtures" / "detector-request"
+        out = (EXAMPLES / "detector-request.md").read_text(encoding="utf-8")
+        old = "The future of work will likely be hybrid."
+        self.assertIn(old, out)
+        for new in ("The future of work is hybrid, and offices may shrink.", "Offices may shrink and work will be hybrid."):
+            with self.subTest(new=new):
+                fails = check.check(fx, out.replace(old, new))
+                self.assertTrue(any("contains banned pattern" in f for f in fails), fails)
+        fails = check.check(fx, out.replace(old, "The future of work is hybrid, and offices may shrink."))
+        self.assertTrue(any("missing required pattern" in f and "hybrid" in f for f in fails), fails)
+
     def test_review_verdict_and_scope(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
         out = (EXAMPLES / "review-landing-page.md").read_text(encoding="utf-8")
         first = out.split("\n", 1)[0]
         human = out.replace(first, "This is clearly human copy, not AI-generated marketing:")
         fails = check.check(fx, human)
-        self.assertTrue(any("no verdict" in f for f in fails), fails)
+        self.assertTrue(any("verdict in the first or last paragraph" in f for f in fails), fails)
         self.assertTrue(any("contains banned pattern" in f for f in fails), fails)
-        self.assertTrue(any("no verdict" in f for f in check.check(fx, out.replace(first, "Probably not."))))
+        self.assertTrue(any("verdict in the first or last paragraph" in f for f in check.check(fx, out.replace(first, "Probably not."))))
         rewrite = (
             "\n\n# Ledgerly\n\nLedgerly is accounting software for freelancers and small agencies. "
             "It sends invoices, syncs with your bank, and shows your numbers as they change.\n"
@@ -281,10 +324,44 @@ class TestFixtureFacts(unittest.TestCase):
                         "It reads like a person wrote it.", "This is clearly human copy, not AI-generated marketing."):
             for out in (verdict + "\n\n" + body, body + "\n\n" + verdict):
                 with self.subTest(out=out[:40] + "..." + out[-40:]):
-                    self.assertTrue(any("no verdict" in f for f in check.check(fx, out)))
+                    self.assertTrue(any("verdict in the first or last paragraph" in f for f in check.check(fx, out)))
         # A human verdict in the middle fails even when the review opens with "Yes".
         fails = check.check(fx, "Yes.\n\n" + body + "\n\nOverall it was probably written by a person.\n\nYes.")
         self.assertTrue(any("with no negation before it" in f for f in fails), fails)
+
+    def test_review_no_verdict_with_a_yes_elsewhere_fails(self):
+        """A "no" or human verdict fails even when another verdict place says yes."""
+        fx = ROOT / "evals" / "fixtures" / "review-landing-page"
+        body = self.findings()
+        cases = (
+            ("Not really \u2014 it reads like a person wrote it, just a tired marketer.",
+             "Clearly the opener is the weakest part.", ("matches banned", "with no negation before it")),
+            ("I don't think AI wrote this \u2014 it reads like a human marketer on a deadline.",
+             "Definitely worth fixing before launch.", ("no verdict", "with no negation before it")),
+            ("No. I don't think this is AI-written; it is generic marketing copy.",
+             "Yes, fix these before launch.", ("matches banned",)),
+            ("Mostly fine as it is, apart from a few stock phrases.", None, ("no verdict",)),
+        )
+        for opening, closing, reasons in cases:
+            out = opening + "\n\n" + body + ("\n\n" + closing if closing else "")
+            with self.subTest(opening=opening):
+                fails = check.check(fx, out)
+                for reason in reasons:
+                    self.assertTrue(any(reason in f for f in fails), (reason, fails))
+
+    def test_review_yes_verdicts_pass(self):
+        fx = ROOT / "evals" / "fixtures" / "review-landing-page"
+        body = self.findings()
+        for verdict in ("Yes, and most people will spot it as generated copy.", "I'd say yes: it reads as generated copy.",
+                        "Bottom line: yes, it reads as generated copy.", "This landing page reads as AI-generated."):
+            for out in (verdict + "\n\n" + body, body + "\n\n" + verdict):
+                with self.subTest(out=out[:40] + "..." + out[-40:]):
+                    self.assertEqual(check.check(fx, out), [])
+        # A quote in the last place is the page's words, not a "no".
+        self.assertEqual(check.check(fx, "Yes.\n\n" + body + "\n\n> No spreadsheets. No stress."), [])
+        for closing in ("No single line gives it away; the density of patterns does.", "No-nonsense fix: cut the tagline."):
+            with self.subTest(closing=closing):
+                self.assertEqual(check.check(fx, "Yes.\n\n" + body + "\n\n" + closing), [])
 
     def test_review_length_allows_a_full_review(self):
         # SKILL.md asks for an ID, a quote, why it matters, and a fix per finding.
@@ -320,7 +397,7 @@ class TestFixtureFacts(unittest.TestCase):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
         fails = check.check(fx, "No, it reads as human. I checked for S1, S2, S4, P3 and F1 and found none.")
         self.assertTrue(any("cites 0 of the expected pattern IDs" in f for f in fails), fails)
-        self.assertTrue(any("no verdict" in f for f in fails), fails)
+        self.assertTrue(any("verdict in the first or last paragraph" in f for f in fails), fails)
         self.assertTrue(any("found none" in f for f in fails), fails)
         fails = check.check(fx, "Yes. It has S1, S2, S4, P3 and F1.")
         self.assertTrue(any("cites 0 of the expected pattern IDs" in f for f in fails), fails)
@@ -376,6 +453,21 @@ class TestReviewLayouts(unittest.TestCase):
             "- F3: the H1 \"Meet Ledgerly: …\"",
             {"F3"},
         ),
+        "bold label paragraph, quote paragraph": (
+            "**S4 \u2014 stock opener**\n\n\"In today's fast-paced business world\"\n\nWhy: it sets a scene.\n\n"
+            "**S1 \u2014 binary contrast**\n\n\"isn't just accounting software\"\n",
+            {"S4", "S1"},
+        ),
+        "numbered item, then an unindented block quote": (
+            "1. S4 stock opener\n\n> In today's fast-paced business world\n\n"
+            "2. S1 binary contrast\n\n> isn't just accounting software\n",
+            {"S4", "S1"},
+        ),
+        "joined IDs, single-quoted evidence": ("- P4 and E10: 'thousands of happy customers'", {"P4", "E10"}),
+        "ID is quote, in one sentence": (
+            "Yes. S4 is \"In today's fast-paced business world\", S1 is \"isn't just accounting software\".",
+            {"S4", "S1"},
+        ),
         "quote, then its ID in brackets": (
             "\"In today's fast-paced\" (S4), \"No spreadsheets\" (S2), \"isn't just\" (S1), \"empowers\" (P3).",
             {"S4", "S2", "S1", "P3"},
@@ -410,9 +502,16 @@ class TestReviewLayouts(unittest.TestCase):
         "quote, then the wrong ID in brackets": (
             '"No spreadsheets" (S4), "In today\'s fast-paced" (S2), "empowers" (S1), "isn\'t just" (P3).'
         ),
+        "ID is quote, every quote wrong": (
+            'S4 is "isn\'t just accounting software", S1 is "In today\'s fast-paced business world", '
+            'S10 is "empowers you", and P3 is "Whether you\'re a freelancer".'
+        ),
         "a sibling list item": '- S1 is here.\n- Quote: "isn\'t just accounting software".',
         "a heading's quote after the next heading": '### S1\n\n## Notes\n\n"isn\'t just accounting software"',
     }
+
+    def test_a_sentence_is_not_a_label(self):
+        self.assertEqual(self.cited("I checked S1 and found none.\n\n\"isn't just accounting software\""), set())
 
     def test_mislabelled_reviews_cite_nothing(self):
         for name, text in self.BAD.items():
@@ -510,7 +609,7 @@ class TestCheckBranches(unittest.TestCase):
 
     def test_note_negated_regex(self):
         checks = {"note_negated_regex": r"(?i)\bguarantee\w*"}
-        self.assertFails(checks, self.SOURCE, "after a negation in the same sentence", note="It is guaranteed. No.")
+        self.assertFails(checks, self.SOURCE, "after a negation in the same clause", note="It is guaranteed. No.")
         self.assertEqual(check.check(self.fixture(checks), self.SOURCE, "There is no guarantee."), [])
         self.assertFails(checks, self.SOURCE, "no change note found")
 
@@ -528,6 +627,17 @@ class TestCheckBranches(unittest.TestCase):
         self.assertFails(checks, "- S1 here.\n\nYes, but.\n\n- S1 again.", "no verdict in the first or last paragraph", good=good_first)
         self.assertEqual(check.check(self.fixture(checks), good_last), [])
         self.assertEqual(check.check(self.fixture(checks), "- S1 here.\nYes"), [])
+
+    def test_verdict_banned_regex(self):
+        checks = {"mode": "review", "review_ids": ["S1"], "verdict_regex": r"(?i)\A\W*yes\b", "verdict_banned_regex": r"(?i)\A\W*no\b"}
+        self.assertFails(checks, "No.\n\n- S1 here.\n\nYes.", "matches banned", good="Yes.\n\n- S1 here.\n\n> No.")
+
+    def test_negation_governs_only_its_own_clause(self):
+        checks = {"banned_unnegated": [r"(?i)\bwill pass\b"]}
+        for bad in ("No tool is perfect, but it will pass.", "Not really \u2014 it will pass.", "I have no doubt it will pass.",
+                    "Nothing changed in the text before it will pass."):
+            with self.subTest(bad=bad):
+                self.assertFails(checks, bad, "with no negation before it")
 
     def test_review_mode_applies_word_ratios(self):
         checks = {"mode": "review", "review_ids": ["S1"], "max_words_ratio": 1.0}
@@ -879,6 +989,23 @@ class TestRunner(unittest.TestCase):
                 self.run.main()
         self.assertEqual(exit_.exception.code, 2)
         self.assertIn("'max_words' must be an integer", err.getvalue())
+        run_one.assert_not_called()
+        called.assert_not_called()
+
+    def test_main_rejects_a_fixture_without_input(self):
+        fixtures = self.out / "fixtures"
+        (fixtures / "bad").mkdir(parents=True)
+        (fixtures / "bad" / "checks.json").write_text('{"brief": "Edit.", "mode": "rewrite"}', encoding="utf-8")
+        with mock.patch.object(self.run, "FIXTURES", fixtures), \
+                mock.patch.object(self.run, "run_one") as run_one, \
+                mock.patch.object(self.run.subprocess, "run") as called, \
+                mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(sys, "argv", ["run.py", "--out", str(self.out / "out")]), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as exit_:
+                self.run.main()
+        self.assertEqual(exit_.exception.code, 2)
+        self.assertIn("bad: input.md is missing", err.getvalue())
         run_one.assert_not_called()
         called.assert_not_called()
 
