@@ -529,6 +529,9 @@ class TestCompare(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertSame(old, new)
         self.assertChange("The warranty is one year.", "The warranty is two years.", "numbers", ["one year"], ["two years"])
+        self.assertChange("The warranty is one year.", "The warranty is an hour.", "numbers", ["one year"], None)
+        # "a year" keeps only a 1 with that unit, not a plain "1".
+        self.assertChange("We have 1 server.", "We have servers. It runs for a year.", "numbers", ["1"], None)
 
     def test_version_word_keeps_a_v_version(self):
         self.assertSame("Use v2 of the API.", "Use version 2 of the API.")

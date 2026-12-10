@@ -1884,6 +1884,8 @@ def _number_key(sign, cur, digits: str, unit, versioned: bool = False) -> tuple:
             forms.discard(bare)
             bare = literal
     key = cur + bare + ("|" + measure if measure else "")
+    if measure and bare == "1" and not cur:
+        forms.add("a|" + measure)  # "one hour" and "an hour"; see _number_info
     return key, cur, frozenset(forms), measure
 
 
@@ -2084,12 +2086,13 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
             if key:
                 put(key, _Num(text[s:e], cur, forms, measure, weak), s)
     # "a year" and "an hour" keep "one year" and "one hour", but are not
-    # facts of their own.
+    # facts of their own. Their only form is "a|year", so they keep no "1"
+    # that has no unit: "1 server" is not kept by "a year".
     for m in re.finditer(r"\b(?:a|an)(?=\s)", text, re.IGNORECASE):
         u = _UNIT_AFTER_WORDS_RE.match(text, m.end())
         if u and u.group(1) and len(u.group(1)) > 1 and "%" not in u.group(1):
-            key, cur, forms, measure = _number_key(None, None, "1", u.group(1))
-            put(key, _Num(text[m.start() : u.end()], cur, forms, measure, True), m.start())
+            measure = _measure_unit(u.group(1))
+            put("a|" + measure, _Num(text[m.start() : u.end()], "", frozenset({"a|" + measure}), measure, True), m.start())
     return out
 
 
