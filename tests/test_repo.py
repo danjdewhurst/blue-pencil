@@ -353,10 +353,15 @@ class TestSkill(unittest.TestCase):
         version = frontmatter(SKILL_MD)["version"]
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        portable = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
+        cursor = json.loads((ROOT / ".cursor-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        gemini = json.loads((ROOT / "gemini-extension.json").read_text(encoding="utf-8"))
         openai = (SKILL / "agents" / "openai.yaml").read_text(encoding="utf-8")
         manifest = json.loads((ROOT / ".release-please-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(plugin["version"], version)
         self.assertEqual(market["plugins"][0]["version"], version)
+        for other in (portable, cursor, gemini):
+            self.assertEqual(other["version"], version)
         self.assertIn('version: "%s"' % version, openai)
         self.assertEqual(manifest["."], version)
         self.assertEqual((ROOT / "version.txt").read_text(encoding="utf-8").strip(), version)
@@ -409,6 +414,9 @@ class TestRelease(unittest.TestCase):
         "skills/blue-pencil/agents/openai.yaml": {"type": "generic"},
         ".claude-plugin/plugin.json": {"type": "json", "jsonpath": "$.version"},
         ".claude-plugin/marketplace.json": {"type": "json", "jsonpath": "$.plugins[0].version"},
+        "plugin.json": {"type": "json", "jsonpath": "$.version"},
+        ".cursor-plugin/plugin.json": {"type": "json", "jsonpath": "$.version"},
+        "gemini-extension.json": {"type": "json", "jsonpath": "$.version"},
     }
 
     def test_every_version_file_is_bumped(self):
