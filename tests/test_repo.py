@@ -878,6 +878,34 @@ class TestCatalogue(unittest.TestCase):
                 words = set(rule.name.lower().split()) - {"a", "or", "and", "the", "from", "as", "of"}
                 self.assertTrue(words & set(headings[rule.id].lower().replace(",", "").split()), (rule.name, headings[rule.id]))
 
+    def test_v4_lists_every_drift_metric(self):
+        # V4 tells the agent which compare metrics flag, and in which
+        # direction. A metric added to DRIFT_KEYS, or a changed direction,
+        # must change V4 too.
+        names = {
+            "contractions_per_100w": "contractions",
+            "first_person_per_100w": "first person",
+            "hedges_per_100w": "hedges",
+            "stance_words_per_100w": "stance words",
+            "mean_word_length": "mean word length",
+            "sentence_mean": "mean sentence length",
+            "questions_per_100s": "questions",
+            "exclamations_per_100s": "exclamation marks",
+            "parentheses_per_100s": "brackets",
+        }
+        directions = {"down": "drops", "up": "rises", "any": "either direction"}
+        numbers = "zero one two three four five six seven eight nine ten eleven twelve".split()
+        v4 = CATALOGUE.split("### V4 ", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("flags %s metrics" % numbers[len(bp.DRIFT_KEYS)], v4)
+        bullets = re.findall(r"^- (.+)$", v4, re.MULTILINE)
+        for key, direction in bp.DRIFT_KEYS:
+            with self.subTest(metric=key):
+                self.assertIn(key, names, "name the new metric here and in V4")
+                rx = re.compile(r"(?<![\w-])" + re.escape(names[key]) + r"(?![\w-])")
+                found = [b for b in bullets if rx.search(b)]
+                self.assertEqual(len(found), 1, (names[key], bullets))
+                self.assertIn(directions[direction], found[0])
+
 
 class TestRepoProse(unittest.TestCase):
     """The repo's own docs pass the script it ships."""

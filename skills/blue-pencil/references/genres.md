@@ -64,7 +64,7 @@ Labels, buttons, tooltips, empty states, error messages, and notifications.
 
 **Common here.** S4 throat-clearing ("Oops! Looks like something went wrong"), P3 adjectives in empty states, and A4 chatbot politeness in a system message.
 
-**Exempt.** The reads-as-AI verdict and the rhythm notes (R1 to R6), as for any text under about 200 words: UI strings are too short for either. Judge each string on clarity, and fix a pattern listed above only where it makes the string less clear. A spelling-only brief changes only the misspelt words.
+**Exempt.** The rhythm notes (R1 to R6), as for any text under about 200 words: UI strings are too short for them. Give a reads-as-AI verdict only if the user asks, based on phrase patterns and artefacts, and say that the length limits your confidence. Judge each string on clarity, and fix a pattern listed above only where it makes the string less clear. A spelling-only brief changes only the misspelt words.
 
 ## Marketing and product pages
 

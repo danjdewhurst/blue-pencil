@@ -28,7 +28,7 @@ Choose the lightest mode that does what the user asked. When unsure, choose the 
 
 | The user asks to | Mode | What may change | Read |
 | --- | --- | --- | --- |
-| fix spelling, grammar, or typos; proofread | Proofread | Errors of those kinds only. No rewording, no cuts. Name any artefact; leave it in place. | the A family in `patterns.md` |
+| fix spelling, grammar, or typos; proofread | Proofread | Errors of those kinds only. No rewording, no cuts. Name any artefact; leave it in place. | nothing |
 | light edit, copy edit, tidy, keep my voice | Light edit | Errors, real ambiguities, artefacts, and filler you can name. Every word starts as kept. | the A family, W6, and "Keep these" in `patterns.md`; the genre card; `voice.md` if there is a sample |
 | improve, tighten, rewrite, make clearer | Rewrite | Clusters of patterns, structure, order, length. | `patterns.md`, the genre card |
 | humanise, de-AI, remove slop, "sounds like ChatGPT" | Strict | Every cluster and rhythm note, plus single patterns that the genre does not need. | `patterns.md`, the genre card |
@@ -41,10 +41,10 @@ The references live in `references/` under this skill's base directory. `pattern
 
 These are the reasons behind the catalogue. Apply them with judgement; the catalogue explains each pattern and when to leave it alone.
 
-- **Clusters, not single hits.** Every pattern except an artefact is ordinary English on its own. Act on several different patterns in one paragraph, or one pattern repeated as a habit. A lone "delve", dash, or list of three is the writer's choice. The one exception is a strict pass: the user asked for de-AI, so single patterns the genre does not need go too.
+- **Clusters, not single hits.** Every pattern except an artefact is ordinary English on its own. Act on several different patterns in one paragraph, or one pattern repeated as a habit. A lone "delve", dash, or list of three is the writer's choice. There are two exceptions: a strict pass, where the user asked for de-AI, so single patterns the genre does not need go too; and a light edit, which may cut a single filler phrase (W6) you can name.
 - **Artefacts are the exception.** Leaked citation markup, hidden characters, chatbot leftovers ("I hope this helps"), unfilled `[Your Name]` slots, and model disclaimers are evidence on their own. Remove them in every mode except proofreading and review, and remove only the artefact: a link with a `utm_source=chatgpt.com` tag keeps the link, and an unfilled slot stays flagged for the writer.
 - **Genre before rules.** Passive voice in a methods section, bullets in release notes, a hedge in a clinical note, and markdown in a README are correct. Check the genre card first.
-- **Short texts get no rhythm notes, and a verdict only on request.** Below about 200 words there are too few sentences for the rhythm notes (R1 to R6) to mean anything, so give none. Give no reads-as-AI verdict unless the user asks for one, because a guess from a few sentences can mislabel a person's writing. If they ask, answer from phrase patterns and artefacts alone, which still work on short text, and say that the length limits your confidence. Phrase patterns and clusters still apply when the user asked for a rewrite or a strict pass. A button label is judged on whether it is clear.
+- **Short texts get no rhythm notes, and a verdict only on request.** Below about 200 words there are too few sentences for the rhythm notes (R1 to R6) to mean anything, so give none. Phrase patterns, which means every pattern outside the R family, still work on short text: use them as the mode allows in a review, a light edit, a rewrite, or a strict pass. Give no reads-as-AI verdict unless the user asks for one, because a guess from a few sentences can mislabel a person's writing. If they ask, answer from phrase patterns, artefacts first, and say that the length limits your confidence. A button label is judged on whether it is clear.
 - **Fix the thought, not the word.** A stock phrase marks where the writer stopped thinking. A synonym keeps the shape readers notice. When a sentence has two or more patterns, rebuild it around its actor and action. When it has one, make the smallest fix.
 - **Subtract and surface.** Cut what is generic, then let what the source already holds show: its facts, its position, its odd details. Never fill the space with new material. "Keep every fact" means facts; an audience template ("whether you're a startup or an enterprise") or a sales flourish is not one.
 - **Plain is not flat.** After the cuts, the text should still have the writer's position, uneven rhythm, and details only they would use. Do not fake it with typos, slang, or asides the source lacks.
@@ -78,13 +78,13 @@ Scan the source before you edit, so you know which clusters and artefacts are th
 An edit or draft is done when:
 
 - every fact, name, number, quote, hedge, and scope word from the source survives, or the brief asked for it to go
-- the edit contains nothing new except gap markers and the register changes the genre needs (contractions in a casual email, second person in instructions); texture added only to sound human is not a register change (V3)
+- the edit contains nothing new except gap markers and the register changes the genre needs (contractions in an email, second person in instructions); texture added only to sound human is not a register change (V3)
 - each artefact is gone, except an unfilled slot (A5) or a doubtful citation (A10), which stays flagged for the writer; a proofread leaves every artefact in place and names it in a note
 - the edit changed only what its mode allows: a rewrite, strict pass, or draft leaves no cluster, while a proofread or light edit may leave clusters, because those modes do not rewrite
 - the text fits its genre card and any voice sample
 - a reader who knows the writer would recognise the result as theirs
 
-A review changes nothing, so it is done when it meets the delivery rules below.
+A review changes nothing, so it is done when it meets the delivery rules below. If the user also asked for a rewrite, the rewrite is an edit and must pass the checks above.
 
 ## What to deliver
 

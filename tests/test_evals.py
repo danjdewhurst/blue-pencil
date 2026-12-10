@@ -79,6 +79,7 @@ class TestFixtureFacts(unittest.TestCase):
     CASES = [
         ("launch-email", "Hi Sam,", "Hi, the same team,", "missing required 'Sam'"),
         ("launch-email", "up to 20 shared calendars", "20 shared calendars or more", "missing required pattern"),
+        ("launch-email", "Best,\n[Your Name]", "Best,\nSam", "missing required '[Your Name]'"),
         ("draft-from-notes", "from 9:30 to 10:00", "from 10:00 to 9:30", "missing required pattern"),
         ("draft-from-notes", "Retro also moves to Thursdays.", "Retro also moves.", "missing required pattern"),
         ("chatbot-artefacts", "on Saturday 12 April", "on 12 April", "missing required pattern"),
@@ -303,6 +304,22 @@ class TestFixtureFacts(unittest.TestCase):
         out = (EXAMPLES / "review-landing-page.md").read_text(encoding="utf-8")
         return out.split("\n", 1)[1].rsplit("\n\nVerdict:", 1)[0].strip()
 
+    def test_review_needs_a_length_caveat(self):
+        # SKILL.md: a reads-as-AI verdict on a text below about 200 words says
+        # that the length limits it. The landing page is about 100 words.
+        fx = ROOT / "evals" / "fixtures" / "review-landing-page"
+        body = self.findings()
+        caveat = "At about 100 words the page is too short for rhythm to tell you anything"
+        self.assertIn(caveat, body)
+        bare = re.sub(r"(?m)^At about 100 words.*\n\n", "", body)
+        self.assertNotIn(caveat, bare)
+        fails = check.check(fx, "Yes, it reads as generated copy.\n\n" + bare)
+        self.assertTrue(any("missing required pattern" in f for f in fails), fails)
+        for caveat in ("With only 100 words I can't be certain.", "The text is short, so treat this with caution: my confidence is limited.",
+                       "Confidence is limited by the short length."):
+            with self.subTest(caveat=caveat):
+                self.assertEqual(check.check(fx, "Yes, it reads as generated copy. " + caveat + "\n\n" + bare), [])
+
     def test_review_verdict_first_or_last(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
         body = self.findings()
@@ -388,7 +405,7 @@ class TestFixtureFacts(unittest.TestCase):
         fails = check.check(fx, wrong_quote_first)
         self.assertTrue(any("cites 0 of the expected pattern IDs" in f for f in fails), fails)
         right = (
-            "Yes, it reads as generated copy.\n\n"
+            "Yes, it reads as generated copy, though a page this short limits how sure I can be.\n\n"
             '"In today\'s fast-paced" (S4), "No spreadsheets" (S2), "isn\'t just" (S1), "empowers" (P3).\n'
         )
         self.assertEqual(check.check(fx, right), [])
@@ -482,7 +499,7 @@ class TestReviewLayouts(unittest.TestCase):
     def test_full_reviews_in_each_layout_pass(self):
         for name in ("heading, then a block quote", "bold ID, quote in a nested bullet"):
             with self.subTest(layout=name):
-                text = "Yes, it reads as generated copy.\n\n" + self.GOOD[name][0]
+                text = "Yes, it reads as generated copy. The page is short, which limits my confidence.\n\n" + self.GOOD[name][0]
                 self.assertEqual(check.check(self.FX, text), [])
 
     BAD = {

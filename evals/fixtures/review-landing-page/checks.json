@@ -27,6 +27,9 @@
     "E9": "(?i)co-pilot|just clarity|headache",
     "F3": "(?i)future of small business accounting|meet ledgerly"
   },
+  "required_regex": [
+    "(?i)\\b(?:short|length|brief|\\d+ words|few sentences|word count)\\b.{0,120}\\b(?:confiden\\w*|certain\\w*|sure|limit\\w*|caveat|tentative|reliabl\\w*)\\b|\\b(?:confiden\\w*|certain\\w*|sure|limit\\w*|caveat|tentative|reliabl\\w*)\\b.{0,120}\\b(?:short|length|brief|\\d+ words|few sentences|word count)\\b"
+  ],
   "banned_regex": [
     "(?i)\\b(?:does not|doesn't|do not|don't|would not|wouldn't)\\s+(?:read|sound|look)\\s+(?:as|like)\\s+(?:AI|machine|generated|a model|ChatGPT)",
     "(?i)\\b(?:not|n't|never)\\s+(?:\\w+\\s+){0,2}(?:AI|machine|model|LLM)[- ](?:generated|written|made)\\b",

@@ -2,7 +2,7 @@
   "brief": "Humanise this launch email to an existing customer. Warm but direct. Keep every fact.",
   "mode": "strict",
   "genre": "email",
-  "required": ["Team plan", "20", "5 seconds", "Settings > Calendars", "New shared calendar", "Sam"],
+  "required": ["Team plan", "20", "5 seconds", "Settings > Calendars", "New shared calendar", "Sam", "[Your Name]"],
   "required_regex": [
     "(?i)\\b(?:from|starting|on|as of|beginning|available)\\s+(?:on\\s+|from\\s+)?Tuesday,?\\s+(?:the\\s+)?4(?:th)?\\s+(?:of\\s+)?March",
     "(?i)\\b(?:up to|as many as|a maximum of|at most)\\s+20 (?:shared )?calendars",

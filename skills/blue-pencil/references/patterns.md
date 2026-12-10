@@ -6,10 +6,10 @@ Each entry has a stable ID. `scripts/bluepencil.py` reports hits with the same I
 
 Most of these patterns are a model's default choice: the phrase, rhythm, or structure that suits the widest range of readers. Any one of them is ordinary English. What gives a text away is several of them together, at one even tone, in a piece that never adapts to its reader. So:
 
-- **Artefacts (A) stand alone.** One is enough evidence. Act on it in every mode except a spelling-only edit, where you name it and leave it. Most artefacts are deleted, but each entry says what to do: A3 keeps the link, A5 and A10 are flagged for the writer, and A8 becomes plain text.
-- **Everything else needs company.** A single hit is a place to look, not a reason to edit. Act on a cluster: three or more different patterns in a paragraph, or one pattern repeated as a habit across the piece. The exception is a strict pass (humanise, de-AI): the user asked for the tells to go, so a single pattern the genre does not need goes too.
+- **Artefacts (A) stand alone.** One is enough evidence. Act on it in every mode except a proofread, where you name it and leave it, and a review, where you report it. Most artefacts are deleted, but each entry says what to do: A3 keeps the link, A5 and A10 are flagged for the writer, and A8 becomes plain text.
+- **Everything else needs company.** A single hit is a place to look, not a reason to edit. Act on a cluster: three or more different patterns in a paragraph, or one pattern repeated as a habit across the piece. There are two exceptions. In a strict pass (humanise, de-AI), the user asked for the tells to go, so a single pattern the genre does not need goes too. A light edit may cut a single filler phrase (W6) you can name.
 - **Genre comes first.** Passive voice in a methods section, a bulleted list in release notes, and a hedge in a clinical summary are correct. `genres.md` lists what each genre exempts.
-- **Short texts get no rhythm notes, and a verdict only on request.** Below about 200 words, a text has too few sentences for the rhythm notes (R1 to R6) to mean anything, so give none. Give no reads-as-AI verdict unless the user asks for one, because a guess from a few sentences can mislabel a person's writing. If they ask, answer from the phrase patterns and artefacts alone, and say that the short length limits your confidence. Artefacts still count, and phrase patterns and clusters still apply when the user asked for a rewrite or a strict pass.
+- **Short texts get no rhythm notes, and a verdict only on request.** Below about 200 words, a text has too few sentences for the rhythm notes (R1 to R6) to mean anything, so give none. Phrase patterns, which means every pattern outside the R family, still work on short text: use them as the mode allows in a review, a light edit, a rewrite, or a strict pass. Give no reads-as-AI verdict unless the user asks for one, because a guess from a few sentences can mislabel a person's writing. If they ask, answer from the phrase patterns, artefacts first, and say that the short length limits your confidence.
 - **Fix the thought, not the word.** A stock phrase marks the place where the writer stopped thinking. Swapping in a synonym keeps the shape that readers notice. Find what the sentence was meant to say, and say that.
 
 Families: [A Artefacts](#a-artefacts) · [P Puffery](#p-puffery) · [E Evidence](#e-evidence) · [W Words](#w-words) · [S Staging](#s-staging) · [R Rhythm](#r-rhythm) · [F Formatting](#f-formatting) · [V Voice](#v-voice)
@@ -296,7 +296,7 @@ Only commas and full stops across a long text: no question, no colon, no semicol
 
 ### R5 Dash dependence
 
-Em dashes used for every aside and hinge. The scan counts an em dash and a double hyphen used as one ("word--word"). The em dash is the best known and least reliable tell: many good writers use it heavily, and newer models avoid it. Compare with the writer's own rate before you change any. When dashes cluster with other patterns, or the user asked for a strict pass, turn the hinge dashes into full stops, commas, or brackets as the sentence needs. Keep en dashes in ranges such as 2019–2024.
+Em dashes used for every aside and hinge. The scan counts an em dash and a double hyphen used as one ("word--word"). The em dash is the best known and least reliable tell: many good writers use it heavily, and newer models avoid it. Compare with the writer's own rate before you change any. When dashes cluster with other patterns, or the user asked for a strict pass, thin the hinge dashes: change most of them to full stops, commas, or brackets as the sentence needs, and keep a dash where it reads best. Keep en dashes in ranges such as 2019–2024.
 
 ### R6 Repeated openers
 
@@ -354,7 +354,7 @@ Balanced points that never land, and conclusions that commit to nothing. If the 
 
 Typos, slang, filler words, self-interruptions, or contractions added to make text sound human. This is what humanisers do, and it reads as damaged, not human. Never add texture the source lacks.
 
-A register change the genre needs is different. Contractions in a casual email or "you" in instructions suit the medium, and a human editor would make the same change. Make it because the reader expects it, not to make the text seem less machine-made.
+A register change the genre needs is different. Contractions in an email or "you" in instructions suit the medium, and a human editor would make the same change. Make it because the reader expects it, not to make the text seem less machine-made.
 
 ### V4 Voice drift
 
@@ -368,7 +368,7 @@ An edit that pulls the writer towards model house style: fewer contractions, les
 
 ## Keep these
 
-Signals of a person at work. Do not edit them away. The one exception is the last item: a strict pass may cut a single pattern the genre does not need, because the user asked for that.
+Signals of a person at work. Do not edit them away. Three items have exceptions: a strict pass may cut a single pattern the genre does not need (the last item) and thin the writer's dashes (R5), because the user asked for that, and "in order to" and "the fact that" may go when the brief asks for tight prose (W6).
 
 - specific, odd, or dated details, and references only this writer would make
 - mixed feelings, doubts, and points left open

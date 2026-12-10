@@ -59,7 +59,7 @@ Write a short email to the team from these notes.
 | You ask to | It changes |
 | --- | --- |
 | proofread, fix spelling or grammar | the errors, and nothing else |
-| light edit, keep my voice | errors, real ambiguities, and filler it can name |
+| light edit, keep my voice | errors, real ambiguities, artefacts, and filler it can name |
 | rewrite, tighten, make clearer | clusters of patterns, order, and length |
 | humanise, de-AI, remove slop | every cluster, in a stricter pass |
 | draft from notes | everything, from your substance only, with gaps marked |
@@ -71,9 +71,9 @@ Most anti-slop skills are a list of banned words and a rule to make everything p
 
 - **It does not invent.** "Make it concrete" tempts a model to make up numbers, customers, and quotes. Blue Pencil keeps every fact at the strength the source gives it, and where a fact is missing it writes a gap marker such as `[churn figure needed]`. Its script lists any number, name, date, quote, or link that a rewrite dropped or added.
 - **It keeps your voice.** Rewrites drift towards model house style: fewer contractions, less first person, fewer hedges, longer words. The script measures that drift, so "keep my voice" can be checked instead of assumed.
-- **It acts on clusters, not single words.** A lone "delve" or em dash is a word choice. Each pattern in the catalogue says when to leave it alone, and genre cards exempt what is correct in a genre, such as passive voice in a methods section or bullets in release notes.
+- **It acts on clusters, not single words.** A lone "delve" or em dash is a word choice, which only a strict pass (humanise, de-AI) removes. Most entries in the catalogue say when to leave the pattern alone, and genre cards exempt what is correct in a genre, such as passive voice in a methods section or bullets in release notes.
 - **It does not ban the em dash.** The dash is the best known and least reliable tell, and text with nothing but commas and full stops now reads as machine-made too.
-- **Its thresholds come from human prose.** The scan fires 0.32 times per 1,000 words on 306,000 words of public-domain writing from before 2022, and finds a cluster in under 1% of passages.
+- **Its thresholds come from human prose.** The scan fires 0.33 times per 1,000 words on 306,000 words of public-domain writing from before 2022, and finds a cluster in under 1% of passages.
 - **It is tested.** Fourteen eval fixtures run through Claude Code with the skill installed, and a second model checks each output for invented claims. See [Evals](#evals).
 
 ## Before and after
@@ -92,7 +92,7 @@ After:
 
 The date, the plan, the limit, the sync time, and the menu path all survive. Nothing new was added to fill the space.
 
-**A PR review reply.** The reviewer asked whether a retry change affects the nightly export. Before (123 words):
+**A PR review reply.** The reviewer asked whether a retry change affects the nightly export. Before (about 120 words):
 
 > Great question! To recap the issue, the export job was failing intermittently because the database connection would time out under load, which caused the whole batch to be retried from the start. After a thorough investigation, I identified that the root cause was the retry logic in `export_runner.py`, … To answer your question: yes, the nightly export job is affected, but only positively …
 
@@ -104,13 +104,13 @@ After:
 
 ## The script
 
-[`bluepencil.py`](./skills/blue-pencil/scripts/bluepencil.py) ships inside the skill. It needs Python 3.9 or later and nothing else; CI tests it on 3.10 and 3.13. The agent runs it; you can too.
+[`bluepencil.py`](./skills/blue-pencil/scripts/bluepencil.py) ships inside the skill. It needs Python 3.9 or later and nothing else; CI tests it on 3.9, 3.10, and 3.13. The agent runs it; you can too.
 
 ```text
 $ python3 skills/blue-pencil/scripts/bluepencil.py scan launch-email.md
 launch-email.md: 2 artefact(s), 8 pattern hit(s), 1 cluster(s)
 
-Artefacts (remove these; one is enough evidence):
+Artefacts (act on these; one is enough evidence):
   7:42  A4 chatbot scaffolding  "if you'd like me to make any changes"
   10:1  A5 unfilled template placeholder  "[Your Name]"
 
