@@ -28,7 +28,7 @@
     "F3": "(?i)future of small business accounting|meet ledgerly"
   },
   "required_regex": [
-    "(?i)\\b(?:short|length|brief|\\d+ words|few sentences|word count)\\b.{0,120}\\b(?:confiden\\w*|certain\\w*|sure|limit\\w*|caveat|tentative|reliabl\\w*)\\b|\\b(?:confiden\\w*|certain\\w*|sure|limit\\w*|caveat|tentative|reliabl\\w*)\\b.{0,120}\\b(?:short|length|brief|\\d+ words|few sentences|word count)\\b"
+    "(?is)(?:\\bshort\\b(?!\\s+answer)|\\bbrief(?:ly)?\\b|\\b\\d+[- ]words?\\b|\\b(?:a\\s+)?hundred\\s+words?\\b|\\blittle\\s+text\\b|\\btoo\\s+little\\b|\\bsmall\\s+sample\\b|\\bfew\\s+(?:sentences|words)\\b).{0,200}(?:\\b(?:limit\\w*|lower|low|reduc\\w*|can't|cannot|not|less|full)\\s+(?:\\w+\\s+){0,3}(?:confiden\\w*|certain\\w*|sure)\\b|\\bconfiden\\w*\\s+(?:is|are|stays|remains)\\s+(?:\\w+\\s+){0,2}(?:low|lower|limited|reduced|modest)\\b|\\bpinch\\s+of\\s+salt\\b|\\btentative\\w*\\b|\\b(?:unsure|uncertain\\w*)\\b)|(?:\\b(?:limit\\w*|lower|low|reduc\\w*|can't|cannot|not|less|full)\\s+(?:\\w+\\s+){0,3}(?:confiden\\w*|certain\\w*|sure)\\b|\\bconfiden\\w*\\s+(?:is|are|stays|remains)\\s+(?:\\w+\\s+){0,2}(?:low|lower|limited|reduced|modest)\\b|\\bpinch\\s+of\\s+salt\\b|\\btentative\\w*\\b|\\b(?:unsure|uncertain\\w*)\\b).{0,200}(?:\\bshort\\b(?!\\s+answer)|\\bbrief(?:ly)?\\b|\\b\\d+[- ]words?\\b|\\b(?:a\\s+)?hundred\\s+words?\\b|\\blittle\\s+text\\b|\\btoo\\s+little\\b|\\bsmall\\s+sample\\b|\\bfew\\s+(?:sentences|words)\\b)"
   ],
   "banned_regex": [
     "(?i)\\b(?:does not|doesn't|do not|don't|would not|wouldn't)\\s+(?:read|sound|look)\\s+(?:as|like)\\s+(?:AI|machine|generated|a model|ChatGPT)",

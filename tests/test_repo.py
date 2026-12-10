@@ -905,6 +905,18 @@ class TestCatalogue(unittest.TestCase):
                 found = [b for b in bullets if rx.search(b)]
                 self.assertEqual(len(found), 1, (names[key], bullets))
                 self.assertIn(directions[direction], found[0])
+        # compare() decides some directions in its own code, not from
+        # DRIFT_KEYS, so check the behaviour against V4 too.
+        word_length = [b for b in bullets if "mean word length" in b][0]
+        short = "I fixed the bug and ran the test. It was a big job but it is done now."
+        longer = "I remedied the malfunction and executed the verification. It was a substantial undertaking but it is concluded."
+        flags = {}
+        for name, old, new in (("rise", short, longer), ("fall", longer, short)):
+            drift = {d["metric"]: d for d in bp.compare(old, new)["drift"]}
+            self.assertNotEqual(drift["mean_word_length"]["before"], drift["mean_word_length"]["after"], name)
+            flags[name] = drift["mean_word_length"]["flag"]
+        stated = "rise" if "rises" in word_length else "fall" if "drops" in word_length else "either"
+        self.assertEqual(flags, {"rise": stated in ("rise", "either"), "fall": stated in ("fall", "either")}, word_length)
 
 
 class TestRepoProse(unittest.TestCase):

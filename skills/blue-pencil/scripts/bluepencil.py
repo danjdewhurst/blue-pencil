@@ -44,10 +44,11 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 
 # Texts shorter than this get no rhythm notes: they have too few sentences for
-# whole-text signals to mean anything. Phrase patterns (every pattern outside
-# the R family) still count. A reads-as-AI verdict is given only when the user
-# asks for one, from phrase patterns and artefacts, with a note that the length
-# limits confidence.
+# whole-text signals to mean anything, and lists of three (R1) do not count
+# towards a cluster. Phrase patterns (the A, P, E, W, S and F families, and R7)
+# still count; the V patterns need a longer text or compare. A reads-as-AI
+# verdict is given only when the user asks for one, from phrase patterns, with
+# a note that the length limits confidence.
 SHORT_TEXT_WORDS = 200
 
 # A paragraph with this many distinct non-artefact pattern IDs is a cluster.
@@ -1234,8 +1235,11 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     tier2 = list(_TIER2_RE.finditer(prep.prose))
 
     # A cluster is several different patterns in one paragraph. Tier-1 words
-    # and lists of three count only when a paragraph has two or more. Each
-    # list is sorted by offset, so bisect finds a paragraph's share of it.
+    # and lists of three count only when a paragraph has two or more. Lists of
+    # three are a rhythm pattern (R1), so a short text does not count them.
+    # Each list is sorted by offset, so bisect finds a paragraph's share of it.
+    metrics = style_metrics(prep.prose)
+    long_enough = metrics["words"] >= SHORT_TEXT_WORDS
     clusters = []
     hits = sorted((f for f in findings if f.kind == "pattern"), key=lambda f: f.offset)
     hit_starts = [f.offset for f in hits]
@@ -1249,13 +1253,12 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
         t1 = [m.group(0).lower() for m in tier1[lo:hi]]
         if len(t1) >= 2:
             ids.add("W1")
-        if bisect.bisect_left(tricolon_starts, end) - bisect.bisect_left(tricolon_starts, start) >= 2:
+        if long_enough and bisect.bisect_left(tricolon_starts, end) - bisect.bisect_left(tricolon_starts, start) >= 2:
             ids.add("R1")
         if len(ids) >= CLUSTER_MIN_IDS:
             line, _ = line_col(prep.raw, start, prep.line_starts)
             clusters.append({"line": line, "ids": sorted(ids, key=_id_key), "tier1_words": t1})
 
-    metrics = style_metrics(prep.prose)
     wc = max(metrics["words"], 1)
     metrics["tricolons"] = len(tricolons)
     metrics["tier1_words"] = len(tier1)

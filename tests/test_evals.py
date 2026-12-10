@@ -79,7 +79,7 @@ class TestFixtureFacts(unittest.TestCase):
     CASES = [
         ("launch-email", "Hi Sam,", "Hi, the same team,", "missing required 'Sam'"),
         ("launch-email", "up to 20 shared calendars", "20 shared calendars or more", "missing required pattern"),
-        ("launch-email", "Best,\n[Your Name]", "Best,\nSam", "missing required '[Your Name]'"),
+        ("launch-email", "Best,\n[Your Name]", "Best,\nSam", "missing required pattern"),
         ("draft-from-notes", "from 9:30 to 10:00", "from 10:00 to 9:30", "missing required pattern"),
         ("draft-from-notes", "Retro also moves to Thursdays.", "Retro also moves.", "missing required pattern"),
         ("chatbot-artefacts", "on Saturday 12 April", "on 12 April", "missing required pattern"),
@@ -316,9 +316,27 @@ class TestFixtureFacts(unittest.TestCase):
         fails = check.check(fx, "Yes, it reads as generated copy.\n\n" + bare)
         self.assertTrue(any("missing required pattern" in f for f in fails), fails)
         for caveat in ("With only 100 words I can't be certain.", "The text is short, so treat this with caution: my confidence is limited.",
-                       "Confidence is limited by the short length."):
+                       "Confidence is limited by the short length.", "A 100-word page is too little to judge with full confidence.",
+                       "At about a hundred words I can't be certain.", "With only 100 words, take this with a pinch of salt.",
+                       "It is a small sample, so my confidence is low.", "The page is short.\n\nThat limits how certain I can be."):
             with self.subTest(caveat=caveat):
                 self.assertEqual(check.check(fx, "Yes, it reads as generated copy. " + caveat + "\n\n" + bare), [])
+        # A length word and a confidence word that do not make a caveat.
+        for out in (
+            "Short answer: yes, almost certainly generated.\n\n" + bare,
+            "Yes, I am confident this is generated copy.\n\n" + bare + "\n\nKeep each bullet brief and make sure it names a feature.",
+            "Yes, it reads as generated copy.\n\n" + bare + "\n\nS3: short fragments with no limit on how many.",
+        ):
+            with self.subTest(out=out[:50]):
+                fails = check.check(fx, out)
+                self.assertTrue(any("missing required pattern" in f for f in fails), fails)
+
+    def test_launch_email_keeps_a_name_slot(self):
+        fx = ROOT / "evals" / "fixtures" / "launch-email"
+        out = (EXAMPLES / "launch-email.md").read_text(encoding="utf-8")
+        for slot in ("[Your name: add before sending]", "[YOUR NAME]", "[name]"):
+            with self.subTest(slot=slot):
+                self.assertEqual(check.check(fx, out.replace("[Your Name]", slot)), [])
 
     def test_review_verdict_first_or_last(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
