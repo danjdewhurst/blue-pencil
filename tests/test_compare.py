@@ -412,6 +412,7 @@ class TestCompare(unittest.TestCase):
             "links": "\n\n".join("See https://example.org/p%d/q now." % i for i in range(6000)),
             "versions": "\n\n".join("Use v%d.%d.%d here." % (i // 100, i % 100, i % 7) for i in range(6000)),
             "dates": "\n\n".join("It ships on %d %s %d." % (i % 28 + 1, months[i % 4], 1000 + i) for i in range(6000)),
+            "names": "\n\n".join("We asked %s about it." % self._name(i) for i in range(6000)),
         }
         for kind, text in texts.items():
             with self.subTest(kind=kind):
@@ -419,6 +420,59 @@ class TestCompare(unittest.TestCase):
                 start = time.perf_counter()
                 self.assertEqual(bp._diff_anchors(a, a, raw), {})
                 self.assertLess(time.perf_counter() - start, 2.0)
+
+    @staticmethod
+    def _name(i):
+        """A distinct two-word name for each i: "Baca Dedo"."""
+        syl = ["".join("bcdfghklmn"[int(c)] + "aeiou"[int(c) % 5] for c in s).capitalize() for s in ("%04d" % i, "%04d" % (9999 - i))]
+        return " ".join(syl)
+
+    def test_v_and_a_bare_number_are_not_one_version(self):
+        self.assertChange("Use v2.\n\n1. Install.\n2. Run.", "Use v3.\n\n1. Install.\n2. Run.", "versions", ["v2"], ["v3"])
+        self.assertChange("Use API v3 with 3 workers.", "Use API v4 with 3 workers.", "versions", ["v3"], ["v4"])
+        self.assertSame("Install 3.10.2 now.", "Install v3.10.2 now.")
+        self.assertNotIn("versions", bp.compare("Use v3.1 now.", "Use 3.1 now.")["missing"])
+
+    def test_labels_and_sign_offs_are_not_names(self):
+        for old, new in [("Thanks for the help.\n\nKind Regards,\nSam", "Thanks for the help.\n\nCheers,\nSam"),
+                         ("- **Action Items:** send the deck.", "- Send the deck."),
+                         ("Quick Update: the API is live.", "The API is live.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        # A comma with more text after it is not a sign-off, and a greeting
+        # still names whoever it greets.
+        self.assertChange("Sarah Jones, our lead, shipped.", "Priya Shah, our lead, shipped.", "names",
+                          ["Sarah Jones"], ["Priya Shah"])
+        self.assertChange("Hi Sam,\n\nThanks for it.", "Hi Priya,\n\nThanks for it.", "names", ["Sam"], ["Priya"])
+
+    def test_one_and_a_unit_in_an_idiom(self):
+        for old, new in [("We will get there one day.", "We will get there eventually."),
+                         ("Give me one minute to check.", "Give me a moment to check."),
+                         ("Wait for one day.", "Wait a bit.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Sign a one-year contract.", "Sign a contract.", "numbers", ["one-year"], None)
+        self.assertChange("It is valid for one year.", "It is valid for a while.", "numbers", ["one year"], None)
+
+    def test_line_break_is_not_a_range(self):
+        self.assertChange("Step 1\n-5 points for late work.", "Step 1\n5 points for late work.", "numbers", ["-5"], ["5"])
+
+    def test_time_does_not_keep_an_unrelated_number(self):
+        self.assertChange("We had 9 users. Meet at 9:45.", "Meet at 9:45.", "numbers", ["9"], None)
+        self.assertChange("We had 10 users. Meet at 10:00.", "Meet at 10:00.", "numbers", ["10"], None)
+
+    def test_month_and_a_capitalised_word_at_the_start(self):
+        for old, new in [("- March Update: shipped export.", "- April Update: shipped export."),
+                         ("## March Update", "## April Update"),
+                         ("March Revenue rose 5%.", "April Revenue rose 5%.")]:
+            with self.subTest(old=old):
+                res = bp.compare(old, new)
+                self.assertTrue(res["missing"] and res["added"], res)
+        self.assertSame("## March Update\n\nX.", "## March update\n\nX.")
+
+    def test_quote_that_opens_with_an_ellipsis(self):
+        self.assertChange('She said "...and then we left" quietly.', "She said nothing quietly.", "quotes",
+                          ["...and then we left"], None)
 
     def test_voice_drift(self):
         casual = (
