@@ -144,6 +144,420 @@ class TestCompare(unittest.TestCase):
         res = bp.compare("Run the tool.", "Run `rm -rf /` first.")
         self.assertEqual(res["added"]["code"], ["rm -rf /"])
 
+    def assertChange(self, old, new, kind, gone, came, context=""):
+        """Only kind changed: every other kind of fact is the same."""
+        res = bp.compare(old, new, context)
+        want = ({kind: gone} if gone else {}, {kind: came} if came else {})
+        self.assertEqual((res["missing"], res["added"]), want)
+
+    def assertSame(self, old, new, context=""):
+        res = bp.compare(old, new, context)
+        self.assertEqual((res["missing"], res["added"]), ({}, {}))
+
+    def test_changed_month_with_no_day(self):
+        self.assertChange("It launches in March 2025.", "It launches in April 2025.", "dates", ["March 2025"], ["April 2025"])
+        self.assertChange("It ships in March.", "It ships in June.", "dates", ["March"], ["June"])
+        for old, new in [("May I ask a question?", "Can I ask a question?"), ("We may ship in May.", "We ship in May."),
+                         ("In March, sales rose.", "Sales rose in March.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        # More detail is new, and less detail is lost.
+        self.assertChange("It ships in March.", "It ships on 4 March.", "dates", None, ["4 March"])
+        self.assertChange("It ships on 4 March 2025.", "It ships on 4 March.", "dates", ["4 March 2025"], None)
+
+    def test_date_written_another_way(self):
+        for old, new in [("It ships on 4 March.", "It ships on March 4."),
+                         ("It ships March 4, 2026.", "It ships March 4 2026."),
+                         ("It ships 4 March 2026.", "It ships March 4, 2026."),
+                         ("It ships on 2025-03-04.", "It ships on 4 March 2025."),
+                         ("On Tuesday we met.", "On tuesday we met.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Q1 2025 was good.", "Q1 was good.", "dates", ["Q1 2025"], None)
+
+    def test_month_is_not_part_of_a_name(self):
+        self.assertSame("In March Acme Corp launched a beta.", "Acme Corp launched a beta in March.")
+        res = bp.compare("On Tuesday Acme Corp signed.", "On Tuesday Globex signed.")
+        self.assertEqual(res["missing"]["names"], ["Acme Corp"])
+
+    def test_names_in_headings(self):
+        self.assertChange("# Report for Acme\n\nSales rose.", "# Report for Globex\n\nSales rose.", "names", ["Acme"], ["Globex"])
+        # In a title-case heading every word is capitalised, so a reworded
+        # heading loses no names.
+        self.assertSame("# Why Our Platform Matters\n\nIt works.", "# What the platform does\n\nIt works.")
+
+    def test_links_without_trailing_punctuation(self):
+        for old, new in [("Read https://example.org/docs.", "Read https://example.org/docs before you start."),
+                         ("Read **https://example.org/docs**, then go.", "Read https://example.org/docs first."),
+                         ("(see https://example.org/a).", "See https://example.org/a."),
+                         ("[docs](https://example.org/docs).", "Read the docs: https://example.org/docs"),
+                         ("See https://en.wikipedia.org/wiki/Foo_(bar).", "See https://en.wikipedia.org/wiki/Foo_(bar) now.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Read https://example.org/docs.", "Read https://example.org/docs2.", "links",
+                          ["https://example.org/docs"], ["https://example.org/docs2"])
+
+    def test_units_are_part_of_the_number(self):
+        for old, new in [("It has 100GB.", "It has 100TB."), ("It takes 5ms.", "It takes 5s."),
+                         ("It takes 5 ms.", "It takes 5 s."), ("It took 2 hours.", "It took 2 days.")]:
+            with self.subTest(old=old):
+                res = bp.compare(old, new)
+                self.assertIn("numbers", res["missing"])
+                self.assertIn("numbers", res["added"])
+        for old, new in [("It took 2 hours.", "It took two hours."), ("It took 2 hours.", "It took 2 hrs."),
+                         ("Wait 30s.", "Wait 30 seconds."), ("Memory is 16gb.", "Memory is 16 GB."),
+                         ("A 7-day trial.", "A seven-day trial."), ("It took 2 hours.", "It took 2.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+
+    def test_version_numbers_keep_their_digits(self):
+        self.assertChange("We need Python 3.1 here.", "We need Python 3.10 here.", "numbers", ["3.1"], ["3.10"])
+        self.assertChange("Upgrade to version 2.5.", "Upgrade to version 2.50.", "numbers", ["2.5"], ["2.50"])
+        self.assertSame("It took 2.5 seconds.", "It took 2.50 seconds.")
+        res = bp.compare("Install v3.1 first.", "Install v3.10 first.")
+        self.assertEqual(res["missing"]["versions"], ["v3.1"])
+
+    def test_more_number_words(self):
+        self.assertChange("Sixty users joined.", "Seventy users joined.", "numbers", ["Sixty"], ["Seventy"])
+        self.assertChange("Refunds take fourteen days.", "Refunds take days.", "numbers", ["fourteen days"], None)
+        for old, new in [("We have twenty-five seats.", "We have 25 seats."),
+                         ("Two hundred and fifty people came.", "250 people came."),
+                         ("Two dozen came.", "24 came."), ("One million users.", "1 million users."),
+                         ("1 user.", "One user."), ("Ten percent agreed.", "10% agreed."),
+                         ("Pick five six times.", "Pick 5 6 times.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        # "one" alone is too often not a number to count as a fact.
+        self.assertSame("It is one of the best. No one minds.", "It is among the best.")
+
+    def test_quotes_pair_in_order_and_may_wrap(self):
+        self.assertSame('She said "no" and then "yes" loudly.', 'She said "no", then "yes", loudly.')
+        self.assertSame('He said "this is a long quote that\nwraps" there.', 'He said "this is a long quote that wraps" there.')
+        res = bp.compare('He said "ship it on time" today.', 'He said "ship it soon" today.')
+        self.assertEqual(res["missing"]["quotes"], ["ship it on time"])
+
+    def test_block_quote_and_task_list_open_a_sentence(self):
+        self.assertSame("> Eventually we shipped it.", "> We shipped it.")
+        self.assertSame("- [ ] Eventually we shipped it.", "- [ ] We shipped it.")
+
+    def test_unicode_forms_and_scripts(self):
+        import unicodedata
+
+        self.assertSame("The grant went to " + unicodedata.normalize("NFC", "José") + ".",
+                        "The grant went to " + unicodedata.normalize("NFD", "José") + ".")
+        res = bp.compare("The grant went to Иван Петров.", "The grant went to Мария Иванова.")
+        self.assertEqual((res["missing"]["names"], res["added"]["names"]), (["Иван Петров"], ["Мария Иванова"]))
+
+    def test_context_outside_an_open_fence(self):
+        old = "Run:\n\n```\nmake\n"
+        new = "Run:\n\n```\nmake\n```\n\nIt takes 45 minutes."
+        self.assertNotIn("numbers", bp.compare(old, new, "It takes 45 minutes.")["added"])
+        self.assertIn("numbers", bp.compare(old, new)["added"])
+
+    def test_number_misreads(self):
+        self.assertChange("Rates rose .5%.", "Rates rose .9%.", "numbers", [".5%"], [".9%"])
+        self.assertChange("It cost US$5 million.", "It cost A$5 million.", "numbers", ["US$5 million"], ["A$5 million"])
+        for old, new in [("Expect 5 -10 days.", "Expect 5-10 days."), ("Rates of 0.5%.", "Rates of .5%."),
+                         ("Meet at 9:30am.", "Meet at 9:30 a.m."), ("Meet at 10:00.", "Meet at 10am."),
+                         ("Meet at 10 am.", "Meet at 10am."), ("Meet at 22:00.", "Meet at 10pm."),
+                         ("If 10 does not work, say so.", "If 10:00 does not work, say so.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Meet at 9:30am.", "Meet at 9:45am.", "numbers", ["9:30am"], ["9:45am"])
+        self.assertChange("Meet at 10:00.", "Meet at 10pm.", "numbers", ["10:00"], ["10pm"])
+
+    def test_title_case_headings_name_nothing(self):
+        # A heading capitalises its first words, or all of them, so a
+        # reworded heading loses and adds no names.
+        for old, new in [("## The Problem", "## What is wrong"), ("## Next Steps", "## What happens next"),
+                         ("# Getting Started", "# Setup"), ("## Before You Begin", "## Prerequisites"),
+                         ("## The Big Picture", "## Overview"), ("## What We Found", "## Findings"),
+                         ("# Our Big Plan", "# The plan"),
+                         ("## Intro", "## Release Notes\n\nX.\n\n## How It Works\n\nY.\n\n## Quick Start\n\nZ."
+                                      "\n\n## Common Problems")]:
+            with self.subTest(old=old):
+                self.assertSame(old + "\n\nIt works.", new + "\n\nIt works.")
+
+    def test_acronyms_and_later_names_in_headings(self):
+        self.assertChange("# Why AWS Really Matters\n\nX.", "# Why GCP Really Matters\n\nX.", "names", ["AWS"], ["GCP"])
+        self.assertChange("# Why AWS Matters\n\nX.", "# Why it matters\n\nX.", "names", ["AWS"], None)
+        self.assertChange("## 5 GB plan\n\nX.", "## The plan\n\nX.", "numbers", ["5 GB"], None)
+
+    def test_minus_sign_after_a_number(self):
+        for old, new, gone, came in [("Revenue Q4 -3%.", "Revenue Q4 3%.", ["-3%"], ["3%"]),
+                                     ("Growth 2024 -5%.", "Growth 2024 5%.", ["-5%"], ["5%"]),
+                                     ("Change: 3% -2% net.", "Change: 3% 2% net.", ["-2%"], ["2%"]),
+                                     ("Scores: 2024 -5, 2025 -7.", "Scores: 2024 5, 2025 7.", ["-5,", "-7"], ["5,", "7"])]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "numbers", gone, came)
+        # A smaller number first, in the same unit, makes a range.
+        self.assertSame("It costs $5 -$10.", "It costs $5-$10.")
+
+    def test_stray_mark_does_not_steal_a_quote(self):
+        self.assertChange('A 12" screen.\nShe said "it is fine" there.', 'A 12" screen.\nShe said "it is bad" there.',
+                          "quotes", ["it is fine"], ["it is bad"])
+        self.assertChange('- A 27" monitor\n- He said "ship it now" today', '- A 27" monitor\n- He said "ship it later" today',
+                          "quotes", ["ship it now"], ["ship it later"])
+        self.assertSame('He said "this is a long quote that\nwraps". Then he left.',
+                        'He said "this is a long quote that wraps". Then he left.')
+        self.assertSame('> She said "wait\n> for it" then.', '> She said "wait for it" then.')
+
+    def test_quote_with_code_or_link_matches_itself(self):
+        for text in ('He said "run `make` now" today.', 'He said "see https://example.org now" today.'):
+            with self.subTest(text=text):
+                self.assertSame(text, text)
+        res = bp.compare('He said "run `make` now" today.', 'He said "run `make test` now" today.')
+        self.assertEqual((res["missing"]["quotes"], res["added"]["quotes"]), (["run `make` now"], ["run `make test` now"]))
+
+    def test_month_word_in_a_name(self):
+        self.assertChange("We met Jan Smith.", "We met Jane Smith.", "names", ["Jan Smith"], ["Jane Smith"])
+        self.assertChange("Ask Jan.", "Ask Petr.", "names", ["Jan"], ["Petr"])
+        self.assertChange("Email Jan Kowalski today.", "Email Kowalski today.", "names", ["Jan Kowalski"], None)
+        self.assertChange("Ask June about it.", "Ask her about it.", "names", ["June"], None)
+        self.assertChange("We spoke to Brian May about it.", "We spoke to Brian about it.", "names", ["Brian May"], None)
+        self.assertChange("Ask April Jones.", "Ask June Jones.", "names", ["April Jones"], ["June Jones"])
+        self.assertSame("March forward with us.", "Go forward with us.")
+
+    def test_month_in_a_date_context(self):
+        self.assertChange("We met in May and June.", "We met in June.", "dates", ["May"], None)
+        self.assertChange("The deadline is mid-March.", "The deadline is mid-April.", "dates", ["March"], ["April"])
+        self.assertChange("- May: launch\n- June: test", "- June: test", "dates", ["May"], None)
+        self.assertChange("Sales. May was strong.", "Sales. June was strong.", "dates", ["May"], ["June"])
+        self.assertChange("It ships in March. Teams march on.", "It ships soon. Teams march on.", "dates", ["March"], None)
+
+    def test_context_front_matter_counts(self):
+        brief = "---\ntitle: Launch\nprice: $49\n---\n\nNotes for the email."
+        self.assertSame("Notes.", "Notes. It costs $49.", context=brief)
+
+    def test_capitalised_word_before_a_decimal_is_not_a_version(self):
+        for old, new in [("Rated 4.0 stars.", "Rated 4 stars."), ("Approximately 2.50 points.", "Approximately 2.5 points."),
+                         ("You need a GPA 3.50 or higher.", "You need a GPA 3.5 or higher."),
+                         ("EPS 2.50 this year.", "EPS 2.5 this year."), ("Acme 2.50 per share.", "Acme 2.5 per share."),
+                         ("Revenue in Germany 2.5 points.", "Revenue in Germany 2.50 points."),
+                         ("We have 2.5 and 2.50 here.", "Acme 2.50 too.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Install Python 3.1 today.", "Install Python (3.10) today.", "numbers", ["3.1"], ["3.10"])
+        self.assertChange("Python 3.10 is out.", "Python 3.1 is out.", "numbers", ["3.10"], ["3.1"])
+
+    def test_v_prefix_is_the_same_version(self):
+        self.assertSame("Install 3.10.2 first.", "Install v3.10.2 first.")
+        self.assertChange("Install 3.10.2 first.", "Install v3.10.3 first.", "versions", ["3.10.2"], ["v3.10.3"])
+
+    def test_one_with_a_unit_is_a_fact(self):
+        self.assertChange("The warranty lasts one year.", "The warranty lasts one month.", "numbers",
+                          ["one year"], ["one month"])
+        self.assertChange("Refunds take one week.", "Refunds take a while.", "numbers", ["one week"], None)
+        self.assertSame("One day, we shipped it.", "Eventually we shipped it.")
+
+    def test_day_of_a_date_is_not_a_plain_number(self):
+        self.assertChange("We had 12 staff on 12 May.", "We had staff on 12 May.", "numbers", ["12"], None)
+        self.assertChange("Launch on 4 March.", "Launch on 4 March with 4 engineers.", "numbers", None, ["4"])
+        # A year is the same number in a date or out of one.
+        self.assertChange("In 2025 we grew.", "We grew in March 2025.", "dates", None, ["March 2025"])
+
+    def test_bits_and_bytes(self):
+        for old, new in [("It has 100Mbps.", "It has 100MBps."), ("It has 100Gb.", "It has 100GB."),
+                         ("It has 100Mbps.", "It has 100Gbps.")]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "numbers", [old[7:-1]], [new[7:-1]])
+
+    def test_time_without_am_or_pm_may_be_two_numbers(self):
+        self.assertSame("The score was 2:15.", "The score was 2 to 15.")
+        self.assertSame("Read John 3:16 now.", "Read John 3, verse 16 now.")
+        self.assertChange("Meet at 9:30.", "Meet at 9:45.", "numbers", ["9:30"], ["9:45"])
+
+    def test_hyphenated_units(self):
+        self.assertChange("A 7-day trial.", "A 7-week trial.", "numbers", ["7-day"], ["7-week"])
+        self.assertChange("A 30-day trial.", "A 30-minute trial.", "numbers", ["30-day"], ["30-minute"])
+        self.assertSame("A seven-day trial.", "A 7-day trial.")
+
+    def test_same_number_written_twice_keeps_every_form(self):
+        self.assertChange("Meet at 10am.", "Meet at 10.", "numbers", ["10am"], None, context="Call at 10:00.")
+
+    def test_names_that_open_a_block_quote_or_task(self):
+        self.assertChange("> Sarah Jones wrote this.", "> Priya Shah wrote this.", "names", ["Sarah Jones"], ["Priya Shah"])
+        self.assertSame("Eventually Sarah shipped it.", "Sarah shipped it eventually.")
+        self.assertSame("Sarah shipped it eventually.", "Eventually Sarah shipped it.")
+        # Trade-off: a single first word is not a name, so this is not seen.
+        self.assertSame("- [ ] Sarah sends the deck.", "- [ ] Priya sends the deck.")
+
+    def test_symbols_are_not_names(self):
+        self.assertSame("Δt is small.", "The step is small.")
+        self.assertSame("We set Δt to 5.", "We set the step to 5.")
+        self.assertChange("Ask Иван about it.", "Ask him about it.", "names", ["Иван"], None)
+
+    def test_link_query_fragment_and_slash(self):
+        # A link keeps the same link with a query or fragment added; the
+        # link as written with the query is still new, or lost.
+        self.assertChange("Read https://x.org/a now.", "Read https://x.org/a?utm_source=y now.", "links",
+                          None, ["https://x.org/a?utm_source=y"])
+        self.assertChange("Read https://x.org/a?utm_source=y now.", "Read https://x.org/a now.", "links",
+                          ["https://x.org/a?utm_source=y"], None)
+        self.assertSame("See https://x.org/a/.", "See https://x.org/a.")
+        # main read the closing bracket and full stop as part of the link.
+        self.assertSame("See (https://example.org/a).", "See https://example.org/a.")
+
+    def test_recorded_trade_offs(self):
+        # "one" alone is not a fact, so losing it is not reported.
+        self.assertSame("Only one user complained.", "Users complained.")
+        # "march" in lower case is a verb, so it does not keep the month.
+        self.assertChange("Ship in March.", "We march on.", "dates", ["March"], None)
+
+    def test_many_distinct_facts_are_fast(self):
+        import time
+
+        months = ["January", "March", "June", "October"]
+        texts = {
+            "links": "\n\n".join("See https://example.org/p%d/q now." % i for i in range(6000)),
+            "versions": "\n\n".join("Use v%d.%d.%d here." % (i // 100, i % 100, i % 7) for i in range(6000)),
+            "dates": "\n\n".join("It ships on %d %s %d." % (i % 28 + 1, months[i % 4], 1000 + i) for i in range(6000)),
+            "names": "\n\n".join("We asked %s about it." % self._name(i) for i in range(6000)),
+        }
+        for kind, text in texts.items():
+            with self.subTest(kind=kind):
+                a, raw = bp.anchors(text), bp._fact_text(text)
+                start = time.perf_counter()
+                self.assertEqual(bp._diff_anchors(a, a, raw), {})
+                self.assertLess(time.perf_counter() - start, 2.0)
+
+    @staticmethod
+    def _name(i):
+        """A distinct two-word name for each i: "Baca Dedo"."""
+        syl = ["".join("bcdfghklmn"[int(c)] + "aeiou"[int(c) % 5] for c in s).capitalize() for s in ("%04d" % i, "%04d" % (9999 - i))]
+        return " ".join(syl)
+
+    def test_v_and_a_bare_number_are_not_one_version(self):
+        self.assertChange("Use v2.\n\n1. Install.\n2. Run.", "Use v3.\n\n1. Install.\n2. Run.", "versions", ["v2"], ["v3"])
+        self.assertChange("Use API v3 with 3 workers.", "Use API v4 with 3 workers.", "versions", ["v3"], ["v4"])
+        self.assertSame("Install 3.10.2 now.", "Install v3.10.2 now.")
+        self.assertNotIn("versions", bp.compare("Use v3.1 now.", "Use 3.1 now.")["missing"])
+
+    def test_labels_and_sign_offs_are_not_names(self):
+        for old, new in [("Thanks for the help.\n\nKind Regards,\nSam", "Thanks for the help.\n\nCheers,\nSam"),
+                         ("- **Action Items:** send the deck.", "- Send the deck."),
+                         ("Quick Update: the API is live.", "The API is live.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        # A comma with more text after it is not a sign-off, and a greeting
+        # still names whoever it greets.
+        self.assertChange("Sarah Jones, our lead, shipped.", "Priya Shah, our lead, shipped.", "names",
+                          ["Sarah Jones"], ["Priya Shah"])
+        self.assertChange("Hi Sam,\n\nThanks for it.", "Hi Priya,\n\nThanks for it.", "names", ["Sam"], ["Priya"])
+
+    def test_one_and_a_unit_in_an_idiom(self):
+        for old, new in [("We will get there one day.", "We will get there eventually."),
+                         ("Give me one minute to check.", "Give me a moment to check.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("Sign a one-year contract.", "Sign a contract.", "numbers", ["one-year"], None)
+        self.assertChange("It is valid for one year.", "It is valid for a while.", "numbers", ["one year"], None)
+
+    def test_one_and_a_unit_outside_an_idiom_is_a_fact(self):
+        for old, new, gone in [("The warranty is one year.", "The warranty is lifetime.", "one year"),
+                               ("Refunds take up to one week.", "Refunds are fast.", "one week"),
+                               ("Uptime fell by one percent.", "Uptime fell.", "one percent"),
+                               ("The trial lasts one day.", "The trial is short.", "one day")]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "numbers", [gone], None)
+
+    def test_name_before_a_colon_or_comma_is_still_a_name(self):
+        for old, new, gone, came in [
+            ("Sam Jones: please review.", "Priya Patel: please review.", "Sam Jones", "Priya Patel"),
+            ("- **Sam Jones:** owns the deploy.", "- **Priya Patel:** owns the deploy.", "Sam Jones", "Priya Patel"),
+            ("Acme Corp: Q3 results are in.", "Globex Inc: Q3 results are in.", "Acme Corp", "Globex Inc"),
+            ("Sarah Jones, Bob Smith.", "Ann Lee, Bob Smith.", "Sarah Jones", "Ann Lee"),
+            ("Sam Jones, CEO", "Priya Patel, CEO", "Sam Jones", "Priya Patel"),
+            ("Thanks to everyone.\n\nSarah Jones,\nAcme Corp", "Thanks to everyone.\n\nPriya Patel,\nAcme Corp",
+             "Sarah Jones", "Priya Patel"),
+        ]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "names", [gone], [came])
+        self.assertSame("Kind Regards,\nSam Jones\nHead of Ops", "Best wishes,\nSam Jones\nHead of Ops")
+
+    def test_month_that_only_moves_keeps_the_run(self):
+        for old, new in [("## March Sales Report\n\nX.", "## Sales report for March\n\nX."),
+                         ("## March Sales Report\n\nX.", "## Sales Report: March\n\nX."),
+                         ("## May Release Notes\n\nX.", "## Release Notes (May)\n\nX."),
+                         ("March Update: we shipped.", "Update for March: we shipped."),
+                         ("January Acme Corp revenue rose.", "Acme Corp revenue rose in January.")]:
+            with self.subTest(old=old, new=new):
+                self.assertSame(old, new)
+        self.assertChange("March Update: we shipped.", "April Update: we shipped.", "names", ["March Update"], ["April Update"])
+
+    def test_wrapped_quote_closes_before_an_ellipsis(self):
+        res = bp.compare('He said "we will ship the build\non Friday!"... then left.',
+                         'He said "we will ship the build\non Monday!"... then left.')
+        self.assertEqual((res["missing"]["quotes"], res["added"]["quotes"]),
+                         (["we will ship the build on Friday!"], ["we will ship the build on Monday!"]))
+        self.assertEqual(bp.anchors('She typed "..." and left.')["quotes"], [])
+
+    def test_greeting_to_a_group_is_not_a_name(self):
+        for old, new in [("Hi Team,\n\nThe build is green.", "Hi everyone,\n\nThe build is green."),
+                         ("Hello World,\n\nThe build is green.", "Hi all,\n\nThe build is green."),
+                         ("Dear Sir,\n\nThe build is green.", "Hello,\n\nThe build is green.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+
+    def test_quote_that_opens_with_a_spaced_ellipsis(self):
+        for old, new, gone, came in [
+            ('The memo said "... and then the build failed" yesterday.',
+             'The memo said "... and then the build passed" yesterday.',
+             "... and then the build failed", "... and then the build passed"),
+            ('"... the results were inconclusive," the report said.', '"... the results were clear," the report said.',
+             "... the results were inconclusive,", "... the results were clear,"),
+        ]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "quotes", [gone], [came])
+        self.assertEqual(bp.anchors('She typed "..." and left.')["quotes"], [])
+
+    def test_version_number_has_its_own_key(self):
+        for old, new, gone, came in [("Version 2 runs on 2 servers.", "v2 runs on several servers.", ["2"], None),
+                                     ("We ship v2 next week.", "We ship version 2 to 2 regions next week.", None, ["2"]),
+                                     ("We had 2 users. Use v2.", "Use v2.", ["2"], None)]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "numbers", gone, came)
+
+    def test_a_and_one_with_a_unit_are_the_same(self):
+        for old, new in [("I spent one hour on the report.", "I spent an hour on the report."),
+                         ("The warranty is one year.", "The warranty is a year."),
+                         ("We need one week to finish.", "We need a week to finish."),
+                         ("The warranty is a year.", "The warranty is one year."),
+                         ("Hold on one second, I will check.", "Hold on, I will check."),
+                         ("One second, I will check.", "Let me check."),
+                         ("One minute, please.", "Please wait.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertChange("The warranty is one year.", "The warranty is two years.", "numbers", ["one year"], ["two years"])
+        self.assertChange("The warranty is one year.", "The warranty is an hour.", "numbers", ["one year"], None)
+        # "a year" keeps only a 1 with that unit, not a plain "1".
+        self.assertChange("We have 1 server.", "We have servers. It runs for a year.", "numbers", ["1"], None)
+
+    def test_version_word_keeps_a_v_version(self):
+        self.assertSame("Use v2 of the API.", "Use version 2 of the API.")
+        self.assertSame("Use version 2 of the API.", "Use v2 of the API.")
+        self.assertChange("We had 2 users. Use v2.", "Use v2.", "numbers", ["2"], None)
+
+    def test_line_break_is_not_a_range(self):
+        self.assertChange("Step 1\n-5 points for late work.", "Step 1\n5 points for late work.", "numbers", ["-5"], ["5"])
+
+    def test_time_does_not_keep_an_unrelated_number(self):
+        self.assertChange("We had 9 users. Meet at 9:45.", "Meet at 9:45.", "numbers", ["9"], None)
+        self.assertChange("We had 10 users. Meet at 10:00.", "Meet at 10:00.", "numbers", ["10"], None)
+
+    def test_month_and_a_capitalised_word_at_the_start(self):
+        for old, new in [("- March Update: shipped export.", "- April Update: shipped export."),
+                         ("## March Update", "## April Update"),
+                         ("March Revenue rose 5%.", "April Revenue rose 5%.")]:
+            with self.subTest(old=old):
+                res = bp.compare(old, new)
+                self.assertTrue(res["missing"] and res["added"], res)
+        self.assertSame("## March Update\n\nX.", "## March update\n\nX.")
+
+    def test_quote_that_opens_with_an_ellipsis(self):
+        self.assertChange('She said "...and then we left" quietly.', "She said nothing quietly.", "quotes",
+                          ["...and then we left"], None)
+
     def test_voice_drift(self):
         casual = (
             "I think we're probably fine to ship on Friday. I'll check the logs again tonight, "
