@@ -103,7 +103,7 @@ def main() -> int:
         print("  %-28s %4d (%.1f%%)" % (note, count, 100 * count / max(n_chunks, 1)))
     print()
     print("Sentence CV   p1 %.2f  p5 %.2f  p50 %.2f   (note below %.2f)" % (pct(cv, 0.01), pct(cv, 0.05), pct(cv, 0.5), bp.SENTENCE_CV_NOTE))
-    print("Em dashes/1k  p50 %.1f  p90 %.1f  p95 %.1f   (note at %d)" % (pct(dashes, 0.5), pct(dashes, 0.9), pct(dashes, 0.95), bp.DASH_NOTE_PER_1000))
+    print("Dashes/1k     p50 %.1f  p90 %.1f  p95 %.1f   (note at %d)" % (pct(dashes, 0.5), pct(dashes, 0.9), pct(dashes, 0.95), bp.DASH_NOTE_PER_1000))
     print("Tricolons/1k  p50 %.1f  p95 %.1f  p99 %.1f   (note at %d)" % (pct(tricolons, 0.5), pct(tricolons, 0.95), pct(tricolons, 0.99), bp.TRICOLON_NOTE_PER_1000))
     return 0
 
