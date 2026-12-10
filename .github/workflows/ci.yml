@@ -46,7 +46,8 @@ jobs:
   # The release tests read the workflows with a small YAML parser of their
   # own. This job checks that parser against PyYAML on every YAML file in the
   # repo, so a parser bug cannot hide a broken release gate. The other jobs
-  # skip that test, because the tests have no dependencies.
+  # skip that test, because the tests have no dependencies. Release calls this
+  # workflow too, so a PyPI outage fails the release gate; re-run the job.
   yaml-parser:
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -27,7 +27,7 @@ class _Yaml:
     have no dependencies."""
 
     BLOCK = re.compile(r"^[|>]-?$")
-    KEY = re.compile(r"^([^\s#'\"\[\]{}&*!|>%@`,?:-][^:]*?):(?:\s+(.*))?$")
+    KEY = re.compile(r"^([^\s#'\"\[\]{}&*!|>%@`,?:-](?:[^:#]|(?<!\s)#)*?):(?:\s+(.*))?$")
     INT = re.compile(r"-?(?:0|[1-9][0-9]*)")
     # Plain scalars that YAML 1.1 (PyYAML) or 1.2 (GitHub) can read as a
     # bool, null, number, date or time, other than the forms above.
@@ -296,7 +296,7 @@ CHECKOUT = r"^actions/checkout@[0-9a-f]{40}$"
 def version_lines(text, version):
     """The lines of text that hold version, other than action pin comments
     and dependency pins such as fonttools==4.69.1."""
-    pattern = re.compile(r"(?<![\d.@])(?<!==)%s(?!\.?\d)" % re.escape(version))
+    pattern = re.compile(r"(?<![\d.])(?<!==)%s(?!\.?\d)" % re.escape(version))
     out = []
     for line in text.splitlines():
         pin = PIN.match(line)
@@ -463,11 +463,12 @@ class TestRelease(unittest.TestCase):
             "fonttools==9999.0.0",
             "  - uses: org/action@%s # v9999.0.0" % ("a" * 40),
             "  - uses: org/action@v9999.0.0",
+            "plugin install blue-pencil@9999.0.0",
             "19999.0.0 9999.0.01 9999.0.0.1 0.9999.0.0",
         ])
         self.assertEqual(
             version_lines(text, "9999.0.0"),
-            ["see v9999.0.0.", "version: 9999.0.0", "a 9999.0.0 b 9999.0.0", "a 9999.0.0 b 9999.0.0", "  - uses: org/action@v9999.0.0"],
+            ["see v9999.0.0.", "version: 9999.0.0", "a 9999.0.0 b 9999.0.0", "a 9999.0.0 b 9999.0.0", "  - uses: org/action@v9999.0.0", "plugin install blue-pencil@9999.0.0"],
         )
 
     PERMISSIONS = {
@@ -536,6 +537,7 @@ class TestRelease(unittest.TestCase):
         self.assertIs(test["strategy"]["fail-fast"], False)
         actions = [s for s in test["steps"] if "run" not in s]
         self.assertEqual([s["uses"].partition("@")[0] for s in actions], ["actions/checkout", "actions/setup-python"])
+        self.assertEqual(actions[0], {"uses": actions[0]["uses"], "with": {"persist-credentials": False}})
         self.assertEqual(actions[1], {"uses": actions[1]["uses"], "with": {"python-version": "${{ matrix.python-version }}"}})
         self.assertEqual([s for s in test["steps"] if "run" in s], [
             {"name": "Unit and repo tests", "run": "python -m unittest discover -s tests -v"},
@@ -547,7 +549,8 @@ class TestRelease(unittest.TestCase):
         self.assertEqual(set(yaml_job), {"runs-on", "timeout-minutes", "steps"})
         actions = [s for s in yaml_job["steps"] if "run" not in s]
         self.assertEqual([s["uses"].partition("@")[0] for s in actions], ["actions/checkout", "actions/setup-python"])
-        self.assertEqual(set(actions[1]), {"uses", "with"})
+        self.assertEqual(actions[0], {"uses": actions[0]["uses"], "with": {"persist-credentials": False}})
+        self.assertEqual(actions[1], {"uses": actions[1]["uses"], "with": {"python-version": "3.13"}})
         install, check = [s for s in yaml_job["steps"] if "run" in s]
         self.assertEqual(set(install), {"name", "run"})
         self.assertRegex(install["run"], r"^python -m pip install --only-binary pyyaml pyyaml==\d+\.\d+\.\d+$")
@@ -719,6 +722,7 @@ list:
             "a: &anchor 1",
             "a: [1, 2",
             "a: 'open",
+            "x # y: z",
             "just text",
             # Plain scalars that YAML reads as another type.
             "a: 3.10",
