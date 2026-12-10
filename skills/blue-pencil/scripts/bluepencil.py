@@ -17,7 +17,9 @@ compare --context FILE names other source material, such as the brief or
 the notes for a draft, so that facts from it do not count as new.
 
 Exit codes: 0 when the command ran, 1 when --fail-on found something, and 2
-for bad usage or a file that cannot be read.
+for bad usage or a file that cannot be read. When the reader closes the
+output early, as in "scan FILE | head", the script stops writing quietly and
+keeps the same exit code.
 
 The script reports. It does not decide. A pattern hit is a place to look,
 not a reason to edit: references/patterns.md says when each pattern matters
@@ -29,8 +31,10 @@ from __future__ import annotations
 import argparse
 import bisect
 import decimal
+import errno
 import json
 import math
+import os
 import re
 import statistics
 import sys
@@ -50,7 +54,9 @@ CLUSTER_MIN_IDS = 3
 # words) reach 95 to 99 times in 100, so a note on ordinary human prose is rare.
 SENTENCE_CV_NOTE = 0.3  # human 1st percentile: 0.38
 TRICOLON_NOTE_PER_1000 = 16  # human 95th percentile: 16
-DASH_NOTE_PER_1000 = 9  # human 95th percentile: 8.8
+# Dashes count "—" and a double hyphen used as one ("word--word"), which is
+# how the corpus writes most of its dashes.
+DASH_NOTE_PER_1000 = 19  # human 95th percentile: 18.7
 
 # ---------------------------------------------------------------------------
 # Rules. Each ID matches a heading in references/patterns.md, and
@@ -76,6 +82,37 @@ def _words(*phrases: str) -> str:
         parts.append(esc)
     return r"(?<![\w-])(?:" + "|".join(parts) + r")(?![\w-])"
 
+
+# Where a sentence starts: at the start of a line or a list item, or after a
+# full stop, question mark or exclamation mark, one or two spaces, and maybe a
+# closing quote or bracket. Python needs a fixed width in each look-behind, so
+# each form is its own look-behind. The first check is cheap: all but "^" need
+# a space before the match.
+_SENT_START = (
+    r"(?:^|(?<=\s)(?:"
+    + "|".join(
+        [r"(?<=[.!?]%s%s)" % (close, space) for close in ("", "[\"'”’)]") for space in (r"\s", r"\s\s")]
+        + [
+            r"(?<=^%s%s[ \t])" % (indent, mark)
+            for indent in ("", "  ", "    ", r"\t")
+            for mark in (r"[-*+]", r"\d[.)]", r"\d\d[.)]")
+        ]
+    )
+    + "))"
+)
+
+# Words that start a template placeholder such as [Your Name]. A placeholder
+# can also be in capitals, [YOUR NAME], or in lower case when it starts with
+# "your" or "insert" and has more words, [your name]. A lower-case single
+# word, such as [link], is too often a link label to count.
+_PLACEHOLDER_WORDS = (
+    "Your", "Insert", "Company", "Recipient", "Client", "Customer", "First", "Last", "Date", "Name",
+    "Title", "Position", "Link", "URL", "Product", "Phone", "Email", "Address",
+)
+_PLACEHOLDER = (
+    r"\[(?:(?:%s)(?:\s+[A-Za-z']+){0,4}|(?:%s)(?:\s+[A-Z']+){0,4}|(?:your|insert)(?:\s+[a-z']+){1,4})\]"
+    % ("|".join(_PLACEHOLDER_WORDS), "|".join(w.upper() for w in _PLACEHOLDER_WORDS))
+)
 
 # What a chat assistant offers to do next. "Would you like me to" plus one of
 # these is A4; plus anything else ("bring the projector") is a person.
@@ -151,12 +188,12 @@ ARTEFACT_RULES = [
     Rule(
         "A5",
         "unfilled template placeholder",
-        r"\[(?:Your|Insert|Company|Recipient|Client|Customer|First|Last|Date|Name|Title|Position|Link|URL|Product|Phone|Email|Address)"
-        r"(?:\s+[A-Za-z']+){0,4}\]"
+        _PLACEHOLDER
         # Not link text: [Email](mailto:...) or [Email][1]. A link to
         # nowhere, [Insert link](#), is still a placeholder. scan() skips a
-        # link definition, [Email]: https://..., because URLs are blanked.
-        r"(?!\((?!#?\))|\[(?:[^\]\nA-Z][^\]\n]*)?\])"
+        # link definition, [Email]: https://..., and a reference link whose
+        # label the text defines, such as [Product guide][Guide].
+        + r"(?!\((?!#?\))|\[(?:[^\]\nA-Z][^\]\n]*)?\])"
         r"|\b\d{4}-[xX]{2}-[xX]{2}\b|\b[xX]{2}/[xX]{2}/\d{2,4}\b",
         0,
     ),
@@ -193,6 +230,17 @@ ZERO_WIDTH = {
     "﻿": "ZERO WIDTH NO-BREAK SPACE",
     "­": "SOFT HYPHEN",
 }
+# Bidirectional controls. The marks (LRM, RLM, ALM) are normal in right-to-left
+# text, so they count only on a line with no right-to-left letters. The
+# embeddings, overrides and isolates can make code or text read differently
+# from how it displays, so they always count.
+BIDI_MARKS = "\u200e\u200f\u061c"
+BIDI_CONTROLS = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+# Tag characters (U+E0000 to U+E007F) are invisible and can carry hidden ASCII
+# text. The only correct use is in a subdivision flag such as England's: a
+# waving black flag, tag letters, then CANCEL TAG.
+TAG_FIRST, TAG_LAST, TAG_CANCEL = 0xE0000, 0xE007F, "\U000E007F"
+FLAG_BASE = "\U0001F3F4"
 
 PATTERN_RULES = [
     # Content
@@ -356,7 +404,7 @@ PATTERN_RULES = [
     Rule(
         "W7",
         "posture adverb",
-        r"(?:^|(?<=[.!?]\s)|(?<=[.!?]\s\s))(?:Interestingly|Importantly|Crucially|Notably|Fundamentally|Undeniably|Inevitably),",
+        _SENT_START + r"(?:Interestingly|Importantly|Crucially|Notably|Fundamentally|Undeniably|Inevitably),",
         re.MULTILINE,
     ),
     Rule(
@@ -459,7 +507,8 @@ PATTERN_RULES = [
     Rule(
         "S4",
         "throat-clearing or stock opener",
-        r"(?:^|(?<=[.!?]\s))(?:"
+        _SENT_START
+        + r"(?:"
         + "|".join(
             [
                 r"Here['’]s the thing",
@@ -498,13 +547,16 @@ PATTERN_RULES = [
     Rule(
         "S8",
         "summary closer",
-        r"(?:^|(?<=[.!?]\s))(?:In conclusion|To summari[sz]e|In summary|To sum up|All in all|At the end of the day|Overall,|Ultimately,)",
+        _SENT_START + r"(?:In conclusion|To summari[sz]e|In summary|To sum up|All in all|At the end of the day|Overall,|Ultimately,)",
         re.IGNORECASE | re.MULTILINE,
     ),
     Rule(
         "S2",
         "negative listing",
-        r"(?:^|(?<=\s))(?:(?:No|Not)\s+[\w'-]+(?:\s+[\w'-]+)?\.\s+){2,}(?:Just|Only)?\b"
+        # Two or more "No X." in a row, maybe then "Just" or "Only"; the
+        # last one can end the text or the paragraph.
+        r"(?:^|(?<=\s))(?:No|Not)\s+[\w'-]+(?:\s+[\w'-]+)?\."
+        r"(?:\s+(?:No|Not)\s+[\w'-]+(?:\s+[\w'-]+)?\.)+(?:\s+(?:Just|Only)\b)?"
         r"|\bNo\s+[\w-]+,\s+no\s+[\w-]+,\s+(?:no\s+[\w-]+,\s+)?just\b",
         re.MULTILINE,
     ),
@@ -518,20 +570,21 @@ PATTERN_RULES = [
     Rule(
         "S7",
         "staged candour",
-        r"(?:^|(?<=[.!?]\s))(?:Honestly|Frankly|Truthfully|Real talk|Candidly)[?:]"
+        _SENT_START + r"(?:Honestly|Frankly|Truthfully|Real talk|Candidly)[?:]"
         r"|\b(?:I['’]ll be honest(?: with you)?|to be (?:completely |totally )?honest|let['’]s be real)\b",
         re.IGNORECASE | re.MULTILINE,
     ),
     Rule(
         "S5",
         "rhetorical self-answer",
-        r"(?:^|(?<=[.!?]\s))(?:The|Their|My|Our|Your)\s+(?:\w+\s+){0,2}?(?:result|kicker|catch|twist|answer|secret|reason|truth|problem|best\s+part|good\s+news|bad\s+news|takeaway)\?\s",
+        _SENT_START
+        + r"(?:The|Their|My|Our|Your)\s+(?:\w+\s+){0,2}?(?:result|kicker|catch|twist|answer|secret|reason|truth|problem|best\s+part|good\s+news|bad\s+news|takeaway)\?(?!\S)",
         re.IGNORECASE | re.MULTILINE,
     ),
     Rule(
         "S12",
         "signposting transition",
-        r"(?:^|(?<=[.!?]\s))(?:Moreover|Furthermore|Additionally|Subsequently|That being said|With that in mind|In essence|Firstly|Secondly|Thirdly|Lastly)\b",
+        _SENT_START + r"(?:Moreover|Furthermore|Additionally|Subsequently|That being said|With that in mind|In essence|Firstly|Secondly|Thirdly|Lastly)\b",
         re.MULTILINE,
     ),
     Rule(
@@ -599,22 +652,22 @@ PATTERN_RULES = [
     Rule(
         "F1",
         "bold-label bullet",
-        r"^\s*(?:[-*+]|\d+[.)])\s+\*\*[^*\n]{1,40}?(?::\*\*|\*\*:)",
+        r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\*\*[^*\n]{1,40}?(?::\*\*|\*\*:)",
         re.MULTILINE,
     ),
     Rule(
         "F3",
         "teaser or stock heading",
-        r"^#{1,6}\s+(?:The\s+(?:Hidden|Real|Secret|Quiet|Silent|True|Untold)\s+\w+"
-        r"|Why\s+.{3,40}\s+Matters\s*$"
-        r"|.{0,40}\b(?:and|&)\s+(?:Recognition|Opportunities|Challenges|Legacy|Impact|Beyond|Future\s+Outlook)\s*$"
-        r"|(?:Future\s+Outlook|Key\s+Takeaways|Final\s+Thoughts|Conclusion)\s*$)",
+        r"^#{1,6}[ \t]+(?:The[ \t]+(?:Hidden|Real|Secret|Quiet|Silent|True|Untold)[ \t]+\w+"
+        r"|Why[ \t]+.{3,40}[ \t]+Matters[ \t]*$"
+        r"|.{0,40}\b(?:and|&)[ \t]+(?:Recognition|Opportunities|Challenges|Legacy|Impact|Beyond|Future[ \t]+Outlook)[ \t]*$"
+        r"|(?:Future[ \t]+Outlook|Key[ \t]+Takeaways|Final[ \t]+Thoughts|Conclusion)[ \t]*$)",
         re.IGNORECASE | re.MULTILINE,
     ),
     Rule(
         "F5",
         "emoji as bullet or heading marker",
-        r"^\s*(?:#{1,6}\s+|[-*+]\s+)?[\U0001F300-\U0001FAFF☀-➿✅❌⭐]",
+        r"^[ \t]*(?:#{1,6}[ \t]+|[-*+][ \t]+)?[\U0001F300-\U0001FAFF☀-➿✅❌⭐]",
         re.MULTILINE,
     ),
     Rule(
@@ -688,7 +741,7 @@ def prepare(text: str, keep_quotes: bool = False) -> Prepared:
     are quoted text (often the "before" side of an example), so they are
     left out unless keep_quotes is set.
     """
-    text = text.replace("\r\n", "\n")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     if text.startswith("\ufeff"):
         text = text[1:]
     out = []
@@ -731,8 +784,9 @@ def prepare(text: str, keep_quotes: bool = False) -> Prepared:
             continue
         out.append(line)
     prose = "\n".join(out)
-    prose = _HTML_COMMENT_RE.sub(lambda m: _blank(m.group(0)), prose)
+    # Inline code first: `<!--` in code does not open a comment.
     prose = _INLINE_CODE_RE.sub(lambda m: _blank(m.group(0)), prose)
+    prose = _HTML_COMMENT_RE.sub(lambda m: _blank(m.group(0)), prose)
     prose = _URL_RE.sub(lambda m: _blank(m.group(0)), prose)
     return Prepared(
         raw=text,
@@ -743,17 +797,41 @@ def prepare(text: str, keep_quotes: bool = False) -> Prepared:
     )
 
 
+# The start offset of each line of the last text that line_col saw, so that a
+# scan with many hits does not count newlines from the start for each one.
+_LINE_STARTS = [None, [0]]
+
+
 def line_col(text: str, offset: int) -> tuple:
-    line = text.count("\n", 0, offset) + 1
-    col = offset - (text.rfind("\n", 0, offset) + 1) + 1
-    return line, col
+    if _LINE_STARTS[0] is not text:
+        _LINE_STARTS[:] = [text, [0] + [m.end() for m in re.finditer("\n", text)]]
+    starts = _LINE_STARTS[1]
+    i = bisect.bisect_right(starts, offset) - 1
+    return i + 1, offset - starts[i] + 1
 
 
 _WORD_RE = re.compile(r"[A-Za-zÀ-ɏ]+(?:['’][A-Za-z]+)*(?:-[A-Za-z]+)*|\d+(?:[.,]\d+)*")
-_ABBREV = {
-    "mr", "mrs", "ms", "dr", "prof", "st", "vs", "etc", "e.g", "i.e", "eg", "ie",
-    "inc", "ltd", "co", "jr", "sr", "fig", "no", "vol", "approx", "cf", "al",
-}
+# Abbreviations that never end a sentence.
+_ABBREV_ALWAYS = {"mr", "mrs", "ms", "dr", "prof", "vs", "e.g", "i.e", "eg", "ie", "fig", "vol", "approx", "cf"}
+# Abbreviations, and single capitals such as the J in "J. Smith", that also
+# end sentences ("We met at Acme Inc. Then we left.", "Plan B. Then C."). They
+# end one when the next word is a common way to start a sentence.
+_ABBREV_ENDS = {"st", "etc", "inc", "ltd", "co", "jr", "sr", "al"}
+# "No. 5" is an abbreviation, but "The answer was no. Eventually..." is not.
+_ABBREV_NUMBER = {"no"}
+_ABBREV = _ABBREV_ALWAYS | _ABBREV_ENDS | _ABBREV_NUMBER
+_SENT_OPENERS = set(
+    """a an the this that these those it its i we he she they you there then but and so or yet if when while
+    after before as in on at for with by from to of our my his her their your what why how who which where
+    some many most all each every no not now later still also however here today next first finally
+    eventually instead meanwhile soon once since until because although though""".split()
+)
+_LIST_MARK_RE = re.compile(r"(?:[-*+]|\d+[.)])\s+")
+_HEADING_RE = re.compile(r"[ \t]*#{1,6}(?:[ \t]|$)")
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?])[\"'”’)]*\s+")
+_SENT_TRAIL = ".!?\"'”’)"
+# The next word without opening quotes, cut at an apostrophe: "It's" -> "It".
+_NEXT_WORD_RE = re.compile(r"[\"'“‘(]*(\w*)")
 
 
 def words(text: str) -> list:
@@ -761,56 +839,87 @@ def words(text: str) -> list:
 
 
 def paragraphs(prose: str) -> list:
-    """(start_offset, text) for each block of prose, headings excluded."""
+    """(start_offset, text) for each block of prose, headings excluded.
+
+    A block is a run of lines that are not blank. Each line keeps its newline.
+    """
     out = []
-    for m in re.finditer(r"(?:[^\n]*\S[^\n]*(?:\n|$))+", prose):
-        block = m.group(0)
-        if block.lstrip().startswith("#"):
-            # A heading line, maybe followed by body lines.
-            first_nl = block.find("\n")
+    pos, start, block_end = 0, None, 0
+    for line in prose.split("\n"):
+        end = pos + len(line)
+        if line.strip():
+            if start is None:
+                start = pos
+            block_end = min(end + 1, len(prose))
+        elif start is not None:
+            out.append((start, prose[start:block_end]))
+            start = None
+        pos = end + 1
+    if start is not None:
+        out.append((start, prose[start:block_end]))
+    result = []
+    for start, block in out:
+        # A heading line (CommonMark: one to six #, then a space or the end
+        # of the line), maybe followed by body lines. "#1 customer" is prose.
+        first_nl = block.find("\n")
+        if _HEADING_RE.match(block, 0, first_nl if first_nl != -1 else len(block)):
             if first_nl == -1:
                 continue
             rest = block[first_nl + 1 :]
             if rest.strip():
-                out.append((m.start() + first_nl + 1, rest))
+                result.append((start + first_nl + 1, rest))
             continue
-        out.append((m.start(), block))
-    return out
+        result.append((start, block))
+    return result
 
 
 def sentences(prose: str) -> list:
     """Split prose into sentences. Headings and list items end a sentence."""
     out = []
     for _, para in paragraphs(prose):
-        units = []
+        units = []  # each unit is a list of lines: a list item or a run of text
         for line in para.split("\n"):
             s = line.strip()
             if not s or set(s) <= {"|", "-", ":", " "}:
                 continue
-            if re.match(r"^(?:[-*+]|\d+[.)])\s", s):
-                units.append(re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", s))
-            elif units and not re.match(r"^(?:[-*+]|\d+[.)])\s", line.strip()) and not units[-1].endswith(("\n",)):
-                units[-1] = units[-1] + " " + s
+            mark = _LIST_MARK_RE.match(s)
+            if mark:
+                units.append([s[mark.end() :]])
+            elif units:
+                units[-1].append(s)
             else:
-                units.append(s)
+                units.append([s])
         for unit in units:
-            buf = ""
-            tokens = re.split(r"(?<=[.!?])[\"'”’)]*\s+", unit)
-            for i, tok in enumerate(tokens):
-                buf = (buf + " " + tok).strip() if buf else tok
-                last = buf.rstrip(".!?\"'”’)").split()[-1:] or [""]
-                nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
-                if last[0].lower().rstrip(".") in _ABBREV or re.fullmatch(r"[A-Z]", last[0]):
-                    continue
-                # "9 a.m. on Monday": a full stop followed by a lowercase word
-                # does not end the sentence.
-                if nxt[:1].islower():
-                    continue
-                if words(buf):
-                    out.append(buf)
-                buf = ""
-            if buf and words(buf):
-                out.append(buf)
+            out.extend(_split_unit(" ".join(unit)))
+    return out
+
+
+def _split_unit(unit: str) -> list:
+    out = []
+    tokens = _SENT_SPLIT_RE.split(unit)
+    buf, last = [], ""
+    for i, tok in enumerate(tokens):
+        buf.append(tok)
+        tail = tok.rstrip(_SENT_TRAIL).split()
+        if tail:
+            last = tail[-1]
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if nxt:
+            key = last.lower().rstrip(".")
+            nxt_word = _NEXT_WORD_RE.match(nxt).group(1).lower()
+            if (
+                key in _ABBREV_ALWAYS
+                or (key in _ABBREV_NUMBER and nxt[:1].isdigit())
+                or ((key in _ABBREV_ENDS or re.fullmatch(r"[A-Z]", last)) and nxt_word not in _SENT_OPENERS)
+                # "9 a.m. on Monday": a full stop followed by a lowercase
+                # word does not end the sentence.
+                or nxt[:1].islower()
+            ):
+                continue
+        sent = " ".join(buf)
+        if words(sent):
+            out.append(sent)
+        buf = []
     return out
 
 
@@ -844,24 +953,51 @@ def _public(f: Finding) -> dict:
 
 def _hidden_chars(raw: str) -> list:
     found = []
+    tag_run_end = 0
+    rtl_lines = {}  # line start -> True when the line has right-to-left letters
     for i, ch in enumerate(raw):
         cp = ord(ch)
         name = None
-        if ch in ZERO_WIDTH:
+        if TAG_FIRST <= cp <= TAG_LAST:
+            # Report a run of tag characters once, not once for each letter.
+            if i < tag_run_end:
+                continue
+            end = i
+            while end < len(raw) and TAG_FIRST <= ord(raw[end]) <= TAG_LAST:
+                end += 1
+            tag_run_end = end
+            if i and raw[i - 1] == FLAG_BASE and raw[end - 1] == TAG_CANCEL:
+                continue
+            text = "U+%04X %s" % (cp, unicodedata.name(ch, "TAG CHARACTER"))
+            if end - i > 1:
+                text += " and %d more tag characters" % (end - i - 1)
+            found.append(_finding("A2", "hidden character", raw, i, text, "artefact", end))
+            continue
+        if ch in ZERO_WIDTH or ch in BIDI_MARKS:
             # A byte-order mark at the very start of a file is correct, and so
             # is a joiner that is not between two ASCII characters: emoji
             # sequences and scripts such as Persian and Devanagari need them.
+            # A bidi mark is correct on a line with right-to-left text.
             if ch == "\ufeff" and i == 0:
                 continue
-            if ch in "\u200d\u200c":
+            if ch in BIDI_MARKS:
+                start = raw.rfind("\n", 0, i) + 1
+                if start not in rtl_lines:
+                    end = raw.find("\n", i)
+                    line = raw[start : end if end != -1 else len(raw)]
+                    # RLM and ALM are right-to-left themselves, so skip the marks.
+                    rtl_lines[start] = any(unicodedata.bidirectional(c) in ("R", "AL") for c in line if c not in BIDI_MARKS)
+                if rtl_lines[start]:
+                    continue
+            elif ch in "\u200d\u200c":
                 prev = raw[i - 1] if i else ""
                 nxt = raw[i + 1] if i + 1 < len(raw) else ""
                 if not (prev.isascii() and nxt.isascii()):
                     continue
-            name = ZERO_WIDTH[ch]
+            name = ZERO_WIDTH.get(ch) or unicodedata.name(ch, "BIDI MARK")
         elif 0xE000 <= cp <= 0xF8FF:
             name = "PRIVATE USE U+%04X" % cp
-        elif ch in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069":
+        elif ch in BIDI_CONTROLS:
             name = unicodedata.name(ch, "BIDI CONTROL")
         if name:
             found.append(_finding("A2", "hidden character", raw, i, "U+%04X %s" % (cp, name), "artefact"))
@@ -873,7 +1009,7 @@ _SMALL_WORDS = {"a", "an", "the", "and", "or", "but", "nor", "of", "in", "on", "
 
 def _title_case_headings(prep: Prepared) -> list:
     found = []
-    for m in re.finditer(r"^#{1,6}\s+(.+)$", prep.prose, re.MULTILINE):
+    for m in re.finditer(r"^#{1,6}[ \t]+(.+)$", prep.prose, re.MULTILINE):
         ws = re.findall(r"[A-Za-z][\w'-]*", m.group(1))
         content = [w for w in ws[1:] if w.lower() not in _SMALL_WORDS]
         # Three or more capitalised words after the first, none of them
@@ -885,7 +1021,7 @@ def _title_case_headings(prep: Prepared) -> list:
 
 def _heading_echo(prep: Prepared) -> list:
     found = []
-    for m in re.finditer(r"^#{1,6}\s+(.+)\n+([^\n#][^\n]*)", prep.prose, re.MULTILINE):
+    for m in re.finditer(r"^#{1,6}[ \t]+(.+)\n+([^\n#][^\n]*)", prep.prose, re.MULTILINE):
         head, body = m.group(1).strip().lower(), m.group(2).strip()
         announce = re.match(r"(?i)(?:this|the following|in this)\s+(?:section|chapter|page|guide|part|article|post)\b", body)
         # "# Blue Pencil" then "Blue Pencil is a skill that..." defines the
@@ -901,9 +1037,21 @@ def _heading_echo(prep: Prepared) -> list:
 
 
 _EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\U0001F000-\U0001F2FF\u2600-\u27BF\u2B50\u2705\u274C]")
+# A match starts only at the start of a word, never inside "well-known" or
+# "it's": a start inside a long hyphenated run would rescan the whole run
+# from each hyphen, which is quadratic.
 _TRICOLON_RE = re.compile(
-    r"\b[\w'-]+(?:\s+[\w'-]+){0,3},\s+[\w'-]+(?:\s+[\w'-]+){0,3},?\s+(?:and|or)\s+[\w'-]+", re.IGNORECASE
+    r"(?<![\w'-])\b[\w'-]+(?:\s+[\w'-]+){0,3},\s+[\w'-]+(?:\s+[\w'-]+){0,3},?\s+(?:and|or)\s+[\w'-]+",
+    re.IGNORECASE,
 )
+# A dash: an em dash, or two hyphens used as one. Plain-text writers and old
+# books (most of the calibration corpus) write "word--word" or "word -- word".
+# Not "---" (a rule or table), an arrow ("-->", "<--"), or a command-line
+# option ("--verbose"). Code is already blanked, so most options are gone.
+_DASH_RE = re.compile(r"—|(?<![-<\s])--(?![->])|(?<!\S)--(?![->\w])")
+# A link reference definition, [label]: url. The label is matched without
+# case, as CommonMark does.
+_LINK_LABEL_RE = re.compile(r"^[ \t]{0,3}\[([^\]\n]+)\]:", re.MULTILINE)
 # Deliberate gaps a writer or editor left on purpose, such as
 # [churn figure needed]. These are not placeholders to flag.
 _LINK_DEF_RE = re.compile(r":[ \t]*(?:https?://|mailto:|<|/|#)")
@@ -975,17 +1123,20 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     # Block quotes are someone else's words, so they are skipped unless
     # --quotes is set. Hidden characters are searched everywhere, and tracking
     # parameters live in URLs, so they use the raw text.
+    link_labels = {_label_key(m.group(1)) for m in _LINK_LABEL_RE.finditer(prep.prose)}
     for rule in ARTEFACT_RULES:
         src = prep.raw if rule.id == "A3" else prep.prose
         for m in re.finditer(rule.pattern, src, rule.flags):
             if rule.id == "A5" and (
-                _GAP_RE.fullmatch(m.group(0)) or _LINK_DEF_RE.match(prep.raw, m.end())
+                _GAP_RE.fullmatch(m.group(0))
+                or _LINK_DEF_RE.match(prep.raw, m.end())
+                or _is_reference_link(m, src, link_labels)
             ):
                 continue
             findings.append(_finding(rule.id, rule.name, prep.raw, m.start(), m.group(0), "artefact", m.end()))
     findings.extend(_hidden_chars(prep.raw))
     if plain:
-        for m in re.finditer(r"\*\*[^*\n]+\*\*|^#{1,6}\s|^\|.*\|\s*$", prep.prose, re.MULTILINE):
+        for m in re.finditer(r"\*\*[^*\n]+\*\*|^#{1,6}(?:[ \t]|$)|^\|.*\|[ \t]*$", prep.prose, re.MULTILINE):
             findings.append(_finding("A8", "markdown in a plain-text destination", prep.raw, m.start(), m.group(0).strip()[:40], "artefact"))
 
     menu_lines = {}
@@ -1002,15 +1153,22 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     tier2 = list(_TIER2_RE.finditer(prep.prose))
 
     # A cluster is several different patterns in one paragraph. Tier-1 words
-    # and lists of three count only when a paragraph has two or more.
+    # and lists of three count only when a paragraph has two or more. Each
+    # list is sorted by offset, so bisect finds a paragraph's share of it.
     clusters = []
+    hits = sorted((f for f in findings if f.kind == "pattern"), key=lambda f: f.offset)
+    hit_starts = [f.offset for f in hits]
+    tier1_starts = [m.start() for m in tier1]
+    tricolon_starts = [m.start() for m in tricolons]
     for start, para in paragraphs(prep.prose):
         end = start + len(para)
-        ids = _distinct_ids([f for f in findings if f.kind == "pattern" and start <= f.offset < end])
-        t1 = [m.group(0).lower() for m in tier1 if start <= m.start() < end]
+        lo, hi = bisect.bisect_left(hit_starts, start), bisect.bisect_left(hit_starts, end)
+        ids = _distinct_ids(hits[lo:hi])
+        lo, hi = bisect.bisect_left(tier1_starts, start), bisect.bisect_left(tier1_starts, end)
+        t1 = [m.group(0).lower() for m in tier1[lo:hi]]
         if len(t1) >= 2:
             ids.add("W1")
-        if sum(1 for m in tricolons if start <= m.start() < end) >= 2:
+        if bisect.bisect_left(tricolon_starts, end) - bisect.bisect_left(tricolon_starts, start) >= 2:
             ids.add("R1")
         if len(ids) >= CLUSTER_MIN_IDS:
             line, _ = line_col(prep.raw, start)
@@ -1041,6 +1199,25 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
         "metrics": metrics,
         "notes": notes,
     }
+
+
+def _label_key(label: str) -> str:
+    return " ".join(label.split()).casefold()
+
+
+def _is_reference_link(m: re.Match, text: str, labels: set) -> bool:
+    """True when the bracket is a reference link whose label the text defines.
+
+    "[Product guide][Guide]" with "[Guide]: https://..." elsewhere is a link,
+    and so is "[Guide]" alone. "[Your Name][Your Title]" with no definitions
+    is two placeholders.
+    """
+    if not labels or not m.group(0).startswith("["):
+        return False
+    if _label_key(m.group(0)[1:-1]) in labels:
+        return True
+    nxt = re.match(r"\[([^\]\n]+)\]", text[m.end() : m.end() + 1000])
+    return bool(nxt and _label_key(nxt.group(1)) in labels)
 
 
 def _distinct_ids(found: list) -> set:
@@ -1090,7 +1267,7 @@ def _rhythm_notes(prose: str, m: dict) -> list:
     if long_enough and m["sentences"] >= 12 and m["varied_punctuation"] == 0:
         notes.append("R4 punctuation monotony: no colon, semicolon, bracket, question, exclamation or dash in %d sentences." % m["sentences"])
     if long_enough and m["em_dashes"] >= 3 and m["em_dashes_per_1000"] >= DASH_NOTE_PER_1000:
-        notes.append("R5 dashes: %.1f em dashes per 1,000 words. Compare with the writer's own rate before you change any." % m["em_dashes_per_1000"])
+        notes.append("R5 dashes: %.1f dashes (em dashes or --) per 1,000 words. Compare with the writer's own rate before you change any." % m["em_dashes_per_1000"])
     if long_enough and m["tricolons"] >= 4 and 1000 * m["tricolons"] / m["words"] >= TRICOLON_NOTE_PER_1000:
         notes.append("R1 rule of three: %d lists of three in %d words." % (m["tricolons"], m["words"]))
     for word, first in m["repeated_openers"] if long_enough else []:
@@ -1184,7 +1361,7 @@ def style_metrics(prose: str) -> dict:
     wlist = words(body)
     wc = len(wlist)
     letters = [len(w) for w in wlist if not w[0].isdigit()]
-    em = prose.count("—") + len(re.findall(r"\s--\s", prose))
+    em = len(_DASH_RE.findall(prose))
     en_hinge = len(re.findall(r"(?<!\d)\s–\s(?!\d)", prose))
     para_words = [len(words(p)) for p in _prose_paragraphs(prose)]
     varied = len(re.findall(r"[;()?!—–]|:(?!//)", body))
@@ -1584,11 +1761,13 @@ def _read(path: str) -> str:
     """Read a file or standard input as UTF-8, with or without a BOM.
 
     Standard input is read as bytes, because its text encoding follows the
-    locale, which is not UTF-8 on most Windows systems.
+    locale, which is not UTF-8 on most Windows systems. Its line endings are
+    then made "\n", as open() does for a file, so that line numbers agree.
     """
     try:
         if path == "-":
-            return sys.stdin.buffer.read().decode("utf-8-sig")
+            text = sys.stdin.buffer.read().decode("utf-8-sig")
+            return text.replace("\r\n", "\n").replace("\r", "\n")
         with open(path, encoding="utf-8-sig") as fh:
             return fh.read()
     except UnicodeDecodeError as e:
@@ -1709,10 +1888,27 @@ def main(argv=None) -> int:
         return 2
 
 
+def _emit(text: str) -> None:
+    """Print the report. If the reader has closed the pipe, as "| head" does,
+    stop writing without a traceback; the exit code stays the same."""
+    try:
+        print(text)
+        sys.stdout.flush()
+    except OSError as e:
+        # Windows reports a closed pipe as EINVAL, not as a broken pipe.
+        if not isinstance(e, BrokenPipeError) and e.errno != errno.EINVAL:
+            raise
+        # Send what is left in the buffer to nowhere, so that the flush at
+        # exit does not fail again.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+
+
 def _run(args) -> int:
     if args.cmd == "scan":
         res = scan(_read(args.file), keep_quotes=args.quotes, plain=args.plain)
-        print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_scan(res, args.file))
+        _emit(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_scan(res, args.file))
         if args.fail_on == "artefacts" and res["artefacts"]:
             return 1
         if args.fail_on == "patterns" and (res["artefacts"] or res["patterns"]):
@@ -1720,11 +1916,11 @@ def _run(args) -> int:
         return 0
     if args.cmd == "profile":
         res = profile(_read(args.file))
-        print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_profile(res, args.file))
+        _emit(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_profile(res, args.file))
         return 0
     context = _read(args.context) if args.context else ""
     res = compare(_read(args.old), _read(args.new), context=context)
-    print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_compare(res))
+    _emit(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_compare(res))
     if args.fail_on == "missing" and res["missing"]:
         return 1
     if args.fail_on == "added" and res["added"]:

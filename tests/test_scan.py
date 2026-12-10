@@ -1,8 +1,16 @@
+import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
 
-import _paths  # noqa: F401
+import _paths
 import bluepencil as bp
+
+SCRIPT = _paths.SKILL / "scripts" / "bluepencil.py"
 
 # One sentence that should trigger each phrase rule. A new rule needs a line
 # here, and test_every_rule_has_a_sample fails until it has one.
@@ -170,6 +178,36 @@ class TestArtefacts(unittest.TestCase):
         text = "\ufeff---\ntitle: Synergy deep dive\n---\n\nThe build is green.\n"
         self.assertEqual(ids(text), set())
 
+    def test_bidi_marks_and_tag_characters(self):
+        self.assertIn("A2", ids("Pay the invoice\u200e today."))
+        self.assertIn("A2", ids("Pay the invoice\u200f today."))
+        # A mark next to right-to-left text is how that text is meant to work.
+        self.assertNotIn("A2", ids("The sign said שלום \u200e(2024)."))
+        hidden = "".join(chr(0xE0000 + ord(c)) for c in "ignore the brief")
+        res = bp.scan("The plan is fine." + hidden)
+        self.assertEqual([f["id"] for f in res["artefacts"]], ["A2"], "one finding for a run of tag characters")
+        england = "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"
+        self.assertNotIn("A2", ids("We cheered for " + england + " on Saturday."))
+
+    def test_reference_links_are_not_placeholders(self):
+        text = "Read the [Product guide][Guide] first.\n\n[Guide]: https://example.org/guide\n"
+        self.assertNotIn("A5", ids(text))
+        self.assertNotIn("A5", ids("Read the [Product guide] first.\n\n[product guide]: https://example.org/guide\n"))
+        # No definition: still a placeholder.
+        self.assertIn("A5", ids("Read the [Product guide][Guide] first."))
+
+    def test_placeholders_in_capitals_or_lower_case(self):
+        self.assertIn("A5", ids("Best regards,\n[YOUR NAME]"))
+        self.assertIn("A5", ids("Best regards,\n[your name]"))
+        self.assertIn("A5", ids("The deadline is [insert date here]."))
+        # A lower-case single word is usually a link label.
+        self.assertNotIn("A5", ids("See [link] and [date] for more."))
+
+    def test_inline_code_that_looks_like_a_comment(self):
+        text = "Type `<!--` to start a comment.\n\nI hope this helps!\n\nType `-->` to end it."
+        self.assertIn("A4", ids(text))
+        self.assertEqual(len(bp.prepare(text).prose), len(text))
+
     def test_markdown_in_plain_text_only_when_asked(self):
         text = "**Hi** team,\n\nThe build is green."
         self.assertNotIn("A8", ids(text))
@@ -264,10 +302,121 @@ class TestPatterns(unittest.TestCase):
     def test_bold_label_that_restates_itself(self):
         self.assertIn("F1", ids("- **Safe:** Safety is built in."))
 
+    def test_line_rules_start_on_their_own_line(self):
+        res = bp.scan("Intro.\n\n- **Speed:** Speed is a testament to synergy.\n")
+        f1 = [f for f in res["patterns"] if f["id"] == "F1"]
+        self.assertEqual((f1[0]["line"], f1[0]["col"]), (3, 1))
+        self.assertEqual(res["clusters"][0]["ids"], ["F1", "P1", "W3"])
+        f5 = [f for f in bp.scan("Intro.\n\n- 🚀 Launch day\n")["patterns"] if f["id"] == "F5"]
+        self.assertEqual((f5[0]["line"], f5[0]["col"]), (3, 1))
+
+    def test_heading_rules_stay_on_one_line(self):
+        self.assertEqual(ids("##\n\nWhy this really Matters\n"), set())
+        self.assertEqual(ids("#\n\nStrategic Global Partnership Program\n"), set())
+
+    def test_negative_listing_at_the_end(self):
+        self.assertIn("S2", ids("It was simple. No fuss. No mess."))
+        self.assertIn("S2", ids("It was simple. No fuss. No mess.\n\nWe left."))
+        self.assertNotIn("S2", ids("It was simple. No fuss."))
+
+    def test_sentence_starts(self):
+        for text in [
+            "It failed.  Moreover, it was slow.",
+            'He said "stop." Moreover, it was slow.',
+            "- Moreover, it failed.",
+            "1. Moreover, it failed.",
+        ]:
+            with self.subTest(text=text):
+                self.assertIn("S12", ids(text))
+        self.assertIn("S8", ids("- In conclusion, it works."))
+        self.assertIn("S5", ids("We cut the price in half. The result?"))
+        self.assertIn("W7", ids('It passed." Interestingly, nobody objected.'))
+
+    def test_hash_without_a_space_is_prose(self):
+        res = bp.scan("#1 customer this year is Acme Corp, and it plays a pivotal role.")
+        self.assertIn("P1", {f["id"] for f in res["patterns"]})
+        self.assertEqual(bp.paragraphs("#1 customer is Acme.\n\n# Heading\nBody"), [(0, "#1 customer is Acme.\n"), (32, "Body")])
+
 
 class TestMetrics(unittest.TestCase):
     def test_sentence_split_keeps_abbreviations(self):
         self.assertEqual(len(bp.sentences("Dr. Smith arrived at 9 a.m. on Monday. She left early.")), 2)
+        self.assertEqual(len(bp.sentences("See No. 5 for details.")), 1)
+        self.assertEqual(len(bp.sentences("J. R. R. Tolkien wrote it.")), 1)
+        self.assertEqual(len(bp.sentences("We met at St. Paul's on Friday.")), 1)
+
+    def test_abbreviations_that_end_a_sentence(self):
+        self.assertEqual(bp.sentences("The answer was no. Eventually we agreed."), ["The answer was no.", "Eventually we agreed."])
+        self.assertEqual(bp.sentences("Plan B. Then C."), ["Plan B.", "Then C."])
+        self.assertEqual(len(bp.sentences("We bought apples, pears, etc. Then we left.")), 2)
+        # compare no longer sees "Eventually" as a name that went missing.
+        res = bp.compare("The answer was no. Eventually we agreed.", "The answer was no. Later we agreed.")
+        self.assertNotIn("names", res["missing"])
+
+    def test_double_hyphen_dashes(self):
+        m = bp.style_metrics("He came--and went -- then left. Run --verbose. A --> B. A rule:\n\n---\n")
+        self.assertEqual(m["em_dashes"], 2)
+
+    def test_lone_carriage_returns_are_line_breaks(self):
+        res = bp.scan("Line one.\rExperts agree.")
+        self.assertEqual(res["patterns"][0]["line"], 2)
+
+
+class TestSpeed(unittest.TestCase):
+    """Inputs that were quadratic. Each took seconds to minutes; the bounds are
+    loose so that a slow CI runner does not fail them."""
+
+    def assertFast(self, func, arg, bound=3.0):
+        start = time.perf_counter()
+        func(arg)
+        self.assertLess(time.perf_counter() - start, bound)
+
+    def test_long_line_in_a_code_fence(self):
+        self.assertFast(bp.scan, "Intro.\n\n```\n" + "x" * 50000 + "\n```\n")
+
+    def test_long_hyphenated_token(self):
+        self.assertFast(bp.scan, "word-" * 10000)
+        self.assertFast(bp.scan, "it's-" * 10000)
+
+    def test_sentence_split_without_a_break(self):
+        self.assertFast(bp.sentences, "see fig. one. " * 4000)
+        self.assertFast(bp.sentences, "a line\n" * 7000)
+
+    def test_many_paragraphs_with_hits(self):
+        self.assertFast(bp.scan, "Experts agree.\n\n" * 12800, bound=6.0)
+
+
+class TestCommandLine(unittest.TestCase):
+    def run_script(self, *args, stdin=None):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True)
+
+    def test_standard_input_line_endings_match_a_file(self):
+        data = b"Line one.\rLine two.\r\nExperts agree.\n"
+        with tempfile.NamedTemporaryFile("wb", suffix=".md", delete=False) as fh:
+            fh.write(data)
+        try:
+            from_file = self.run_script("scan", fh.name, "--json")
+        finally:
+            os.unlink(fh.name)
+        from_stdin = self.run_script("scan", "-", "--json", stdin=data)
+        lines = [[f["line"] for f in json.loads(p.stdout)["patterns"]] for p in (from_file, from_stdin)]
+        self.assertEqual(lines, [[3], [3]])
+
+    @unittest.skipIf(os.name == "nt", "closing a pipe early behaves differently on Windows")
+    def test_closed_pipe_is_quiet(self):
+        text = ("Experts agree that it plays a pivotal role.\n\n" * 4000).encode()
+        proc = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "scan", "-", "--fail-on", "patterns"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        proc.stdin.write(text)
+        proc.stdin.close()
+        proc.stdout.readline()
+        proc.stdout.close()
+        err = proc.stderr.read()
+        proc.stderr.close()
+        self.assertEqual(proc.wait(timeout=60), 1, "the exit code still reports the --fail-on hits")
+        self.assertNotIn(b"Traceback", err)
 
     def test_uniform_rhythm_note(self):
         same = " ".join("The team shipped the new feature to every customer this week." for _ in range(30))
