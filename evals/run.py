@@ -234,7 +234,7 @@ def main() -> int:
     for f in fixtures:
         try:
             check.load(f)
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             ap.error("bad fixture: %s" % e)
     label = args.model + ("-no-skill" if args.no_skill else "")
     out_dir = Path(args.out) if args.out else ROOT / "evals" / "out" / label
