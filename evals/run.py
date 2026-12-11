@@ -11,6 +11,7 @@ the output that the source and brief do not support, since string checks
 cannot see an invented opinion or a hope restated as a fact.
 
     python3 evals/run.py                          # all fixtures, default model
+    python3 evals/run.py --repeat 3 churn-report review-landing-page
     python3 evals/run.py --model claude-opus-5-5 launch-email pr-reply
     python3 evals/run.py --no-skill --out evals/out/baseline   # without the skill
 
@@ -220,7 +221,10 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--judge-model", default="claude-opus-5-5", help="model that lists invented claims")
     ap.add_argument("--no-judge", action="store_true", help="skip the invented-claims judge")
+    ap.add_argument("--repeat", type=int, default=1, help="number of trials per fixture")
     args = ap.parse_args()
+    if args.repeat < 1:
+        ap.error("--repeat must be positive")
 
     if not shutil.which("claude"):
         ap.error("the claude CLI is not on PATH")
@@ -238,6 +242,23 @@ def main() -> int:
             ap.error("bad fixture: %s" % e)
     label = args.model + ("-no-skill" if args.no_skill else "")
     out_dir = Path(args.out) if args.out else ROOT / "evals" / "out" / label
+    if args.repeat == 1:
+        return run_batch(args, fixtures, out_dir, {})
+
+    counts = {f.name: 0 for f in fixtures}
+    status = 0
+    for trial in range(1, args.repeat + 1):
+        results = {}
+        status |= run_batch(args, fixtures, out_dir / ("trial-%d" % trial), results)
+        for name, passed in results.items():
+            counts[name] += passed
+    print("\nPass rates:")
+    for name, passed in counts.items():
+        print("  %-22s %d/%d (%.1f%%)" % (name, passed, args.repeat, 100 * passed / args.repeat))
+    return status
+
+
+def run_batch(args, fixtures, out_dir, results):
     out_dir.mkdir(parents=True, exist_ok=True)
 
     print("Model %s, skill %s, %d fixtures -> %s\n" % (args.model, "off" if args.no_skill else "on", len(fixtures), out_dir))
@@ -258,14 +279,14 @@ def main() -> int:
             bits.append("$%.3f" % t["cost_usd"])
         if t.get("error"):
             bits.append("ERROR: " + t["error"])
-        if t.get("judge_error"):
-            bits.append("JUDGE ERROR: " + t["judge_error"])
         print("  %-22s %s" % (t["fixture"], ", ".join(bits)))
     print()
     # Without --no-judge, a fixture the judge should have read but did not fails.
     status = check.run_all(
         out_dir, [f.name for f in fixtures], require_claims=not args.no_judge,
+        results=results,
         run_errors={t["fixture"]: t["error"] for t in traces if t.get("error")},
+        judge_errors={t["fixture"]: t["judge_error"] for t in traces if t.get("judge_error")},
     )
     errors = [t["fixture"] for t in traces if t.get("error") or t.get("judge_error")]
     if errors:

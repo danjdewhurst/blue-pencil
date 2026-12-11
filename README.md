@@ -84,7 +84,7 @@ Write a short email to the team from these notes.
 
 Most anti-slop skills are a list of banned words and a rule to make everything punchy. Blue Pencil starts from a different idea: generic prose is a pile of defaults, choices that suit the widest range of readers and so fit none of them. It replaces each default with a choice made for this reader, from what the writer actually knows.
 
-- **It does not invent.** "Make it concrete" tempts a model to make up numbers, customers, and quotes. Blue Pencil keeps every fact at the strength the source gives it, and where a fact is missing it writes a gap marker such as `[churn figure needed]`. Its script lists any number, name, date, quote, or link that a rewrite dropped or added.
+- **It does not invent.** "Make it concrete" tempts a model to make up numbers, customers, and quotes. Blue Pencil keeps every fact at the strength the source gives it, and where a fact is missing it writes a gap marker such as `[churn figure needed]`. Its script lists numbers, names, dates, quotes, and links it detects as added or dropped.
 - **It keeps your voice.** Rewrites drift towards model house style: fewer contractions, less first person, fewer hedges, longer words. The script measures that drift, so "keep my voice" can be checked instead of assumed.
 - **It acts on clusters, not single words.** A lone "delve" or em dash is a word choice, which only a strict pass (humanise, de-AI) removes. Most entries in the catalogue say when to leave the pattern alone, and genre cards exempt what is correct in a genre, such as passive voice in a methods section or bullets in release notes.
 - **It does not ban the em dash.** The dash is the best known and least reliable tell, and text with nothing but commas and full stops now reads as machine-made too.
@@ -146,11 +146,15 @@ Clusters (3+ different patterns in one paragraph):
 | `compare SOURCE EDIT` | numbers, dates, names, quotes, inline and fenced code, and links dropped or added, and voice drift. `--context BRIEF` names other source material, such as the notes for a draft, so its facts do not count as new |
 | `profile FILE` | a writer's voice profile: sentence lengths, contractions, pronouns, hedges, punctuation |
 
+Compare also flags possible swaps such as "Team costs $20. Pro costs $50." becoming "Team costs $50. Pro costs $20." It looks for two otherwise unchanged clauses with one numeric value each. It also checks for different explicit limits on the same value, such as "up to 20" becoming "at least 20". When the surrounding clause matches, it can also flag a limit that disappeared. These warnings appear in `quantity_warnings` in JSON. They are advisory. It can miss paraphrases, subjects in separate clauses, number words, exchanges across three or more subjects, and table rows with multiple values. Repeated values can refer to different things. Check the meaning against the source.
+
 Add `--json` for machine-readable output. `scan --fail-on artefacts` exits 1 when it finds one, for use in CI or a pre-commit hook; a file it cannot read exits 2. Phrase patterns and most artefacts are skipped in code blocks, inline code, link URLs, and block quotes, so a README that quotes a bad example there does not fail. Link text is prose and is scanned. Hidden characters and chat-tool tracking parameters are found everywhere, quotes and code included, because they hide in pasted text and URLs.
 
 ## Evals
 
 Each fixture in [`evals/fixtures/`](./evals/fixtures/) is a brief, an input, the facts that must survive, and what must go. The runner starts Claude Code with none of your settings, loads this repo as a plugin, and leaves the model to find the skill from its description. A second model then lists any claim in the output that the source does not support.
+
+Use `python3 evals/run.py --repeat 3` for per-fixture pass rates. Add `--no-skill` for a baseline with the same checks.
 
 Results, one run per fixture. The checks became stricter on 10 December 2026, before that day's run, so compare results only within one date:
 

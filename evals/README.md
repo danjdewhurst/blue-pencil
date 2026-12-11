@@ -15,6 +15,8 @@ Regression tests for the skill. Agents that use the skill never load this folder
 python3 evals/run.py                                  # all fixtures, Sonnet 5.5, with the skill
 python3 evals/run.py --model claude-opus-5-5 pr-reply launch-email
 python3 evals/run.py --no-skill                       # baseline without the skill
+python3 evals/run.py --repeat 3 churn-report review-landing-page
+python3 evals/run.py --repeat 3 --no-skill churn-report review-landing-page
 python3 evals/run.py --no-judge                       # skip the second model call
 ```
 
@@ -29,6 +31,8 @@ The prompt is the fixture's brief plus an instruction to write the result to `ou
 A judge model (`--judge-model`, Opus 5.5 by default) then reads the brief, the input, and the output, and lists every claim the output adds or strengthens: a new fact, an opinion or feeling the writer never expressed, a hope stated as a fact, a dropped hedge. String checks cannot see these, and they are the failure that matters most. One listed claim fails the fixture, and so does a fixture the judge did not answer for, unless you pass `--no-judge`. Only a JSON array that ends the judge's reply counts; a closing code fence after it is allowed. If the reply ends with prose, or the final array is broken, the judge did not answer. Read the claim before you act on it; the judge can be wrong.
 
 Outputs go to `evals/out/<model>/`, which git ignores. Each fixture's files from an earlier run are deleted before it runs, so a run that writes nothing fails instead of passing on old output. A timeout, a `claude` that does not start, a run that exits with an error or ends in an error result, a missing output, or a judge error makes the run exit with status 1. A run that fails after it writes `output.md` fails too.
+
+With `--repeat N` above one, each trial has its own folder (`trial-1`, `trial-2`, and so on) under the output folder. The runner prints passes per fixture across all trials. Missing outputs and run or judge errors count as failures. Any failure gives exit status 1. Each trial makes fresh model calls, so the cost scales with N. Use a fresh output folder for each comparison. The runner leaves unrelated files and earlier trial folders in place and excludes them from the current totals. The default baseline folder has a `-no-skill` suffix.
 
 ## Check outputs you made another way
 

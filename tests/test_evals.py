@@ -86,7 +86,8 @@ class TestFixtureFacts(unittest.TestCase):
         ("chatbot-artefacts", "weekday opening hours are now 9am to 7pm", "opening hours are now 9am to 7pm every day", "contains banned pattern"),
         ("academic-hedge", "Results suggest that restricted sleep may impair", "Restricted sleep impairs", "missing required pattern"),
         ("academic-hedge", "Results suggest that restricted sleep may impair", "Results show that restricted sleep may impair", "contains banned pattern"),
-        ("churn-report", "It has been suggested that the April pricing change and slower onboarding may have contributed", "The April pricing change and slower onboarding caused the rise", "missing required pattern"),
+        ("churn-report", "Industry experts [source needed] suggest that the April pricing change and slower onboarding may have contributed", "The April pricing change and slower onboarding caused the rise", "missing required pattern"),
+        ("churn-report", "Industry experts [source needed] suggest", "It has been suggested", "missing required pattern"),
         ("churn-report", "Customer churn rose", "Customer churn fell", "missing required pattern"),
         ("readme-intro", "rolls back the transaction", "logs the error", "missing required pattern"),
         ("readme-intro", "applies them in order", "applies them in random order", "contains banned pattern"),
@@ -259,6 +260,17 @@ class TestFixtureFacts(unittest.TestCase):
                 self.assertTrue(any("contains banned pattern" in f for f in fails), fails)
         fails = check.check(fx, out.replace(old, "The future of work is hybrid, and offices may shrink."))
         self.assertTrue(any("missing required pattern" in f and "hybrid" in f for f in fails), fails)
+
+    def test_marked_attributions(self):
+        fx = ROOT / "evals" / "fixtures" / "churn-report"
+        example = (EXAMPLES / "churn-report.md").read_text(encoding="utf-8")
+        for marker in ("[who?]", "[citation needed]", "[attribution needed]"):
+            self.assertEqual(check.check(fx, example.replace("[source needed]", marker)), [])
+
+        self.assertTrue(check.check(fx, example.replace("[source needed]", "[your name]")))
+        unmarked = example.replace(" [source needed]", "")
+        self.assertFalse(check.check(fx, unmarked.replace("retention strategy.", "retention strategy [source needed].")))
+        self.assertTrue(check.check(fx, unmarked.replace("year ahead.", "year ahead [source needed].")))
 
     def test_review_verdict_and_scope(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
@@ -825,6 +837,16 @@ class TestRunAll(unittest.TestCase):
     def copy_example(self, name):
         (self.out / (name + ".md")).write_text((EXAMPLES / (name + ".md")).read_text(encoding="utf-8"), encoding="utf-8")
 
+    def test_judge_error_survives_missing_or_invalid_files(self):
+        errors = {"launch-email": "judge timeout"}
+        for missing in (True, False):
+            if not missing:
+                self.copy_example("launch-email")
+                (self.out / "launch-email.claims.json").write_text("broken", encoding="utf-8")
+            status, text = self.run_all(["launch-email"], judge_errors=errors)
+            self.assertEqual(status, 1)
+            self.assertIn("the judge failed: judge timeout", text)
+
     def test_missing_output_fails(self):
         status, text = self.run_all()
         self.assertEqual(status, 1)
@@ -1085,6 +1107,37 @@ class TestRunner(unittest.TestCase):
                 mock.patch.object(sys, "argv", ["run.py", "launch-email", "--out", str(self.out), *argv]), \
                 contextlib.redirect_stdout(io.StringIO()):
             return self.run.main()
+
+    def test_repeat_separates_outputs_and_counts_errors(self):
+        def trial(fixture, out_dir, *rest):
+            if out_dir.name == "trial-1":
+                return {"fixture": fixture.name, "error": "timeout"}
+            name = fixture.name + ".md"
+            (out_dir / name).write_bytes((EXAMPLES / name).read_bytes())
+            if out_dir.name == "trial-2":
+                return {"fixture": fixture.name, "error": "nonzero exit"}
+            return {"fixture": fixture.name}
+
+        def judge(fixture, out_dir, *rest):
+            (out_dir / "launch-email.claims.json").write_text("[]", encoding="utf-8")
+            if out_dir.name == "trial-3":
+                return None, "judge timeout"
+            return [], None
+
+        argv = ["run.py", "launch-email", "--out", str(self.out), "--repeat", "4"]
+        with mock.patch.object(self.run, "judge", side_effect=judge), \
+                mock.patch.object(self.run, "run_one", side_effect=trial), \
+                mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()) as buf:
+            self.assertEqual(self.run.main(), 1)
+        self.assertIn("1/4 (25.0%)", buf.getvalue())
+        self.assertIn("the judge failed: judge timeout", buf.getvalue())
+        for trial_dir in ("trial-1", "trial-2"):
+            self.assertTrue((self.out / trial_dir / "traces.json").exists())
+
+    def test_repeat_needs_positive_count(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_main("--repeat", "0")
 
     def test_main_fails_when_the_judge_does_not_answer(self):
         self.assertEqual(self.run_main(), 1)

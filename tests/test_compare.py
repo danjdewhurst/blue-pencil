@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -580,6 +581,14 @@ class TestCli(unittest.TestCase):
             [sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=env
         )
 
+    def test_quantity_warnings_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            edited = Path(tmp) / "edit.md"
+            edited.write_text("Team $50 and Pro $20.", encoding="utf-8")
+            result = self.run_cli("compare", "-", edited, "--json", stdin=b"Team $20 and Pro $50.")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(json.loads(result.stdout)["quantity_warnings"]), 2)
+
     def test_unreadable_file_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / "bad.md"
@@ -616,6 +625,70 @@ class TestCli(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout)
             res = self.run_cli("compare", old, new, "--context", "-", "--fail-on", "added", stdin=b"Sign it from Alex.")
             self.assertEqual(res.returncode, 0, res.stdout)
+
+
+class QuantityTests(unittest.TestCase):
+    def test_swapped_prices(self):
+        old = "The Team plan costs $20. The Pro plan costs $50."
+        new = "The Team plan costs $50. The Pro plan costs $20."
+        result = bp.compare(old, new)
+        self.assertEqual(len(result["quantity_warnings"]), 2)
+        self.assertIn("possible swap: The Team plan costs $20 -> $50", bp.render_compare(result))
+        reordered = "The Pro plan costs $50. The Team plan costs $20."
+        self.assertFalse(bp.compare(old, reordered)["quantity_warnings"])
+
+        for edit in (old, old.replace("$20", "$25")):
+            result = bp.compare(old, edit)
+            self.assertFalse(result["quantity_warnings"])
+            self.assertNotIn("Check these quantities", bp.render_compare(result))
+
+    def test_swap_context(self):
+        for old in ("Team $20, and Pro $50.", "| Team | $20 |\n| Pro | $50 |"):
+            new = old.replace("$20", "$XX").replace("$50", "$20").replace("$XX", "$50")
+            warnings = bp.compare(old, new)["quantity_warnings"]
+            self.assertEqual(len(warnings), 2)
+            self.assertNotIn("and Pro", warnings[1])
+        for old, new in (("Prices: $20, $50.", "Prices: $50, $20."),
+                         ("Team $20 for 5. Pro $50 for 5.", "Team $50 for 5. Pro $20 for 5.")):
+            self.assertFalse(bp.compare(old, new)["quantity_warnings"])
+
+    def test_limit_subjects(self):
+        old = "Up to 20 users can join Team. At least 20 users must join Pro."
+        new = "At least 20 users can join Team. Up to 20 users must join Pro."
+        self.assertEqual(len(bp.compare(old, new)["quantity_warnings"]), 2)
+        self.assertEqual(len(bp.compare(old, old.replace("Up to", "At least"))["quantity_warnings"]), 1)
+        self.assertEqual(bp.compare("Up to 20 users.", "20 users.")["quantity_warnings"],
+                         ["limit on 20: <= -> unspecified"])
+        self.assertEqual(bp.compare("Up to **20%**.", "At least about 20 percent.")["quantity_warnings"],
+                         ["limit on 20%: <= -> >="])
+
+    def test_plain_mentions_do_not_mask_changed_limits(self):
+        for source, edit in (
+            ("Teams of up to 20 users get 5 projects.", "Teams of at least 20 users get 5 projects."),
+            ("You can invite up to 20 users.", "Invite at least 20 users."),
+        ):
+            staff = "We have 20 staff. "
+            warnings = bp.compare(staff + source, staff + edit)["quantity_warnings"]
+            self.assertEqual(len(warnings), 1)
+            self.assertIn("<= -> >=", warnings[0])
+
+    def test_negated_limits(self):
+        for phrase in ("not under", "not below", "not fewer than", "no fewer than", "no less than", "a minimum of"):
+            self.assertFalse(bp._quantity_warnings(phrase + " 20", "at least 20"))
+            self.assertEqual(bp._quantity_warnings(phrase + " 20", "less than 20"), ["limit on 20: >= -> <"])
+        for phrase in ("not over", "not above", "a maximum of"):
+            self.assertFalse(bp._quantity_warnings(phrase + " 20", "at most 20"))
+            self.assertEqual(bp._quantity_warnings(phrase + " 20", "over 20"), ["limit on 20: <= -> >"])
+        self.assertEqual(bp._quantity_warnings("not exactly 20", "exactly 20"), ["limit on 20: != -> ="])
+
+    def test_limits(self):
+        old = "We support up to 20 users."
+        for phrase in ("at least", "under", "over"):
+            result = bp.compare(old, old.replace("up to", phrase))
+            self.assertIn("limit on 20", bp.render_compare(result))
+        for phrase in ("at most", "no more than", "not more than"):
+            self.assertFalse(bp.compare(old, old.replace("up to", phrase))["quantity_warnings"])
+        self.assertFalse(bp.compare("`up to 20`", "`at least 20`")["quantity_warnings"])
 
 
 if __name__ == "__main__":

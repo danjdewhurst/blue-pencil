@@ -502,13 +502,15 @@ def read_run(out_dir: Path, name: str) -> tuple:
     return note, claims
 
 
-def run_all(out_dir: Path, names: list | None = None, require_claims: bool = False, run_errors: dict | None = None) -> int:
+def run_all(out_dir: Path, names: list | None = None, require_claims: bool = False, run_errors: dict | None = None,
+            results: dict | None = None, judge_errors: dict | None = None) -> int:
     """Check every fixture's output in out_dir. A missing output counts as a failure.
 
     With require_claims, a fixture that the judge should have checked but has no
     <name>.claims.json fails too, so a judge that did not answer cannot pass.
     run_errors maps a fixture name to an error from the run that made its
-    output; such a fixture fails even when its output passes.
+    output. Such a fixture fails even when its output passes. If supplied,
+    results receives a Boolean per fixture, including False for missing files.
     """
     fixtures = sorted(p for p in FIXTURES.iterdir() if (p / "checks.json").exists())
     if names:
@@ -519,24 +521,33 @@ def run_all(out_dir: Path, names: list | None = None, require_claims: bool = Fal
         fixtures = [f for f in fixtures if f.name in names]
     failed = skipped = 0
     for fx in fixtures:
+        if results is not None:
+            results[fx.name] = False
         out_path = out_dir / (fx.name + ".md")
+        judge_error = (judge_errors or {}).get(fx.name)
         if not out_path.exists():
             print("SKIP %-22s no output at %s" % (fx.name, out_path))
+            if judge_error:
+                print("     - the judge failed: %s" % judge_error)
             skipped += 1
             continue
         # A broken checks.json fails its own fixture, not the whole run.
         try:
             note, claims = read_run(out_dir, fx.name)
             fails = check(fx, out_path.read_text(encoding="utf-8"), note, claims)
-            if require_claims and claims is None and judged(fx):
+            if not judge_error and require_claims and claims is None and judged(fx):
                 fails.append("no judge result (%s.claims.json is missing)" % fx.name)
         except ValueError as e:
             fails = ["cannot check: %s" % e]
+        if judge_error:
+            fails.append("the judge failed: %s" % judge_error)
         if run_errors and run_errors.get(fx.name):
             fails.append("the run failed: %s" % run_errors[fx.name])
         print("%s %s" % ("PASS" if not fails else "FAIL", fx.name))
         for f in fails:
             print("     - " + f)
+        if results is not None:
+            results[fx.name] = not fails
         failed += bool(fails)
     passed = len(fixtures) - failed - skipped
     print("\n%d of %d fixtures passed%s" % (passed, len(fixtures), ", %d skipped (no output)" % skipped if skipped else ""))
