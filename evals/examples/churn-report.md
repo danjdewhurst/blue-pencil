@@ -1,1 +1,1 @@
-Customer churn rose for the third quarter in a row. It has been suggested that the April pricing change and slower onboarding may have contributed, and that we need a retention strategy. The team remains confident about the year ahead.
+Customer churn rose for the third quarter in a row. Industry experts [source needed] suggest that the April pricing change and slower onboarding may have contributed, and that we need a retention strategy. The team remains confident about strong growth in the year ahead.

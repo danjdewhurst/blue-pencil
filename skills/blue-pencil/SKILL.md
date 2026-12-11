@@ -77,6 +77,7 @@ Scan the source before you edit, so you know which clusters and artefacts are th
 
 An edit or draft is done when:
 
+- each number still belongs to the same subject and keeps its limits. In reports, mark unnamed authorities beside the claim with `[source needed]` so the reader can check it. Keep the uncertainty and who made the claim. A passive phrase such as "it has been suggested" hides the gap.
 - every fact, name, number, quote, hedge, and scope word from the source survives, or the brief asked for it to go
 - the edit contains nothing new except gap markers and the register changes the genre needs (contractions in an email, second person in instructions); texture added only to sound human is not a register change (V3)
 - each artefact is gone, except an unfilled slot (A5) or a doubtful citation (A10), which stays flagged for the writer; a proofread leaves every artefact in place and names it in a note
@@ -89,7 +90,7 @@ A review changes nothing, so it is done when it meets the delivery rules below. 
 ## What to deliver
 
 - **Edits and drafts:** the text first. Add a short change note only when it carries information: facts you cut or flagged, gaps you marked, an artefact you left in place, assumptions about a thin brief, or drift you kept on purpose. Say what changed, not what you kept. A light edit that finds nothing wrong returns the text unchanged, and says so.
-- **Reviews:** findings first, most serious first. For each, give the ID from `patterns.md`, the quoted text, why it matters for this reader, and a fix. Then a one-line verdict. On a text below about 200 words, give a reads-as-AI verdict only if the user asked for one, and say how the length limits it. Rewrite only if asked. If the text is short or clean, say that plainly.
+- **Reviews:** findings first, most serious first. Unless the user asks for detail, keep reviews under 500 words. For short copy, use one compact bullet per distinct issue. Put the pattern ID right beside the words it describes, as in `S4 “In today’s world” delays the point. Start with the decision.` Group repeated examples so the reader can see what to fix first. For each, give the ID from `patterns.md`, the quoted text, why it matters for this reader, and a fix. End with a one-line verdict. Below about 200 words, give a reads-as-AI verdict only on request. Pair the answer with a confidence caveat in the same sentence, for example “Yes, it reads like template copy, though the short length limits my confidence.” A word count or a note about rhythm alone does not explain how certain you are. Rewrite only if asked. If the text is short or clean, say that plainly.
 - **Files edited in place:** change prose only. Keep code, identifiers, front matter, link targets, and quoted text byte for byte, and match the file's heading and list style.
 
 Format your own output for where it will be read. The patterns describe the source text; headings and lists in your reply are fine where the reader expects them.

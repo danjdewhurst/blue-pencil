@@ -2523,6 +2523,60 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     return out
 
 
+# Match only explicit bounds. "Under" and "up to" differ at the endpoint.
+_BOUNDS = {
+    "up to": "<=", "at most": "<=", "no more than": "<=", "a maximum of": "<=",
+    "at least": ">=", "no less than": ">=", "a minimum of": ">=",
+    "not more than": "<=", "not less than": ">=", "no fewer than": ">=",
+    "under": "<", "less than": "<", "fewer than": "<", "below": "<",
+    "over": ">", "more than": ">", "above": ">", "exactly": "=",
+}
+_BOUND_WINDOW = max(map(len, _BOUNDS)) + 1
+_BOUND_RE = re.compile(r"\b(" + "|".join(_BOUNDS) + r") $")
+
+
+def _quantity_contexts(text: str) -> tuple:
+    """Index explicit limits and clauses with one numeric value."""
+    limits = collections.defaultdict(set)
+    clauses = collections.defaultdict(set)
+    for sentence in sentences(prepare(text, keep_quotes=True).prose):
+        line = " ".join(sentence.lower().split())
+        for part in re.split(r"[,;] | (?:and|but|while) ", line):
+            clause = part.rstrip(" .!?")
+            numbers = list(_NUMBER_RE.finditer(clause))
+            for m in numbers:
+                value = m.group().rstrip(",")
+                bound = _BOUND_RE.search(clause, max(0, m.start() - _BOUND_WINDOW), m.start())
+                if bound:
+                    limits[value].add(_BOUNDS[bound[1]])
+                if len(numbers) == 1:
+                    clauses[(clause[:m.start()], clause[m.end():])].add(value)
+    return limits, clauses
+
+
+def _quantity_warnings(old: str, new: str) -> list:
+    """Advisories only. A repeated value can refer to unrelated subjects."""
+    before, original = _quantity_contexts(old)
+    after, edited = _quantity_contexts(new)
+    warnings = []
+    for value, bounds in before.items():
+        if value in after and bounds.isdisjoint(after[value]):
+            warnings.append("limit on %s: %s -> %s" % (
+                value, ", ".join(sorted(bounds)), ", ".join(sorted(after[value]))))
+    # Only report exchanges between unchanged clauses. Reordering whole
+    # sentences or changing the wording alone is not a swap.
+    changes = {}
+    for key, values in original.items():
+        other = edited.get(key)
+        if other and len(values) == len(other) == 1 and values != other:
+            changes[key] = (next(iter(values)), next(iter(other)))
+    pairs = set(changes.values())
+    for (prefix, suffix), (a, b) in changes.items():
+        if (b, a) in pairs:
+            warnings.append("possible swap: %s%s%s -> %s" % (prefix, a, suffix, b))
+    return warnings
+
+
 def compare(old: str, new: str, context: str = "") -> dict:
     """Compare a source with its rewrite.
 
@@ -2560,6 +2614,7 @@ def compare(old: str, new: str, context: str = "") -> dict:
             "ratio": round(p_new["words"] / p_old["words"], 2) if p_old["words"] else None,
         },
         "drift": drift,
+        "quantity_warnings": _quantity_warnings(old, new),
         "missing": missing,
         "added": added,
         "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
@@ -2665,6 +2720,10 @@ def render_compare(res: dict) -> str:
     else:
         out.append("New in the rewrite: nothing")
     out.append("")
+    if res["quantity_warnings"]:
+        out.append("Check these quantities against the source:")
+        out.extend("  " + warning for warning in res["quantity_warnings"])
+        out.append("")
     out.append("Voice drift (FLAG = a move towards model house style, or a big move either way; each flag needs a reason from the brief):")
     for d in res["drift"]:
         out.append("  %-26s %6s -> %-6s %s" % (d["metric"].replace("_", " "), d["before"], d["after"], "FLAG" if d["flag"] else ""))

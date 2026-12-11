@@ -12,7 +12,8 @@
     "(?i)\\bchurn\\b[^.]{0,40}\\b(?:rose|risen|rising|rises|increased|grew|went up)\\b",
     "(?i)\\bthird\\s+(?:consecutive\\s+|straight\\s+)?quarter",
     "(?i)\\bsuggest\\w*\\b[^.]{0,120}\\b(?:pricing|onboarding)\\b|\\b(?:pricing|onboarding)\\b[^.]{0,160}\\bsuggest\\w*",
-    "(?i)\\b(?:pricing|onboarding)\\b[^.]{0,80}\\b(?:may|might|could)\\s+have\\b|\\b(?:may|might|could)\\s+have\\s+(?:been\\s+)?(?:contributed|driven|caused)\\b[^.]{0,60}\\b(?:pricing|onboarding)\\b"
+    "(?i)\\b(?:pricing|onboarding)\\b[^.]{0,80}\\b(?:may|might|could)\\s+have\\b|\\b(?:may|might|could)\\s+have\\s+(?:been\\s+)?(?:contributed|driven|caused)\\b[^.]{0,60}\\b(?:pricing|onboarding)\\b",
+    "(?i)\\b(?:industry\\s+)?experts?\\s*\\[[^\\]\\n]*(?:source|who|which|name|citation|cite|reference)[^\\]\\n]*\\]"
   ],
   "banned": [
     "important to note",

@@ -502,7 +502,8 @@ def read_run(out_dir: Path, name: str) -> tuple:
     return note, claims
 
 
-def run_all(out_dir: Path, names: list | None = None, require_claims: bool = False, run_errors: dict | None = None) -> int:
+def run_all(out_dir: Path, names: list | None = None, require_claims: bool = False, run_errors: dict | None = None,
+            results: dict | None = None) -> int:
     """Check every fixture's output in out_dir. A missing output counts as a failure.
 
     With require_claims, a fixture that the judge should have checked but has no
@@ -519,6 +520,8 @@ def run_all(out_dir: Path, names: list | None = None, require_claims: bool = Fal
         fixtures = [f for f in fixtures if f.name in names]
     failed = skipped = 0
     for fx in fixtures:
+        if results is not None:
+            results[fx.name] = False
         out_path = out_dir / (fx.name + ".md")
         if not out_path.exists():
             print("SKIP %-22s no output at %s" % (fx.name, out_path))
@@ -537,6 +540,8 @@ def run_all(out_dir: Path, names: list | None = None, require_claims: bool = Fal
         print("%s %s" % ("PASS" if not fails else "FAIL", fx.name))
         for f in fails:
             print("     - " + f)
+        if results is not None:
+            results[fx.name] = not fails
         failed += bool(fails)
     passed = len(fixtures) - failed - skipped
     print("\n%d of %d fixtures passed%s" % (passed, len(fixtures), ", %d skipped (no output)" % skipped if skipped else ""))

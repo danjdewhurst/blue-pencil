@@ -618,5 +618,25 @@ class TestCli(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout)
 
 
+class QuantityTests(unittest.TestCase):
+    def test_swapped_prices(self):
+        old = "The Team plan costs $20. The Pro plan costs $50."
+        new = "The Team plan costs $50. The Pro plan costs $20."
+        result = bp.compare(old, new)
+        self.assertEqual(len(result["quantity_warnings"]), 2)
+        self.assertIn("possible swap: the team plan costs $20 -> $50", bp.render_compare(result))
+        reordered = "The Pro plan costs $50. The Team plan costs $20."
+        self.assertFalse(bp.compare(old, reordered)["quantity_warnings"])
+
+    def test_limits(self):
+        old = "We support up to 20 users."
+        for phrase in ("at least", "under", "over"):
+            result = bp.compare(old, old.replace("up to", phrase))
+            self.assertIn("limit on 20", bp.render_compare(result))
+        for phrase in ("at most", "no more than", "not more than"):
+            self.assertFalse(bp.compare(old, old.replace("up to", phrase))["quantity_warnings"])
+        self.assertFalse(bp.compare("`up to 20`", "`at least 20`")["quantity_warnings"])
+
+
 if __name__ == "__main__":
     unittest.main()
