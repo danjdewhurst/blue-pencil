@@ -1170,8 +1170,17 @@ def _is_menu_path(line: str) -> bool:
     )
 
 
+_SOURCE_GAP = re.compile(
+    r"[^.?!\n\[]{0,180}\[[^\]\n]{0,48}\b"
+    r"(?:source|who|which|name|citation|cite|reference|attribution|evidence|unnamed)\b[^\]\n]{0,48}\](?!\()", re.I,
+)
+
+
 def _skip_pattern(rule_id: str, m: re.Match, prose: str, menu_lines: dict) -> bool:
     """Known false positives of a pattern rule that a regex cannot express."""
+    if rule_id == "E1":
+        # The writer has already marked the missing attribution.
+        return bool(_SOURCE_GAP.match(prose, m.end()))
     if rule_id == "S3" and m.group(0)[:1].isupper() and m.group(0).count(".") >= 3:
         # "Proc. Natl. Acad." is a citation, but "No. Just. Stop." is S3.
         tokens = [t.rstrip(".").lower() for t in m.group(0).split()]
@@ -2530,50 +2539,82 @@ _BOUNDS = {
     "not more than": "<=", "not less than": ">=", "no fewer than": ">=",
     "under": "<", "less than": "<", "fewer than": "<", "below": "<",
     "over": ">", "more than": ">", "above": ">", "exactly": "=",
+    "not over": "<=", "not above": "<=", "not under": ">=", "not below": ">=",
+    "not fewer than": ">=", "not exactly": "!=", "not up to": ">",
+    "not at least": "<", "not at most": ">",
 }
-_BOUND_WINDOW = max(map(len, _BOUNDS)) + 1
-_BOUND_RE = re.compile(r"\b(" + "|".join(_BOUNDS) + r") $")
+_BOUND_RE = re.compile(r"\b(" + "|".join(_BOUNDS) + r") (?:about |roughly |approximately )?$", re.I)
+_BOUND_WINDOW = max(map(len, _BOUNDS)) + len(" approximately ")
 
 
 def _quantity_contexts(text: str) -> tuple:
-    """Index explicit limits and clauses with one numeric value."""
-    limits = collections.defaultdict(set)
-    clauses = collections.defaultdict(set)
-    for sentence in sentences(prepare(text, keep_quotes=True).prose):
-        line = " ".join(sentence.lower().split())
-        for part in re.split(r"[,;] | (?:and|but|while) ", line):
+    """Index bounds by value and subject, and values by subject for swaps."""
+    limits = collections.defaultdict(dict)
+    clauses = collections.defaultdict(dict)
+    prose = prepare(text, keep_quotes=True).prose
+    # Keep table rows separate even when they have no terminal punctuation.
+    prose = re.sub(r"(?m)^(?=[ \t]*\|)", "\n", prose)
+    for sentence in sentences(prose):
+        line = " ".join(sentence.lstrip("> ").split())
+        line = re.sub(r"\*+|~~|(?<!\w)_+|(?<=\d)_+", "", line)
+        for part in re.split(r"[,;] (?:(?:and|but|while) )?| (?:and|but|while) ", line, flags=re.I):
             clause = part.rstrip(" .!?")
             numbers = list(_NUMBER_RE.finditer(clause))
             for m in numbers:
-                value = m.group().rstrip(",")
+                value = _number_key(*m.groups())[0]
                 bound = _BOUND_RE.search(clause, max(0, m.start() - _BOUND_WINDOW), m.start())
-                if bound:
-                    limits[value].add(_BOUNDS[bound[1]])
-                if len(numbers) == 1:
-                    clauses[(clause[:m.start()], clause[m.end():])].add(value)
+                op = _BOUNDS[bound[1].lower()] if bound else "unspecified"
+                # Avoid copying a long clause for each number. Only compare
+                # explicit bounds by value alone if the value is unambiguous.
+                if len(numbers) != 1:
+                    limits[value].setdefault(None, set()).add(op)
+                    continue
+                prefix = clause[:bound.start() if bound else m.start()]
+                suffix = clause[m.end():]
+                subject = (prefix.lower(), suffix.lower())
+                limits[value].setdefault(subject, set()).add(op)
+                if re.search(r"\w", prefix + suffix):
+                    key = (clause[:m.start()].lower(), suffix.lower())
+                    clauses[key][value] = (clause, m.group())
     return limits, clauses
 
 
 def _quantity_warnings(old: str, new: str) -> list:
-    """Advisories only. A repeated value can refer to unrelated subjects."""
+    """Compare matched subjects first. A repeated value may have several limits."""
     before, original = _quantity_contexts(old)
     after, edited = _quantity_contexts(new)
     warnings = []
-    for value, bounds in before.items():
-        if value in after and bounds.isdisjoint(after[value]):
-            warnings.append("limit on %s: %s -> %s" % (
-                value, ", ".join(sorted(bounds)), ", ".join(sorted(after[value]))))
-    # Only report exchanges between unchanged clauses. Reordering whole
-    # sentences or changing the wording alone is not a swap.
+    for value, subjects in before.items():
+        targets = after.get(value)
+        if not targets:
+            continue
+        for subject, bounds in subjects.items():
+            other = targets.get(subject)
+            matched = subject is not None and other is not None
+            if not matched:
+                if len(subjects) != 1 or len(targets) != 1:
+                    continue
+                other = next(iter(targets.values()))
+                if "unspecified" in bounds or "unspecified" in other:
+                    continue
+            if len(bounds) == len(other) == 1 and bounds != other:
+                label = value.replace("|", " ")
+                if len(subjects) > 1 or len(targets) > 1:
+                    label = (subject[0] + label + subject[1]).strip()
+                warnings.append("limit on %s: %s -> %s" % (
+                    label, next(iter(bounds)), next(iter(other))))
+    # Only report reciprocal exchanges between otherwise unchanged clauses.
     changes = {}
     for key, values in original.items():
         other = edited.get(key)
-        if other and len(values) == len(other) == 1 and values != other:
-            changes[key] = (next(iter(values)), next(iter(other)))
+        if other and len(values) == len(other) == 1:
+            a, b = next(iter(values)), next(iter(other))
+            if a != b:
+                changes[key] = (a, b)
     pairs = set(changes.values())
-    for (prefix, suffix), (a, b) in changes.items():
+    for key, (a, b) in changes.items():
         if (b, a) in pairs:
-            warnings.append("possible swap: %s%s%s -> %s" % (prefix, a, suffix, b))
+            warnings.append("possible swap: %s -> %s" % (original[key][a][0], edited[key][b][1]))
     return warnings
 
 

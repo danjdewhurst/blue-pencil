@@ -95,6 +95,14 @@ def ids(text, **kw):
 
 
 class TestArtefacts(unittest.TestCase):
+    def test_marked_authority(self):
+        for marker in ("[who?]", "[source needed]", "[attribution needed]"):
+            self.assertNotIn("E1", ids("Industry experts " + marker + " suggest prices may rise."))
+        self.assertNotIn("E1", ids("Industry experts suggest prices may rise [source needed]."))
+        self.assertIn("E1", ids("Industry experts suggest prices may rise. Demand fell [source needed]."))
+        for marker in ("", "[1]", "[source](https://example.org)"):
+            self.assertIn("E1", ids("Industry experts " + marker + " suggest prices may rise."))
+
     def test_leaked_markup(self):
         self.assertIn("A1", ids("Prices rose in May.oaicite:3 Then fell."))
         self.assertIn("A1", ids("The bridge opened in 1932【3†source】."))

@@ -11,6 +11,7 @@ the output that the source and brief do not support, since string checks
 cannot see an invented opinion or a hope restated as a fact.
 
     python3 evals/run.py                          # all fixtures, default model
+    python3 evals/run.py --repeat 3 churn-report review-landing-page
     python3 evals/run.py --model claude-opus-5-5 launch-email pr-reply
     python3 evals/run.py --no-skill --out evals/out/baseline   # without the skill
 
@@ -278,15 +279,14 @@ def run_batch(args, fixtures, out_dir, results):
             bits.append("$%.3f" % t["cost_usd"])
         if t.get("error"):
             bits.append("ERROR: " + t["error"])
-        if t.get("judge_error"):
-            bits.append("JUDGE ERROR: " + t["judge_error"])
         print("  %-22s %s" % (t["fixture"], ", ".join(bits)))
     print()
     # Without --no-judge, a fixture the judge should have read but did not fails.
     status = check.run_all(
         out_dir, [f.name for f in fixtures], require_claims=not args.no_judge,
         results=results,
-        run_errors={t["fixture"]: t.get("error") or t.get("judge_error") for t in traces},
+        run_errors={t["fixture"]: t["error"] for t in traces if t.get("error")},
+        judge_errors={t["fixture"]: t["judge_error"] for t in traces if t.get("judge_error")},
     )
     errors = [t["fixture"] for t in traces if t.get("error") or t.get("judge_error")]
     if errors:

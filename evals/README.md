@@ -32,7 +32,7 @@ A judge model (`--judge-model`, Opus 5.5 by default) then reads the brief, the i
 
 Outputs go to `evals/out/<model>/`, which git ignores. Each fixture's files from an earlier run are deleted before it runs, so a run that writes nothing fails instead of passing on old output. A timeout, a `claude` that does not start, a run that exits with an error or ends in an error result, a missing output, or a judge error makes the run exit with status 1. A run that fails after it writes `output.md` fails too.
 
-With `--repeat N` above one, each trial has its own folder (`trial-1`, `trial-2`, and so on) under the output folder. The runner prints passes per fixture across all trials. Missing outputs and run or judge errors count as failures. Any failure gives exit status 1. Each trial makes fresh model calls, so the cost scales with N. Use separate output folders for comparisons. The default baseline folder has a `-no-skill` suffix.
+With `--repeat N` above one, each trial has its own folder (`trial-1`, `trial-2`, and so on) under the output folder. The runner prints passes per fixture across all trials. Missing outputs and run or judge errors count as failures. Any failure gives exit status 1. Each trial makes fresh model calls, so the cost scales with N. Use a fresh output folder for each comparison. The runner leaves unrelated files and earlier trial folders in place and excludes them from the current totals. The default baseline folder has a `-no-skill` suffix.
 
 ## Check outputs you made another way
 

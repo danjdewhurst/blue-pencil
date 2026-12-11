@@ -261,6 +261,16 @@ class TestFixtureFacts(unittest.TestCase):
         fails = check.check(fx, out.replace(old, "The future of work is hybrid, and offices may shrink."))
         self.assertTrue(any("missing required pattern" in f and "hybrid" in f for f in fails), fails)
 
+    def test_marked_attributions(self):
+        fx = ROOT / "evals" / "fixtures" / "churn-report"
+        example = (EXAMPLES / "churn-report.md").read_text(encoding="utf-8")
+        for marker in ("[who?]", "[citation needed]", "[attribution needed]"):
+            self.assertEqual(check.check(fx, example.replace("[source needed]", marker)), [])
+
+        unmarked = example.replace(" [source needed]", "")
+        self.assertFalse(check.check(fx, unmarked.replace("retention strategy.", "retention strategy [source needed].")))
+        self.assertTrue(check.check(fx, unmarked.replace("year ahead.", "year ahead [source needed].")))
+
     def test_review_verdict_and_scope(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
         out = (EXAMPLES / "review-landing-page.md").read_text(encoding="utf-8")
@@ -1093,14 +1103,24 @@ class TestRunner(unittest.TestCase):
                 return {"fixture": fixture.name, "error": "timeout"}
             name = fixture.name + ".md"
             (out_dir / name).write_bytes((EXAMPLES / name).read_bytes())
+            if out_dir.name == "trial-2":
+                return {"fixture": fixture.name, "error": "nonzero exit"}
             return {"fixture": fixture.name}
 
-        argv = ["run.py", "launch-email", "--out", str(self.out), "--no-judge", "--repeat", "2"]
-        with mock.patch.object(self.run, "run_one", side_effect=trial), \
+        def judge(fixture, out_dir, *rest):
+            (out_dir / "launch-email.claims.json").write_text("[]", encoding="utf-8")
+            if out_dir.name == "trial-3":
+                return None, "judge timeout"
+            return [], None
+
+        argv = ["run.py", "launch-email", "--out", str(self.out), "--repeat", "4"]
+        with mock.patch.object(self.run, "judge", side_effect=judge), \
+                mock.patch.object(self.run, "run_one", side_effect=trial), \
                 mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
                 mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()) as buf:
             self.assertEqual(self.run.main(), 1)
-        self.assertIn("1/2 (50.0%)", buf.getvalue())
+        self.assertIn("1/4 (25.0%)", buf.getvalue())
+        self.assertIn("the judge failed: judge timeout", buf.getvalue())
         for trial_dir in ("trial-1", "trial-2"):
             self.assertTrue((self.out / trial_dir / "traces.json").exists())
 
