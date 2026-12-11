@@ -1171,8 +1171,8 @@ def _is_menu_path(line: str) -> bool:
 
 
 _SOURCE_GAP = re.compile(
-    r"[^.?!\n\[]{0,180}\[[^\]\n]{0,48}\b"
-    r"(?:source|who|which|name|citation|cite|reference|attribution|evidence|unnamed)\b[^\]\n]{0,48}\](?!\()", re.I,
+    r"[^.?!\n\[]{0,180}\[(?:(?:source|citation|reference|attribution|evidence|expert names?)"
+    r" (?:needed|missing)|(?:who|which experts?|source)\?)\](?!\()", re.I,
 )
 
 
@@ -2560,20 +2560,19 @@ def _quantity_contexts(text: str) -> tuple:
         for part in re.split(r"[,;] (?:(?:and|but|while) )?| (?:and|but|while) ", line, flags=re.I):
             clause = part.rstrip(" .!?")
             numbers = list(_NUMBER_RE.finditer(clause))
-            for m in numbers:
+            for i, m in enumerate(numbers):
                 value = _number_key(*m.groups())[0]
                 bound = _BOUND_RE.search(clause, max(0, m.start() - _BOUND_WINDOW), m.start())
                 op = _BOUNDS[bound[1].lower()] if bound else "unspecified"
-                # Avoid copying a long clause for each number. Only compare
-                # explicit bounds by value alone if the value is unambiguous.
-                if len(numbers) != 1:
-                    limits[value].setdefault(None, set()).add(op)
-                    continue
-                prefix = clause[:bound.start() if bound else m.start()]
-                suffix = clause[m.end():]
+                # Neighbouring numbers delimit the context so we never
+                # copy an entire long clause once per number.
+                start = numbers[i - 1].end() if i else 0
+                end = numbers[i + 1].start() if i + 1 < len(numbers) else len(clause)
+                prefix = clause[start:bound.start() if bound else m.start()]
+                suffix = clause[m.end():end]
                 subject = (prefix.lower(), suffix.lower())
                 limits[value].setdefault(subject, set()).add(op)
-                if re.search(r"\w", prefix + suffix):
+                if len(numbers) == 1 and re.search(r"\w", prefix + suffix):
                     key = (clause[:m.start()].lower(), suffix.lower())
                     clauses[key][value] = (clause, m.group())
     return limits, clauses
@@ -2588,15 +2587,16 @@ def _quantity_warnings(old: str, new: str) -> list:
         targets = after.get(value)
         if not targets:
             continue
+        # A paraphrase can change the subject key. Pair only one unmatched
+        # explicit bound on each side. Plain mentions are irrelevant here.
+        removed = [k for k, v in subjects.items() if k not in targets and "unspecified" not in v]
+        added = [k for k, v in targets.items() if k not in subjects and "unspecified" not in v]
         for subject, bounds in subjects.items():
             other = targets.get(subject)
-            matched = subject is not None and other is not None
-            if not matched:
-                if len(subjects) != 1 or len(targets) != 1:
+            if other is None:
+                if len(removed) != 1 or len(added) != 1 or subject != removed[0]:
                     continue
-                other = next(iter(targets.values()))
-                if "unspecified" in bounds or "unspecified" in other:
-                    continue
+                other = targets[added[0]]
             if len(bounds) == len(other) == 1 and bounds != other:
                 label = value.replace("|", " ")
                 if len(subjects) > 1 or len(targets) > 1:

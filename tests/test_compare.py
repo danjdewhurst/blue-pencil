@@ -662,6 +662,16 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual(bp.compare("Up to **20%**.", "At least about 20 percent.")["quantity_warnings"],
                          ["limit on 20%: <= -> >="])
 
+    def test_plain_mentions_do_not_mask_changed_limits(self):
+        for source, edit in (
+            ("Teams of up to 20 users get 5 projects.", "Teams of at least 20 users get 5 projects."),
+            ("You can invite up to 20 users.", "Invite at least 20 users."),
+        ):
+            staff = "We have 20 staff. "
+            warnings = bp.compare(staff + source, staff + edit)["quantity_warnings"]
+            self.assertEqual(len(warnings), 1)
+            self.assertIn("<= -> >=", warnings[0])
+
     def test_negated_limits(self):
         for phrase in ("not under", "not below", "not fewer than", "no fewer than", "no less than", "a minimum of"):
             self.assertFalse(bp._quantity_warnings(phrase + " 20", "at least 20"))

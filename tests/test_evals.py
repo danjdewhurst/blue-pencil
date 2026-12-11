@@ -267,6 +267,7 @@ class TestFixtureFacts(unittest.TestCase):
         for marker in ("[who?]", "[citation needed]", "[attribution needed]"):
             self.assertEqual(check.check(fx, example.replace("[source needed]", marker)), [])
 
+        self.assertTrue(check.check(fx, example.replace("[source needed]", "[your name]")))
         unmarked = example.replace(" [source needed]", "")
         self.assertFalse(check.check(fx, unmarked.replace("retention strategy.", "retention strategy [source needed].")))
         self.assertTrue(check.check(fx, unmarked.replace("year ahead.", "year ahead [source needed].")))
@@ -835,6 +836,16 @@ class TestRunAll(unittest.TestCase):
 
     def copy_example(self, name):
         (self.out / (name + ".md")).write_text((EXAMPLES / (name + ".md")).read_text(encoding="utf-8"), encoding="utf-8")
+
+    def test_judge_error_survives_missing_or_invalid_files(self):
+        errors = {"launch-email": "judge timeout"}
+        for missing in (True, False):
+            if not missing:
+                self.copy_example("launch-email")
+                (self.out / "launch-email.claims.json").write_text("broken", encoding="utf-8")
+            status, text = self.run_all(["launch-email"], judge_errors=errors)
+            self.assertEqual(status, 1)
+            self.assertIn("the judge failed: judge timeout", text)
 
     def test_missing_output_fails(self):
         status, text = self.run_all()

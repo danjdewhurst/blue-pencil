@@ -100,6 +100,8 @@ class TestArtefacts(unittest.TestCase):
             self.assertNotIn("E1", ids("Industry experts " + marker + " suggest prices may rise."))
         self.assertNotIn("E1", ids("Industry experts suggest prices may rise [source needed]."))
         self.assertIn("E1", ids("Industry experts suggest prices may rise. Demand fell [source needed]."))
+        for marker in ("[your name]", "[figure needed, which year?]", "[Q3 report, see evidence pack]"):
+            self.assertIn("E1", ids("Experts agree that prices rise in " + marker + "."))
         for marker in ("", "[1]", "[source](https://example.org)"):
             self.assertIn("E1", ids("Industry experts " + marker + " suggest prices may rise."))
 

@@ -524,20 +524,23 @@ def run_all(out_dir: Path, names: list | None = None, require_claims: bool = Fal
         if results is not None:
             results[fx.name] = False
         out_path = out_dir / (fx.name + ".md")
+        judge_error = (judge_errors or {}).get(fx.name)
         if not out_path.exists():
             print("SKIP %-22s no output at %s" % (fx.name, out_path))
+            if judge_error:
+                print("     - the judge failed: %s" % judge_error)
             skipped += 1
             continue
         # A broken checks.json fails its own fixture, not the whole run.
         try:
             note, claims = read_run(out_dir, fx.name)
             fails = check(fx, out_path.read_text(encoding="utf-8"), note, claims)
-            if judge_errors and judge_errors.get(fx.name):
-                fails.append("the judge failed: %s" % judge_errors[fx.name])
-            elif require_claims and claims is None and judged(fx):
+            if not judge_error and require_claims and claims is None and judged(fx):
                 fails.append("no judge result (%s.claims.json is missing)" % fx.name)
         except ValueError as e:
             fails = ["cannot check: %s" % e]
+        if judge_error:
+            fails.append("the judge failed: %s" % judge_error)
         if run_errors and run_errors.get(fx.name):
             fails.append("the run failed: %s" % run_errors[fx.name])
         print("%s %s" % ("PASS" if not fails else "FAIL", fx.name))
