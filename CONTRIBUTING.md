@@ -55,8 +55,8 @@ python3 scripts/test.py
 python3 evals/check.py --all evals/examples
 ```
 
-The test runner runs the test modules in parallel. To debug one failure at a time, use `python3 -m unittest discover -s tests`. Both commands use smaller inputs for the speed tests. Use `BLUE_PENCIL_STRESS=1 python3 -m unittest discover -s tests` for the original input sizes.
+The quick command runs test modules in parallel. It uses 1/20 of the usual input sizes for the speed tests and checks paragraph hits instead of the timing ratio. It can miss slowdowns. To check performance, run `python3 -m unittest discover -s tests`. This runs the full inputs in sequence. If you pass options such as `-k test_closed_pipe` to `scripts/test.py`, it delegates to that same unittest command.
 
-Each PR runs the full stress tests on Ubuntu with Python 3.13. It also tests Ubuntu with 3.9 and 3.10 and Windows with 3.13. The release workflow runs the full stress tests on all five combinations, including Windows with 3.10. That runner needs a separate Python download.
+Each PR runs full stress tests on Ubuntu with Python 3.9 and 3.13. Ubuntu 3.10 and Windows 3.13 use the smaller samples. The release workflow tests all five combinations at full size, including Windows 3.10, which needs a separate Python download. It also tests the tagged commit at full size.
 
 If you changed `SKILL.md` or a reference, also run the affected fixtures through a model (`python3 evals/run.py <names>`) and say in the PR what changed in the results.

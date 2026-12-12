@@ -5,8 +5,10 @@ import os
 import re
 import subprocess
 import unittest
+from unittest import mock
 
 from _paths import ROOT, SKILL
+from _support import sample_size
 import bluepencil as bp
 
 CATALOGUE = (SKILL / "references" / "patterns.md").read_text(encoding="utf-8")
@@ -525,7 +527,7 @@ class TestRelease(unittest.TestCase):
         self.assertEqual(set(data), {"name", "on", "permissions", "concurrency", "jobs"})
         self.assertEqual(data["on"], {"push": {"branches": ["main"]}})
         jobs = data["jobs"]
-        self.assertEqual(jobs["test"], {"permissions": {"contents": "read"}, "uses": "./.github/workflows/ci.yml"})
+        self.assertEqual(jobs["test"], {"permissions": {"contents": "read"}, "uses": "./.github/workflows/ci.yml", "with": {"full": True}})
         self.assertIn("workflow_call", workflow("ci.yml")["on"])
         job = jobs["release-please"]
         self.assertEqual(set(job), {"needs", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"})
@@ -539,10 +541,20 @@ class TestRelease(unittest.TestCase):
             "tag_name": "${{ steps.%s.outputs.tag_name }}" % release["id"],
         })
 
+    def test_stress_sizes_default_to_full_for_tagged_commits(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("BLUE_PENCIL_STRESS", None)
+            self.assertEqual(sample_size(6000), 6000)
+            os.environ["BLUE_PENCIL_STRESS"] = "0"
+            self.assertEqual(sample_size(6000), 300)
+            self.assertEqual(sample_size(10), 1)
+            os.environ["BLUE_PENCIL_STRESS"] = "1"
+            self.assertEqual(sample_size(6000), 6000)
+
     def test_ci_runs_the_tests(self):
         data = workflow("ci.yml")
         self.assertEqual(set(data), {"name", "on", "permissions", "concurrency", "jobs"})
-        self.assertEqual(data["on"], {"push": {"branches": ["main"]}, "pull_request": None, "workflow_call": None})
+        self.assertEqual(data["on"], {"push": {"branches": ["main"]}, "pull_request": None, "workflow_call": {"inputs": {"full": {"type": "boolean", "required": True}}}})
         self.assertEqual(set(data["jobs"]), {"test", "yaml-parser"})
         # No job or step has if: or continue-on-error, and each run step has
         # only a name, a command and maybe env.
@@ -550,12 +562,14 @@ class TestRelease(unittest.TestCase):
         self.assertEqual(set(test), {"runs-on", "timeout-minutes", "strategy", "steps"})
         self.assertIs(test["strategy"]["fail-fast"], False)
         self.assertEqual(test["strategy"]["matrix"], {
-            "os": ["ubuntu-latest", "windows-latest"],
-            "python-version": ["3.10", "3.13"],
-            "exclude": """${{ fromJSON(github.workflow == 'Release' && '[]' || '[{"os":"windows-latest","python-version":"3.10"}]') }}""",
-            "include": [{"os": "ubuntu-24.04", "python-version": "3.9"}],
+            "os": ["windows-latest"],
+            "python-version": """${{ fromJSON(inputs.full && '["3.10","3.13"]' || '["3.13"]') }}""",
+            "include": [
+                {"os": "ubuntu-latest", "python-version": "3.10"},
+                {"os": "ubuntu-latest", "python-version": "3.13"},
+                {"os": "ubuntu-24.04", "python-version": "3.9"},
+            ],
         })
-        self.assertEqual(workflow("release.yml")["name"], "Release")
         actions = [s for s in test["steps"] if "run" not in s]
         self.assertEqual([s["uses"].partition("@")[0] for s in actions], ["actions/checkout", "actions/setup-python"])
         self.assertEqual(actions[0], {"uses": actions[0]["uses"], "with": {"persist-credentials": False}})
@@ -563,7 +577,7 @@ class TestRelease(unittest.TestCase):
         self.assertEqual([s for s in test["steps"] if "run" in s], [
             {
                 "name": "Unit and repo tests",
-                "env": {"BLUE_PENCIL_STRESS": "${{ (github.workflow == 'Release' || (matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13')) && '1' || '0' }}"},
+                "env": {"BLUE_PENCIL_STRESS": "${{ (inputs.full || (matrix.os != 'windows-latest' && matrix.python-version != '3.10')) && '1' || '0' }}"},
                 "run": "python -m unittest discover -s tests -v",
             },
             {"name": "Reference rewrites pass their checks", "run": "python evals/check.py --all evals/examples"},
@@ -576,9 +590,10 @@ class TestRelease(unittest.TestCase):
         self.assertEqual([s["uses"].partition("@")[0] for s in actions], ["actions/checkout", "actions/setup-python"])
         self.assertEqual(actions[0], {"uses": actions[0]["uses"], "with": {"persist-credentials": False}})
         self.assertEqual(actions[1], {"uses": actions[1]["uses"], "with": {"python-version": "3.13"}})
-        install, check = [s for s in yaml_job["steps"] if "run" in s]
+        install, quick, check = [s for s in yaml_job["steps"] if "run" in s]
         self.assertEqual(set(install), {"name", "run"})
         self.assertRegex(install["run"], r"^python -m pip install --only-binary pyyaml pyyaml==\d+\.\d+\.\d+$")
+        self.assertEqual(quick, {"name": "Quick local test runner", "run": "python scripts/test.py"})
         self.assertEqual(check, {
             "name": "The test parser matches PyYAML",
             "env": {"BLUE_PENCIL_REQUIRE_PYYAML": "1"},

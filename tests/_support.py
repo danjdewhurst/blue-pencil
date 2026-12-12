@@ -12,7 +12,7 @@ import bluepencil as bp
 
 def sample_size(full):
     """Exercise the same cases at full scale in the release gate."""
-    return full if os.environ.get("BLUE_PENCIL_STRESS") == "1" else full // 20
+    return max(1, full // 20) if os.environ.get("BLUE_PENCIL_STRESS") == "0" else full
 
 
 def run_cli(*args, stdin=b""):
