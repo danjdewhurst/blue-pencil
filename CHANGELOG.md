@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.3.0...v0.4.0) (2026-12-11)
+
+
+### Features
+
+* flag quantity changes and measure edit consistency ([#13](https://github.com/danjdewhurst/blue-pencil/issues/13)) ([b90ab05](https://github.com/danjdewhurst/blue-pencil/commit/b90ab057f87bca3f2b4e5d43549be61118209281))
+
 ## [0.3.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.2.2...v0.3.0) (2026-12-10)
 
 
