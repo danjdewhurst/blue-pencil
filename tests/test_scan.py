@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import _paths
+from _support import run_cli, sample_size
 import bluepencil as bp
 
 SCRIPT = _paths.SKILL / "scripts" / "bluepencil.py"
@@ -602,25 +603,25 @@ class TestSpeed(unittest.TestCase):
         self.assertLess(time.perf_counter() - start, bound)
 
     def test_long_line_in_a_code_fence(self):
-        self.assertFast(bp.scan, "Intro.\n\n```\n" + "x" * 50000 + "\n```\n")
+        self.assertFast(bp.scan, "Intro.\n\n```\n" + "x" * sample_size(50000) + "\n```\n")
 
     def test_long_hyphenated_token(self):
-        self.assertFast(bp.scan, "word-" * 10000)
-        self.assertFast(bp.scan, "it's-" * 10000)
+        self.assertFast(bp.scan, "word-" * sample_size(10000))
+        self.assertFast(bp.scan, "it's-" * sample_size(10000))
 
     def test_sentence_split_without_a_break(self):
         # About 25 s before the fix.
-        self.assertFast(bp.sentences, "see fig. one. " * 20000)
+        self.assertFast(bp.sentences, "see fig. one. " * sample_size(20000))
 
     def test_heading_of_spaces(self):
-        self.assertFast(bp.scan, "## " + " " * 80000 + "\n\n#")
+        self.assertFast(bp.scan, "## " + " " * sample_size(80000) + "\n\n#")
 
     def test_many_bidi_marks_on_one_line(self):
-        self.assertFast(bp._hidden_chars, bp.prepare("a\u200e" * 200000))
+        self.assertFast(bp._hidden_chars, bp.prepare("a\u200e" * sample_size(200000)))
 
     def test_many_unclosed_comments(self):
-        self.assertFast(bp.scan, "<!--" * 40000)
-        self.assertFast(bp.scan, "`<!--` " * 20000)
+        self.assertFast(bp.scan, "<!--" * sample_size(40000))
+        self.assertFast(bp.scan, "`<!--` " * sample_size(20000))
 
     def test_many_paragraphs_with_hits(self):
         # Linear time: four times the input takes about four times as long.
@@ -634,23 +635,20 @@ class TestSpeed(unittest.TestCase):
                 times.append(time.perf_counter() - start)
             return min(times)
 
-        small, large = best(3200), best(12800)
+        small, large = best(sample_size(3200)), best(sample_size(12800))
         self.assertLess(large / small, 8, (small, large))
 
 
 class TestCommandLine(unittest.TestCase):
-    def run_script(self, *args, stdin=None):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True)
-
     def test_standard_input_line_endings_match_a_file(self):
         data = b"Line one.\rLine two.\r\nExperts agree.\n"
         with tempfile.NamedTemporaryFile("wb", suffix=".md", delete=False) as fh:
             fh.write(data)
         try:
-            from_file = self.run_script("scan", fh.name, "--json")
+            from_file = run_cli("scan", fh.name, "--json")
         finally:
             os.unlink(fh.name)
-        from_stdin = self.run_script("scan", "-", "--json", stdin=data)
+        from_stdin = run_cli("scan", "-", "--json", stdin=data)
         lines = [[f["line"] for f in json.loads(p.stdout)["patterns"]] for p in (from_file, from_stdin)]
         self.assertEqual(lines, [[3], [3]])
 
@@ -662,7 +660,9 @@ class TestCommandLine(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "closing a pipe early behaves differently on Windows")
     def test_closed_pipe_is_quiet(self):
-        text = ("Experts agree that it plays a pivotal role.\n\n" * 4000).encode()
+        # Close the read end before the child gets input. Even a short
+        # report must then exercise the broken pipe path.
+        text = b"Experts agree.\n"
         proc = subprocess.Popen(
             [sys.executable, str(SCRIPT), "scan", "-", "--fail-on", "patterns"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -671,10 +671,9 @@ class TestCommandLine(unittest.TestCase):
         watchdog = threading.Timer(60, proc.kill)
         watchdog.start()
         try:
+            proc.stdout.close()
             proc.stdin.write(text)
             proc.stdin.close()
-            proc.stdout.readline()
-            proc.stdout.close()
             err = proc.stderr.read()
             proc.stderr.close()
             code = proc.wait(timeout=60)

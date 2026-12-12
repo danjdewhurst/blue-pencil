@@ -24,6 +24,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.13"]
+        # Windows downloads 3.10 on each run. Test it on Linux here and
+        # on both platforms when Release calls this workflow.
+        exclude: ${{ fromJSON(github.workflow == 'Release' && '[]' || '[{"os":"windows-latest","python-version":"3.10"}]') }}
         include:
           # The README promises 3.9. ubuntu-latest has no 3.9 build any more,
           # but 24.04 still does.
@@ -37,6 +40,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Unit and repo tests
+        # Keep a full stress run on every PR and every release platform.
+        env:
+          BLUE_PENCIL_STRESS: ${{ (github.workflow == 'Release' || (matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13')) && '1' || '0' }}
         run: python -m unittest discover -s tests -v
       - name: Reference rewrites pass their checks
         run: python evals/check.py --all evals/examples

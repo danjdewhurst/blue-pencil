@@ -549,12 +549,23 @@ class TestRelease(unittest.TestCase):
         test = data["jobs"]["test"]
         self.assertEqual(set(test), {"runs-on", "timeout-minutes", "strategy", "steps"})
         self.assertIs(test["strategy"]["fail-fast"], False)
+        self.assertEqual(test["strategy"]["matrix"], {
+            "os": ["ubuntu-latest", "windows-latest"],
+            "python-version": ["3.10", "3.13"],
+            "exclude": """${{ fromJSON(github.workflow == 'Release' && '[]' || '[{"os":"windows-latest","python-version":"3.10"}]') }}""",
+            "include": [{"os": "ubuntu-24.04", "python-version": "3.9"}],
+        })
+        self.assertEqual(workflow("release.yml")["name"], "Release")
         actions = [s for s in test["steps"] if "run" not in s]
         self.assertEqual([s["uses"].partition("@")[0] for s in actions], ["actions/checkout", "actions/setup-python"])
         self.assertEqual(actions[0], {"uses": actions[0]["uses"], "with": {"persist-credentials": False}})
         self.assertEqual(actions[1], {"uses": actions[1]["uses"], "with": {"python-version": "${{ matrix.python-version }}"}})
         self.assertEqual([s for s in test["steps"] if "run" in s], [
-            {"name": "Unit and repo tests", "run": "python -m unittest discover -s tests -v"},
+            {
+                "name": "Unit and repo tests",
+                "env": {"BLUE_PENCIL_STRESS": "${{ (github.workflow == 'Release' || (matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13')) && '1' || '0' }}"},
+                "run": "python -m unittest discover -s tests -v",
+            },
             {"name": "Reference rewrites pass their checks", "run": "python evals/check.py --all evals/examples"},
             {"name": "Script runs as a CLI", "run": "python skills/blue-pencil/scripts/bluepencil.py scan README.md --fail-on artefacts"},
         ])

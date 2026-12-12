@@ -51,8 +51,12 @@ When release-please opens the release PR, GitHub still creates a CI run and a PR
 ## Before you open a pull request
 
 ```bash
-python3 -m unittest discover -s tests
+python3 scripts/test.py
 python3 evals/check.py --all evals/examples
 ```
+
+The test runner runs the test modules in parallel. To debug one failure at a time, use `python3 -m unittest discover -s tests`. Both commands use smaller inputs for the speed tests. Use `BLUE_PENCIL_STRESS=1 python3 -m unittest discover -s tests` for the original input sizes.
+
+Each PR runs the full stress tests on Ubuntu with Python 3.13. It also tests Ubuntu with 3.9 and 3.10 and Windows with 3.13. The release workflow runs the full stress tests on all five combinations, including Windows with 3.10. That runner needs a separate Python download.
 
 If you changed `SKILL.md` or a reference, also run the affected fixtures through a model (`python3 evals/run.py <names>`) and say in the PR what changed in the results.

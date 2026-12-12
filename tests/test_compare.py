@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 import _paths  # noqa: F401
+from _support import run_cli, sample_size
 import bluepencil as bp
 
 SCRIPT = _paths.SKILL / "scripts" / "bluepencil.py"
@@ -409,11 +410,12 @@ class TestCompare(unittest.TestCase):
         import time
 
         months = ["January", "March", "June", "October"]
+        count = sample_size(6000)
         texts = {
-            "links": "\n\n".join("See https://example.org/p%d/q now." % i for i in range(6000)),
-            "versions": "\n\n".join("Use v%d.%d.%d here." % (i // 100, i % 100, i % 7) for i in range(6000)),
-            "dates": "\n\n".join("It ships on %d %s %d." % (i % 28 + 1, months[i % 4], 1000 + i) for i in range(6000)),
-            "names": "\n\n".join("We asked %s about it." % self._name(i) for i in range(6000)),
+            "links": "\n\n".join("See https://example.org/p%d/q now." % i for i in range(count)),
+            "versions": "\n\n".join("Use v%d.%d.%d here." % (i // 100, i % 100, i % 7) for i in range(count)),
+            "dates": "\n\n".join("It ships on %d %s %d." % (i % 28 + 1, months[i % 4], 1000 + i) for i in range(count)),
+            "names": "\n\n".join("We asked %s about it." % self._name(i) for i in range(count)),
         }
         for kind, text in texts.items():
             with self.subTest(kind=kind):
@@ -574,18 +576,11 @@ class TestCompare(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
-    def run_cli(self, *args, stdin=b""):
-        # A cp1252 locale, as on Windows, so a fall back to the locale shows.
-        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
-        return subprocess.run(
-            [sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=env
-        )
-
     def test_quantity_warnings_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             edited = Path(tmp) / "edit.md"
             edited.write_text("Team $50 and Pro $20.", encoding="utf-8")
-            result = self.run_cli("compare", "-", edited, "--json", stdin=b"Team $20 and Pro $50.")
+            result = run_cli("compare", "-", edited, "--json", stdin=b"Team $20 and Pro $50.")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(len(json.loads(result.stdout)["quantity_warnings"]), 2)
 
@@ -595,35 +590,42 @@ class TestCli(unittest.TestCase):
             bad.write_bytes(b"\xff\xfe not utf-8")
             for path in (str(Path(tmp) / "missing.md"), tmp, str(bad)):
                 with self.subTest(path=path):
-                    res = self.run_cli("scan", path, "--fail-on", "artefacts")
+                    res = run_cli("scan", path, "--fail-on", "artefacts")
                     self.assertEqual(res.returncode, 2, res.stderr)
                     self.assertIn(b"bluepencil:", res.stderr)
                     self.assertNotIn(b"Traceback", res.stderr)
 
+    def run_with_locale(self, *args, stdin=b""):
+        # A cp1252 locale, as on Windows, so a fall back to the locale shows.
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=env
+        )
+
     def test_stdin_is_utf8(self):
-        res = self.run_cli("scan", "-", "--fail-on", "artefacts", stdin="reno\u200bvation\n".encode("utf-8"))
+        res = self.run_with_locale("scan", "-", "--fail-on", "artefacts", stdin="reno\u200bvation\n".encode("utf-8"))
         self.assertEqual(res.returncode, 1)
-        self.assertEqual(self.run_cli("scan", "-", stdin=b"\xff\xfe bad").returncode, 2)
+        self.assertEqual(self.run_with_locale("scan", "-", stdin=b"\xff\xfe bad").returncode, 2)
 
     def test_file_with_byte_order_mark(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bom.md"
             path.write_bytes("\ufeff---\ntitle: Synergy deep dive\n---\n\nThe build is green.\n".encode("utf-8"))
-            res = self.run_cli("scan", str(path), "--fail-on", "patterns")
+            res = run_cli("scan", str(path), "--fail-on", "patterns")
             self.assertEqual(res.returncode, 0, res.stdout)
 
     def test_stdin_twice_is_an_error(self):
-        self.assertEqual(self.run_cli("compare", "-", "-", stdin=b"x").returncode, 2)
+        self.assertEqual(run_cli("compare", "-", "-", stdin=b"x").returncode, 2)
 
     def test_context_flag(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in (("old.md", "Hello."), ("new.md", "Hello. Thanks, Alex"), ("brief.md", "Sign it from Alex.")):
                 (Path(tmp) / name).write_text(text, encoding="utf-8")
             old, new, brief = (str(Path(tmp) / n) for n in ("old.md", "new.md", "brief.md"))
-            self.assertEqual(self.run_cli("compare", old, new, "--fail-on", "added").returncode, 1)
-            res = self.run_cli("compare", old, new, "--context", brief, "--fail-on", "added")
+            self.assertEqual(run_cli("compare", old, new, "--fail-on", "added").returncode, 1)
+            res = run_cli("compare", old, new, "--context", brief, "--fail-on", "added")
             self.assertEqual(res.returncode, 0, res.stdout)
-            res = self.run_cli("compare", old, new, "--context", "-", "--fail-on", "added", stdin=b"Sign it from Alex.")
+            res = run_cli("compare", old, new, "--context", "-", "--fail-on", "added", stdin=b"Sign it from Alex.")
             self.assertEqual(res.returncode, 0, res.stdout)
 
 
