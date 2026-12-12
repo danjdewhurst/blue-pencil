@@ -35,7 +35,7 @@ STR, INT, NUM, BOOL, REGEX = "string", "integer", "number", "true or false", "re
 KEY_TYPES = {
     "brief": STR, "mode": STR, "genre": STR, "expected": STR,
     "required": [STR], "required_regex": [REGEX], "banned": [STR], "banned_regex": [REGEX],
-    "banned_ids": [STR], "max_clusters": INT, "no_new_facts": BOOL, "allow_new": [STR],
+    "banned_ids": [STR], "max_clusters": INT, "no_new_facts": BOOL, "no_quantity_warnings": BOOL, "allow_new": [STR],
     "max_words_ratio": NUM, "min_words_ratio": NUM, "max_words": INT,
     "max_drift_flags": INT, "min_similarity": NUM, "max_similarity": NUM,
     "starts_with_regex": REGEX, "first_line_max": INT, "banned_unnegated": [REGEX],
@@ -47,7 +47,7 @@ KEY_TYPES = {
 KNOWN_KEYS = set(KEY_TYPES)
 # A review quotes the patterns it finds and rewrites nothing, so the scan,
 # fact, voice, and similarity checks would only measure the quotes.
-NOT_FOR_REVIEW = {"banned_ids", "max_clusters", "no_new_facts", "allow_new", "max_drift_flags", "min_similarity", "max_similarity"}
+NOT_FOR_REVIEW = {"banned_ids", "max_clusters", "no_new_facts", "no_quantity_warnings", "allow_new", "max_drift_flags", "min_similarity", "max_similarity"}
 ONLY_FOR_REVIEW = {"review_ids", "review_ids_min", "review_evidence", "verdict_regex", "verdict_banned_regex"}
 
 # The pattern IDs in the catalogue. A token such as "H1" that looks like an ID
@@ -451,9 +451,11 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         if "max_clusters" in c and len(scan["clusters"]) > c["max_clusters"]:
             fails.append("scan finds %d cluster(s): %s" % (len(scan["clusters"]), [cl["ids"] for cl in scan["clusters"]]))
 
-        if c.get("no_new_facts") or "max_drift_flags" in c:
+        if c.get("no_new_facts") or c.get("no_quantity_warnings") or "max_drift_flags" in c:
             # The brief is part of the source: a name or date it gives is not invented.
             cmp = bp.compare(source, output, context=c.get("brief", ""))
+            if c.get("no_quantity_warnings") and cmp["quantity_warnings"]:
+                fails.append("quantity warnings: %s" % cmp["quantity_warnings"])
             if c.get("no_new_facts"):
                 allow = {a.lower() for a in c.get("allow_new", [])}
                 added = {k: [x for x in v if x.lower() not in allow] for k, v in cmp["added"].items()}

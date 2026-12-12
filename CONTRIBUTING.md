@@ -16,6 +16,8 @@ Thanks for helping. The most useful contributions are false-positive reports, ne
 | `scripts/brand.py` | Rebuilds the logo, banner, and social preview in `assets/` |
 | `tests/` | Unit and repository tests |
 
+When a new fixture requires a skill-specific marker that its brief does not mention, exclude it from blind ballots in `evals/blind.py`. Add a test in `tests/test_runners.py` so the marker cannot reveal the group to readers.
+
 ## Principles for changes to the skill
 
 - **Give the reason, not just the rule.** Current models follow a rule better when they know why it exists and when it applies. Avoid emphasis words such as MUST and NEVER in capitals; a test rejects them in `SKILL.md`.

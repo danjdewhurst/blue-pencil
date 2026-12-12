@@ -11,6 +11,14 @@ class TestFixtureFacts(unittest.TestCase):
     """Rewrites that keep the words of a fact but change what it says fail."""
 
     CASES = [
+        ("plan-prices", "Only admins", "Not only admins", "contains banned pattern"),
+        ("plan-prices", "Team costs", "It's important to note that Team costs", "contains banned"),
+        ("launch-email", "can create", "cannot create", "contains banned pattern"),
+        ("launch-email", "under 5 seconds", "within 5 seconds", "missing required pattern"),
+        ("plan-prices", "Only admins", "Admins", "missing required pattern"),
+        ("plan-prices", ", and only if the owner enables exports", "", "missing required pattern"),
+        ("plan-prices", "Team costs $20. Pro costs $50.", "Team costs $50. Pro costs $20.", "quantity warnings"),
+        ("plan-prices", "Team costs $20.", "Team costs at least $20.", "quantity warnings"),
         ("launch-email", "Hi Sam,", "Hi, the same team,", "missing required 'Sam'"),
         ("launch-email", "up to 20 shared calendars", "20 shared calendars or more", "missing required pattern"),
         ("launch-email", "Best,\n[Your Name]", "Best,\nSam", "missing required pattern"),
@@ -73,6 +81,9 @@ class TestFixtureFacts(unittest.TestCase):
     def test_sensible_edits_pass(self):
         """Forms that a good edit may use are not failed by the fact checks."""
         cases = [
+            ("plan-prices", "Team costs $20. Pro costs $50.", "$20 for Team, $50 for Pro."),
+            ("plan-prices", "enables exports", "turns exports on"),
+            ("plan-prices", "enables exports", "has turned on exports"),
             ("draft-from-notes", "from 9:30 to 10:00", "from 9:30am to 10am"),
             ("draft-from-notes", "from 9:30 to 10:00", "from 9:30 a.m. to 10 a.m."),
             ("chatbot-artefacts", "after a six-week renovation.", "after renovation. Six weeks of work went into it."),

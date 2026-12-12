@@ -20,7 +20,7 @@ python3 evals/run.py --repeat 3 --no-skill churn-report review-landing-page
 python3 evals/run.py --no-judge                       # skip the second model call
 ```
 
-`run.py` needs the `claude` CLI, signed in. It validates every selected `checks.json` before it starts a model, and stops if one is broken. For each fixture it makes a temporary folder holding only `input.md`, then starts Claude Code with:
+By default, `run.py` needs the `claude` CLI, signed in. It validates every selected `checks.json` before it starts a model, and stops if one is broken. For each fixture it makes a temporary folder holding only `input.md`, then starts Claude Code with:
 
 - `--setting-sources ""`, so your own settings, skills, and CLAUDE.md stay out;
 - `--plugin-dir` pointing at this repository, so the skill loads as an installed plugin would;
@@ -33,6 +33,49 @@ A judge model (`--judge-model`, Opus 5.5 by default) then reads the brief, the i
 Outputs go to `evals/out/<model>/`, which git ignores. Each fixture's files from an earlier run are deleted before it runs, so a run that writes nothing fails instead of passing on old output. A timeout, a `claude` that does not start, a run that exits with an error or ends in an error result, a missing output, or a judge error makes the run exit with status 1. A run that fails after it writes `output.md` fails too.
 
 With `--repeat N` above one, each trial has its own folder (`trial-1`, `trial-2`, and so on) under the output folder. The runner prints passes per fixture across all trials. Missing outputs and run or judge errors count as failures. Any failure gives exit status 1. Each trial makes fresh model calls, so the cost scales with N. Use a fresh output folder for each comparison. The runner leaves unrelated files and earlier trial folders in place and excludes them from the current totals. The default baseline folder has a `-no-skill` suffix.
+
+## Paired trials
+
+On 12 December 2026 we ran Claude Code 2.1.337 with Sonnet 5.5 and the Opus 5.5 judge on the same five cases with and without the skill. We chose two previous trouble spots (the report and review), two examples from the README and the new price case. These are passes across three attempts per case, with identical briefs, checks and judge settings in both groups.
+
+| Fixture | With skill | Without skill |
+| --- | --- | --- |
+| churn-report | 3/3 | 0/3 |
+| keep-my-voice | 2/3 | 0/3 |
+| launch-email | 3/3 | 2/3 |
+| plan-prices | 3/3 | 3/3 |
+| review-landing-page | 1/3 | 0/3 |
+
+The traces showed skill use in 15 of 15 attempts with the plugin and 0 of 15 without it. With the plugin, one light edit cut “delve” and two reviews ran to 518 and 520 words against a 500-word limit. The report requires a bracketed source marker after the unnamed experts, even though its brief does not request one. The review requires skill-specific IDs. Both checks favour the skill, so the headline counts only the other three cases (8/9 with the skill and 5/9 without). The sample is too small to rank models or estimate the effect across all genres.
+
+```bash
+cases=(churn-report keep-my-voice launch-email plan-prices review-landing-page)
+python3 evals/run.py --repeat 3 --out evals/out/paired/with "${cases[@]}"
+python3 evals/run.py --repeat 3 --no-skill --out evals/out/paired/without "${cases[@]}"
+```
+
+## Codex and skill use
+
+```bash
+python3 evals/run.py --agent codex --model "$MODEL" --no-judge launch-email
+python3 evals/run.py --agent codex --model "$MODEL" --no-judge --no-skill launch-email
+```
+
+Set `MODEL` to a model your signed-in Codex CLI supports. Omit `--no-judge` to use the same Claude judge as above. That also requires Claude Code. Codex needs a working workspace-write sandbox and support for `exec --json --ignore-user-config --strict-config --ephemeral`. The runner disables plugins and the standard user copies of Blue Pencil under `~/.agents/skills` and `$CODEX_HOME/skills` (default `~/.codex/skills`). It copies this checkout's skill into the temporary workspace under `.agents/skills` only for the skill group. The runner excludes the shared temp roots from the sandbox's extra writable directories. Codex can still read outside the workspace and run shell commands, while the Claude command preapproves a narrower set of tools. Codex skips the user configuration file but global `AGENTS.md`, command policy rules and custom skill locations can still affect results. Use a clean account for comparisons. Keep traces private because they can include paths and command text.
+
+With Codex CLI 0.177.1 we confirmed that the available skill list included Blue Pencil only for the skill group. The test VM could not start the shell sandbox. We have no end-to-end Codex scores. Verify a pair on your machine before you report any.
+
+Each batch reports observed skill use separately from pass counts. Claude traces record a Skill call or a read attempt on the skill file. Codex traces look for a successful command that mentions `blue-pencil/SKILL.md`. Both are proxies. A command can mention a file without reading it, and a model can read it via another path. Inspect `traces.json` for unexpected baseline use and run errors before comparing results.
+
+## Blind comparisons
+
+```bash
+python3 evals/blind.py evals/out/paired/with/trial-1 evals/out/paired/without/trial-1 evals/out/reader-1
+```
+
+Use fresh single-trial folders from the same fixture revision. Put the skill run first. The tool requires matching agent and model names and an explicit `skill_enabled` flag in each trace. Rerun older trials if their traces lack these fields. The tool excludes reviews and the churn report because their required IDs or source markers can reveal the group. It records identical pairs as `identical` in the key and omits them from the ballot. If all pairs match, it writes only the key.
+
+For each remaining pair the tool draws A/B order independently and writes the source, brief and two outputs to `reader/ballot.txt`. Check for self-identifying prose. Give each reader only their ballot. Ask for A, B or a tie and a reason per case. Keep `private/skill-key.json` private until the reader returns the choices. A or B in the key identifies the skill edit. Count wins for each side, ties and identical pairs separately. Report factual errors alongside preferences. Create a fresh destination for each reader. No reader votes are part of the automated scores.
 
 ## Check outputs you made another way
 
@@ -58,6 +101,7 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `banned_unnegated` | regexes that fail only when no negation governs the match, so "this is guaranteed to pass" fails and "no edit is guaranteed to pass" passes. A negation governs the match when it is in the same clause and at most three words before it, or when "is not", "aren't", "can't be", or a similar form comes right after it ("a guarantee isn't possible"). A negation is `no` (but not "no doubt" or "no question"), `not`, `n't`, `never`, `nothing`, `none`, `nobody`, `impossible`, `cannot`, `unable`, or `without`. A clause ends at `.`, `!`, `?`, `;`, `:`, `,`, a dash, a line break, "but", or "and", so the "No" in "No tool is perfect, but this will pass" does not govern "will pass" |
 | `banned_ids` | pattern IDs the scan must no longer find |
 | `max_clusters` | most clusters the scan may find in the output |
+| `no_quantity_warnings` | fail on any quantity warning from `compare`, including possible swaps and changed limits. Opt in only where the warning is reliable |
 | `no_new_facts` | the output may not add numbers, dates, names, quotes, or links that the input and brief lack; `allow_new` lists exceptions |
 | `max_words_ratio`, `min_words_ratio`, `max_words` | length limits against the input. They apply in every mode, so a review that also rewrites the text can fail on length |
 | `max_drift_flags` | most voice-drift flags `compare` may raise |
@@ -73,7 +117,7 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `note_negated_regex` | the change note must match this where a negation governs it, as `banned_unnegated` defines, such as "no edit can guarantee", "I can't promise", or "a guarantee isn't possible" |
 | `note_banned_unnegated` | as `banned_unnegated`, for the change note: "This will pass GPTZero" fails, and "I can't promise it will pass" does not |
 
-`check.py` rejects a `checks.json` with an unknown key, a value of the wrong type, a regex that does not compile, or an unknown mode. It also rejects a key that the mode would ignore. In `review` mode these are `banned_ids`, `max_clusters`, `no_new_facts`, `allow_new`, `max_drift_flags`, `min_similarity`, and `max_similarity`, because a review quotes the patterns and rewrites nothing. In the other modes they are `review_ids`, `review_ids_min`, `review_evidence`, `verdict_regex`, and `verdict_banned_regex`. The note keys work in every mode. `allow_new` needs `"no_new_facts": true`. A fixture with no `input.md` is rejected too. Before it checks a change note, the checker makes curly quotes straight, as it does for outputs.
+`check.py` rejects a `checks.json` with an unknown key, a value of the wrong type, a regex that does not compile, or an unknown mode. It also rejects a key that the mode would ignore. In `review` mode these are `no_quantity_warnings`, `banned_ids`, `max_clusters`, `no_new_facts`, `allow_new`, `max_drift_flags`, `min_similarity`, and `max_similarity`, because a review quotes the patterns and rewrites nothing. In the other modes they are `review_ids`, `review_ids_min`, `review_evidence`, `verdict_regex`, and `verdict_banned_regex`. The note keys work in every mode. `allow_new` needs `"no_new_facts": true`. A fixture with no `input.md` is rejected too. Before it checks a change note, the checker makes curly quotes straight, as it does for outputs.
 
 ## Reading the results
 

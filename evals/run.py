@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run every fixture through Claude Code with blue-pencil installed, then check.
+"""Run every fixture through Claude Code or Codex, then check.
 
-Each fixture runs in its own temporary folder holding only input.md. Claude
+Each fixture runs in its own temporary folder with input.md. Claude
 Code starts with none of your own settings, skills, or CLAUDE.md
 (--setting-sources ""), loads this repository as a plugin (--plugin-dir),
 and must find and use the skill from its description alone, the way a real
@@ -15,7 +15,9 @@ cannot see an invented opinion or a hope restated as a fact.
     python3 evals/run.py --model claude-opus-5-5 launch-email pr-reply
     python3 evals/run.py --no-skill --out evals/out/baseline   # without the skill
 
-Needs the `claude` CLI on PATH, signed in. Outputs land in evals/out/<label>/,
+Codex can run shell commands and read outside the workspace. For skill runs
+it gets a copy under .agents/skills. User instructions and rules can apply.
+The judge uses Claude. Outputs land in evals/out/<label>/,
 which git ignores. Read the outputs as well as the pass count: the checks
 catch lost facts, inventions, and leftover patterns, not whether the prose
 is good.
@@ -26,6 +28,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -138,7 +141,49 @@ def prompt_for(checks: dict) -> str:
     return "%s\n\nThe text is in input.md. Write %s to output.md, with nothing else in that file." % (checks["brief"], target)
 
 
-def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: int) -> dict:
+def codex_command(work, checks, model, use_skill):
+    # Disable the standard user installs even when the user config is ignored.
+    home = Path.home()
+    roots = (home / ".agents", Path(os.environ.get("CODEX_HOME") or home / ".codex"))
+    disabled = []
+    for root in roots:
+        path = root / "skills" / "blue-pencil" / "SKILL.md"
+        for candidate in {path, path.resolve()}:
+            disabled.append("{path=%s,enabled=false}" % json.dumps(str(candidate), ensure_ascii=False))
+    if use_skill:
+        shutil.copytree(ROOT / "skills" / "blue-pencil", work / ".agents/skills/blue-pencil",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    return ["codex", "exec", "--ignore-user-config", "--strict-config", "--disable", "plugins",
+            "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+            "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+            "-c", "skills.config=[%s]" % ",".join(sorted(set(disabled))),
+            "--ephemeral", "--skip-git-repo-check", "--json", "--sandbox", "workspace-write",
+            "--model", model, "--", prompt_for(checks)]
+
+
+def codex_event(ev, trace):
+    """Count visible, successful commands as evidence of use."""
+    kind = ev.get("type")
+    if kind in ("turn.completed", "turn.failed"):
+        trace["is_error"] = kind == "turn.failed"
+    if kind == "turn.failed":
+        return (ev.get("error") or {}).get("message")
+    if kind != "item.completed":
+        return
+    item = ev.get("item") or {}
+    if item.get("type") == "agent_message":
+        return item.get("text") if item.get("phase") != "commentary" else None
+    if item.get("type") == "command_execution":
+        cmd = item.get("command", "").replace("\\", "/")
+        trace["tools"].append(cmd[:160])
+        if item.get("exit_code") == 0:
+            if "blue-pencil/SKILL.md" in cmd:
+                trace["skill_used"] = True
+            if "bluepencil.py" in cmd:
+                trace["script_used"] = True
+
+
+def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: int, agent: str = "claude") -> dict:
     checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
     # Clear the last run's files first, so a run that writes nothing cannot
     # pass on the output, note, or claims of an earlier one.
@@ -147,23 +192,26 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
     with tempfile.TemporaryDirectory(prefix="bp-%s-" % fixture.name) as tmp:
         work = Path(tmp)
         shutil.copy(fixture / "input.md", work / "input.md")
-        cmd = [
-            "claude", "-p", prompt_for(checks),
-            "--setting-sources", "",
-            "--model", model,
-            "--allowedTools", TOOLS,
-            "--output-format", "stream-json", "--verbose",
-        ]
-        if use_skill:
-            cmd += ["--plugin-dir", str(ROOT), "--add-dir", str(ROOT / "skills")]
+        if agent == "codex":
+            cmd = codex_command(work, checks, model, use_skill)
+        else:
+            cmd = [
+                "claude", "-p", prompt_for(checks),
+                "--setting-sources", "",
+                "--model", model,
+                "--allowedTools", TOOLS,
+                "--output-format", "stream-json", "--verbose",
+            ]
+            if use_skill:
+                cmd += ["--plugin-dir", str(ROOT), "--add-dir", str(ROOT / "skills")]
         try:
             proc = subprocess.run(
-                cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                cmd, cwd=work, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             )
         except subprocess.TimeoutExpired:
             return {"fixture": fixture.name, "error": "timed out after %ds" % timeout}
         except OSError as e:
-            return {"fixture": fixture.name, "error": "could not start claude: %s" % e}
+            return {"fixture": fixture.name, "error": "could not start %s: %s" % (agent, e)}
         trace = {
             "fixture": fixture.name, "skill_used": False, "script_used": False, "cost_usd": None, "turns": None,
             "exit_code": proc.returncode, "is_error": None, "tools": [],
@@ -174,7 +222,9 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if ev.get("type") == "assistant":
+            if agent == "codex":
+                note = codex_event(ev, trace) or note
+            elif ev.get("type") == "assistant":
                 for block in ev.get("message", {}).get("content", []):
                     if block.get("type") != "tool_use":
                         continue
@@ -195,7 +245,7 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
         errors = []
         detail = ": " + proc.stderr.strip()[-300:] if proc.stderr.strip() else ""
         if proc.returncode != 0:
-            errors.append("claude exited with status %d%s" % (proc.returncode, detail))
+            errors.append("%s exited with status %d%s" % (agent, proc.returncode, detail))
         if trace["is_error"] is None:
             errors.append("no result event in the output")
         elif trace["is_error"]:
@@ -214,7 +264,8 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("fixtures", nargs="*", help="fixture names (default: all)")
-    ap.add_argument("--model", default="claude-sonnet-5-5")
+    ap.add_argument("--agent", choices=("claude", "codex"), default="claude")
+    ap.add_argument("--model")
     ap.add_argument("--out", help="output folder (default: evals/out/<model>[-no-skill])")
     ap.add_argument("--no-skill", action="store_true", help="baseline: run without the plugin")
     ap.add_argument("--jobs", type=int, default=4)
@@ -226,7 +277,12 @@ def main() -> int:
     if args.repeat < 1:
         ap.error("--repeat must be positive")
 
-    if not shutil.which("claude"):
+    if args.agent == "codex" and not args.model:
+        ap.error("--agent codex requires --model")
+    args.model = args.model or "claude-sonnet-5-5"
+    if not shutil.which(args.agent):
+        ap.error("the %s CLI is not on PATH" % args.agent)
+    if not args.no_judge and not shutil.which("claude"):
         ap.error("the claude CLI is not on PATH")
     fixtures = sorted(p for p in FIXTURES.iterdir() if (p / "checks.json").exists())
     if args.fixtures:
@@ -240,7 +296,8 @@ def main() -> int:
             check.load(f)
         except (ValueError, OSError) as e:
             ap.error("bad fixture: %s" % e)
-    label = args.model + ("-no-skill" if args.no_skill else "")
+    label = re.sub(r"[^a-zA-Z0-9._-]", "_", args.model).lstrip(".") or "model"
+    label += ("-no-skill" if args.no_skill else "")
     out_dir = Path(args.out) if args.out else ROOT / "evals" / "out" / label
     if args.repeat == 1:
         return run_batch(args, fixtures, out_dir, {})
@@ -263,7 +320,9 @@ def run_batch(args, fixtures, out_dir, results):
 
     print("Model %s, skill %s, %d fixtures -> %s\n" % (args.model, "off" if args.no_skill else "on", len(fixtures), out_dir))
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        traces = list(pool.map(lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout), fixtures))
+        traces = list(pool.map(lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout, args.agent), fixtures))
+    for trace in traces:
+        trace.update(agent=args.agent, model=args.model, skill_enabled=not args.no_skill)
     if not args.no_judge:
         with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             verdicts = list(pool.map(lambda f: judge(f, out_dir, args.judge_model, args.timeout), fixtures))
@@ -273,6 +332,8 @@ def run_batch(args, fixtures, out_dir, results):
             if error:
                 t["judge_error"] = error
     (out_dir / "traces.json").write_text(json.dumps(traces, indent=2), encoding="utf-8")
+    observed = sum(bool(t.get("skill_used")) for t in traces)
+    print("Observed skill use: %d/%d attempts" % (observed, len(traces)))
     for t in traces:
         bits = ["skill" if t.get("skill_used") else "no skill", "script" if t.get("script_used") else "no script"]
         if t.get("cost_usd") is not None:
