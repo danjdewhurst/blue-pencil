@@ -541,15 +541,16 @@ class TestRelease(unittest.TestCase):
             "tag_name": "${{ steps.%s.outputs.tag_name }}" % release["id"],
         })
 
-    def test_stress_sizes_default_to_full_for_tagged_commits(self):
+    def test_sample_size_follows_stress_flag(self):
         with mock.patch.dict(os.environ):
             os.environ.pop("BLUE_PENCIL_STRESS", None)
             self.assertEqual(sample_size(6000), 6000)
             os.environ["BLUE_PENCIL_STRESS"] = "0"
             self.assertEqual(sample_size(6000), 300)
             self.assertEqual(sample_size(10), 1)
-            os.environ["BLUE_PENCIL_STRESS"] = "1"
-            self.assertEqual(sample_size(6000), 6000)
+            for value in ("1", "true"):
+                os.environ["BLUE_PENCIL_STRESS"] = value
+                self.assertEqual(sample_size(6000), 6000)
 
     def test_ci_runs_the_tests(self):
         data = workflow("ci.yml")

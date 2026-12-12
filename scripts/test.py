@@ -20,8 +20,8 @@ def run(module):
 
 def main():
     # A filter can match just one module. Let unittest determine the exit
-    # code once for the whole suite, including the no-tests case.
-    if sys.argv[1:] or os.environ.get("BLUE_PENCIL_STRESS") == "1":
+    # code once for the whole suite, as in a direct run on this Python version.
+    if sys.argv[1:] or os.environ.get("BLUE_PENCIL_STRESS", "0") != "0":
         return subprocess.call([*DISCOVER, *sys.argv[1:]], cwd=ROOT)
 
     modules = sorted((ROOT / "tests").glob("test*.py"))
