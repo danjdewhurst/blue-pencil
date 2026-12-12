@@ -1,15 +1,20 @@
 # <img src="./assets/logo.svg" width="36" height="36" alt=""> Blue Pencil
 
-Blue Pencil is an [Agent Skill](https://agentskills.io) for prose. Ask your agent for a light edit and it can leave a whole email alone except for one apostrophe.
+Blue Pencil is an [Agent Skill](https://agentskills.io) that helps your agent edit prose in your voice and check for facts it added or dropped.
 
 > Light edit this, keep my voice. It's going to my boss.
 
+In [Tom’s email to Priya](./evals/fixtures/keep-my-voice/input.md), the [light edit](./evals/examples/keep-my-voice.md) changes just a capital letter and an apostrophe.
+
 ```diff
+- hey Priya, quick one.
++ Hey Priya, quick one.
+
 - they just need 48 hours notice, which we've got
 + they just need 48 hours' notice, which we've got
 ```
 
-In [Tom’s email to Priya](./evals/fixtures/keep-my-voice/input.md), “I think we should probably” is a suggestion. Change it to “We should” and Tom sounds more certain. The “lol” stays too.
+The edit keeps “I think we should probably” because “We should” would make Tom sound more certain. The “lol” stays too.
 
 **[Install](#install) · [Choose an edit](#use) · [Before and after](#before-and-after) · [Check an edit](#the-script) · [Evals](#evals)**
 
@@ -65,7 +70,7 @@ Give your agent the draft or notes. Say who will read the result and how much yo
 
 ## Before and after
 
-These examples show the reference edits for two [test cases](./evals/fixtures/). An agent’s answer can vary.
+These examples show the [reference edits](./evals/examples/) for two [test cases](./evals/fixtures/). An agent’s answer can vary.
 
 ### A reply to a pull request review
 
@@ -81,7 +86,7 @@ The reviewer asked whether the change affects the nightly export. The [original 
 
 ### A launch email
 
-The [draft](./evals/fixtures/launch-email/input.md) opens with two sentences of fanfare. The strict edit puts the date and who qualifies in the first sentence. “Up to” and “under” matter as much as the numbers.
+The [draft](./evals/fixtures/launch-email/input.md) opens with a stock greeting and a promise to revolutionize how teams plan their week. The strict edit puts the date and who qualifies in the first sentence. “Up to” and “under” matter as much as the numbers.
 
 <details>
 <summary>Before · Read the original paragraph</summary>
@@ -113,7 +118,7 @@ python3 skills/blue-pencil/scripts/bluepencil.py scan evals/fixtures/launch-emai
 ```
 
 <details>
-<summary>Sample output · 2 artefacts, 8 pattern hits, 1 cluster</summary>
+<summary>Output excerpt · 2 artefacts, 8 pattern hits, 1 cluster</summary>
 
 ```text
 evals/fixtures/launch-email/input.md: 2 artefact(s), 8 pattern hit(s), 1 cluster(s)
@@ -159,11 +164,11 @@ Add `--context BRIEF` to `compare` if the edit draws on a second source. All thr
 
 ## Evals
 
-**Claude Sonnet 5.5 passed 8 of 14 cases on 10 December 2026.** Across repeated runs, two cases failed every time. The churn report kept an unsourced “industry experts” claim and the review exceeded 500 words. Other failures varied by run.
+**Claude Sonnet 5.5 passed 8 of 14 cases in the single run shown for 10 December 2026.** Two failures recurred in every run that day. The churn report kept an unsourced “industry experts” claim and the review exceeded 500 words. Other failures varied by run.
 
 The [runner](./evals/README.md) starts Claude Code without your settings and loads this repo as a plugin. The model has to find the skill from its description. Each case specifies what must stay and what must go. A second model checks for unsupported claims.
 
-The checks changed before the 10 December run. **Compare results within a date only.** Each cell reports one run per case.
+The checks changed before the 10 December run. **Compare results within a date only.** Each score covers one run per case. Fourteen cases run once each can’t measure small differences. The review case expects pattern IDs that only the skill supplies.
 
 | Date | Model | With Blue Pencil | Without |
 | --- | --- | --- | --- |
@@ -172,9 +177,9 @@ The checks changed before the 10 December run. **Compare results within a date o
 | 8 December 2026 | Claude Sonnet 5.5 | 12 of 14 | 7 of 14 |
 
 <details>
-<summary>How to interpret and reproduce the results</summary>
+<summary>Baseline failures and how to repeat the checks</summary>
 
-On 8 December, runs without the skill invented lines (“and that was the part that scared me”), dropped a source link, lost hedges and expanded a post by half. The review case expects pattern IDs that only the skill supplies. Fourteen cases run once each can’t measure small differences.
+On 8 December, runs without the skill invented lines (“and that was the part that scared me”), dropped a source link, lost hedges and expanded a post by half.
 
 ```bash
 python3 evals/run.py --repeat 3
