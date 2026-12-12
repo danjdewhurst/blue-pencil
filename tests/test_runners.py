@@ -166,6 +166,10 @@ class TestBlind(unittest.TestCase):
                 blind.prepare(*pair, self.dest)
         row = {"fixture": "ui-proofread"}
         other = {"fixture": "plan-prices"}
+        for name in ("churn-report", "review-landing-page"):
+            self.traces(self.off, [row, other, {"fixture": name}, {"fixture": name}])
+            with self.assertRaisesRegex(ValueError, "duplicate fixture"):
+                blind.prepare(self.on, self.off, self.dest)
         for items in ([], [row], [row, row], [{"fixture": "../x"}], [dict(row, error="timeout"), other],
                       [dict(row, model="other"), dict(other, model="other")]):
             self.traces(self.off, items)

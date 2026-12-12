@@ -14,6 +14,7 @@ def candidates(folder, enabled):
     if not isinstance(traces, list):
         raise ValueError("expected a list of traces")
     outputs = {}
+    seen = set()
     identity = None
     for trace in traces:
         if not isinstance(trace, dict) or trace.get("skill_enabled") is not enabled:
@@ -23,8 +24,9 @@ def candidates(folder, enabled):
             raise ValueError("missing or inconsistent agent or model for %s" % folder)
         identity = pair
         name = trace.get("fixture")
-        if not isinstance(name, str) or name in ("", ".", "..") or Path(name).name != name or name in outputs:
+        if not isinstance(name, str) or name in ("", ".", "..") or Path(name).name != name or name in seen:
             raise ValueError("invalid or duplicate fixture %r" % name)
+        seen.add(name)
         source, checks = check.load(check.FIXTURES / name)
         # Review IDs and the report's required source marker can reveal the group.
         if checks["mode"] == "review" or name == "churn-report":
