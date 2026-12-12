@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    inputs:
+      full:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -22,9 +26,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ["3.10", "3.13"]
+        # Windows downloads Python 3.10 on each run. Release also
+        # checks this combination before it can publish a tag.
+        os: [windows-latest]
+        python-version: ${{ fromJSON(inputs.full && '["3.10","3.13"]' || '["3.13"]') }}
         include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.13"
           # The README promises 3.9. ubuntu-latest has no 3.9 build any more,
           # but 24.04 still does.
           - os: ubuntu-24.04
@@ -37,6 +47,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Unit and repo tests
+        # Exercise both ends of the supported Python range at full size.
+        env:
+          BLUE_PENCIL_STRESS: ${{ (inputs.full || (matrix.os != 'windows-latest' && matrix.python-version != '3.10')) && '1' || '0' }}
         run: python -m unittest discover -s tests -v
       - name: Reference rewrites pass their checks
         run: python evals/check.py --all evals/examples
@@ -60,6 +73,8 @@ jobs:
           python-version: "3.13"
       - name: Install PyYAML
         run: python -m pip install --only-binary pyyaml pyyaml==6.0.4
+      - name: Quick local test runner
+        run: python scripts/test.py
       - name: The test parser matches PyYAML
         env:
           BLUE_PENCIL_REQUIRE_PYYAML: "1"
