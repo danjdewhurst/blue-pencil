@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import secrets
 from pathlib import Path
 
@@ -10,43 +11,69 @@ import check
 
 def candidates(folder, enabled):
     traces = json.loads((folder / "traces.json").read_text(encoding="utf-8"))
+    if not isinstance(traces, list):
+        raise ValueError("expected a list of traces")
     outputs = {}
+    identity = None
     for trace in traces:
-        if trace.get("skill_enabled", enabled) is not enabled:
-            raise ValueError("unexpected skill setting for %s" % folder)
-        name = trace["fixture"]
-        if not name or Path(name).name != name or name in outputs or trace.get("error"):
-            raise ValueError("invalid, duplicate or failed run for %r" % name)
-        outputs[name] = (folder / (name + ".md")).read_text(encoding="utf-8").strip()
-        if not outputs[name]:
+        if not isinstance(trace, dict) or trace.get("skill_enabled") is not enabled:
+            raise ValueError("missing or unexpected skill setting for %s" % folder)
+        pair = (trace.get("agent"), trace.get("model"))
+        if not all(isinstance(v, str) and v for v in pair) or identity not in (None, pair):
+            raise ValueError("missing or inconsistent agent or model for %s" % folder)
+        identity = pair
+        name = trace.get("fixture")
+        if not isinstance(name, str) or name in ("", ".", "..") or Path(name).name != name or name in outputs:
+            raise ValueError("invalid or duplicate fixture %r" % name)
+        source, checks = check.load(check.FIXTURES / name)
+        # Review IDs and the report's required source marker can reveal the group.
+        if checks["mode"] == "review" or name == "churn-report":
+            continue
+        if trace.get("error"):
+            raise ValueError("failed run for %s" % name)
+        edit = (folder / (name + ".md")).read_text(encoding="utf-8").strip()
+        if not edit:
             raise ValueError("empty output for %s" % name)
-    return outputs
+        outputs[name] = (source.strip(), checks["brief"], edit)
+    return identity, outputs
 
 
 def prepare(with_skill, baseline, dest):
     if with_skill.samefile(baseline):
         raise ValueError("choose two different runs")
-    edits, controls = candidates(with_skill, True), candidates(baseline, False)
-    if not edits or edits.keys() != controls.keys():
-        raise ValueError("both runs need the same non-empty set of fixtures")
+    identity, edits = candidates(with_skill, True)
+    other, controls = candidates(baseline, False)
+    if not edits or edits.keys() != controls.keys() or identity != other:
+        raise ValueError("both runs need the same agent, model and non-empty set of edits")
     key = {}
     ballot = ["Choose the edit that best meets the brief, preserves meaning and sounds like the writer.",
               "Record A, B or tie for each case. Note any factual change before you choose."]
     for name in sorted(edits):
-        source, checks = check.load(check.FIXTURES / name)
-        if checks["mode"] == "review":
+        source, brief, a = edits[name]
+        b = controls[name][2]
+        if a == b:
+            key[name] = "identical"
             continue
-        a, b = edits[name], controls[name]
         key[name] = "B" if secrets.randbelow(2) else "A"
         if key[name] == "B":
             a, b = b, a
-        ballot.extend(["=== %s ===" % name, checks["brief"], "SOURCE", source.strip(),
-                       "A", a, "B", b, "Choice: ____    Reason: ____"])
-    if not key:
-        raise ValueError("no edits to compare")
+        ballot.extend(["=== %s ===" % name, brief, "SOURCE", source, "A", a, "B", b,
+                       "Choice: ____    Reason: ____"])
     dest.mkdir(parents=True, exist_ok=False)
-    (dest / "ballot.txt").write_text("\n\n".join(ballot) + "\n", encoding="utf-8")
-    (dest / "skill-key.json").write_text(json.dumps(key, indent=2) + "\n", encoding="utf-8")
+    private = dest / "private"
+    private.mkdir(mode=0o700)
+    path = private / "skill-key.json"
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        json.dump(key, f, indent=2)
+        f.write("\n")
+    if all(value == "identical" for value in key.values()):
+        print("All edits identical. No ballot needed.")
+    else:
+        reader = dest / "reader"
+        reader.mkdir()
+        (reader / "ballot.txt").write_text("\n\n".join(ballot) + "\n", encoding="utf-8")
+        print("Share only", reader / "ballot.txt")
+    print("Private key:", path)
 
 
 if __name__ == "__main__":

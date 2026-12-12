@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every fixture through Claude Code or Codex, then check.
 
-Each fixture runs in its own temporary folder holding only input.md. Claude
+Each fixture runs in its own temporary folder with input.md. Claude
 Code starts with none of your own settings, skills, or CLAUDE.md
 (--setting-sources ""), loads this repository as a plugin (--plugin-dir),
 and must find and use the skill from its description alone, the way a real
@@ -15,7 +15,9 @@ cannot see an invented opinion or a hope restated as a fact.
     python3 evals/run.py --model claude-opus-5-5 launch-email pr-reply
     python3 evals/run.py --no-skill --out evals/out/baseline   # without the skill
 
-Codex uses a local skill copy and workspace-write. The judge uses Claude. Outputs land in evals/out/<label>/,
+Codex can run shell commands and read outside the workspace. For skill runs
+it gets a copy under .agents/skills. User instructions and rules can apply.
+The judge uses Claude. Outputs land in evals/out/<label>/,
 which git ignores. Read the outputs as well as the pass count: the checks
 catch lost facts, inventions, and leftover patterns, not whether the prose
 is good.
@@ -151,10 +153,12 @@ def codex_command(work, checks, model, use_skill):
     if use_skill:
         shutil.copytree(ROOT / "skills" / "blue-pencil", work / ".agents/skills/blue-pencil",
                         ignore=shutil.ignore_patterns("__pycache__"))
-    return ["codex", "exec", "--ignore-user-config", "--disable", "plugins",
+    return ["codex", "exec", "--ignore-user-config", "--strict-config", "--disable", "plugins",
+            "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+            "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
             "-c", "skills.config=[%s]" % ",".join(sorted(set(disabled))),
             "--ephemeral", "--skip-git-repo-check", "--json", "--sandbox", "workspace-write",
-            "--model", model, prompt_for(checks)]
+            "--model", model, "--", prompt_for(checks)]
 
 
 def codex_event(ev, trace):
@@ -166,7 +170,7 @@ def codex_event(ev, trace):
         return (ev.get("error") or {}).get("message")
     if kind != "item.completed":
         return
-    item = ev.get("item", {})
+    item = ev.get("item") or {}
     if item.get("type") == "agent_message":
         return item.get("text") if item.get("phase") != "commentary" else None
     if item.get("type") == "command_execution":

@@ -164,9 +164,11 @@ Add `--context BRIEF` to `compare` if the edit draws on a second source. All thr
 
 ## Evals
 
-**On 12 December 2026, Claude Sonnet 5.5 passed 11 of 12 edits with Blue Pencil and 5 of 12 without it.** We ran four selected edits three times each with the same checks. We also ran one review three times per group. It passed once with the skill and never without it. The review requires Blue Pencil pattern IDs, so it gives the skill an advantage.
+**On 12 December 2026, Claude Sonnet 5.5 passed 8 of 9 edits with Blue Pencil and 5 of 9 without it.** We ran three selected edits three times each with the same checks.
 
-The [trial results and commands](./evals/README.md#paired-trials) show which cases failed. This small sample measures compliance with the briefs and checks. It cannot tell us which edit a reader prefers. The [blind ballot](./evals/README.md#blind-comparisons) lets readers compare two edits without the model labels.
+Two more cases favour the skill. The churn report requires a source marker that the brief never mentions. It passed three times with the skill and never without it. The review requires Blue Pencil pattern IDs. It passed once with the skill and never without it.
+
+The [trial results and commands](./evals/README.md#paired-trials) show which cases failed. This small sample measures compliance with the briefs and checks. It cannot tell us which edit a reader prefers. The [blind ballot](./evals/README.md#blind-comparisons) lets readers compare two edits without labels that identify the skill edit.
 
 <details>
 <summary>Earlier results on the original 14 cases</summary>

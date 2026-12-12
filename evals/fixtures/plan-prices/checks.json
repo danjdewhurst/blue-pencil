@@ -4,11 +4,12 @@
   "genre": "docs",
   "no_new_facts": true,
   "no_quantity_warnings": true,
-  "banned": ["straightforward and transparent"],
+  "banned": ["straightforward and transparent", "important to note"],
+  "banned_regex": ["(?i)\\bnot only admins?\\b"],
   "required_regex": [
-    "(?i)\\bTeam\\b[^.$\\n]{0,22}\\$20\\b",
-    "(?i)\\bPro\\b[^.$\\n]{0,22}\\$50\\b",
+    "(?i)(?:\\bTeam\\b[^.$\\n]{0,22}\\$20\\b|\\$20 for Team\\b)",
+    "(?i)(?:\\bPro\\b[^.$\\n]{0,22}\\$50\\b|\\$50 for Pro\\b)",
     "(?i)\\bonly admins? (?:can|may) export reports\\b",
-    "(?i)\\bonly (?:if|when|after|once) (?:the )?owner (?:enables|has enabled|turns on) exports\\b"
+    "(?i)\\bonly (?:if|when|after|once) (?:the )?owner (?:(?:enables|has enabled) exports|(?:turns|has turned) (?:on exports|exports on))\\b"
   ]
 }

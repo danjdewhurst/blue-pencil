@@ -46,12 +46,12 @@ On 12 December 2026 we ran Claude Code 2.1.337 with Sonnet 5.5 and the Opus 5.5 
 | plan-prices | 3/3 | 3/3 |
 | review-landing-page | 1/3 | 0/3 |
 
-The traces showed skill use in 15 of 15 attempts with the plugin and 0 of 15 without it. With the plugin, one light edit cut “delve” and two reviews ran to 518 and 520 words against a 500-word limit. The review requires skill-specific IDs. Keep it separate from the four edits. The sample is too small to rank models or estimate the effect across all genres.
+The traces showed skill use in 15 of 15 attempts with the plugin and 0 of 15 without it. With the plugin, one light edit cut “delve” and two reviews ran to 518 and 520 words against a 500-word limit. The report requires a bracketed source marker after the unnamed experts, even though its brief does not request one. The review requires skill-specific IDs. Both checks favour the skill, so the headline counts only the other three cases (8/9 with the skill and 5/9 without). The sample is too small to rank models or estimate the effect across all genres.
 
 ```bash
-cases="churn-report keep-my-voice launch-email plan-prices review-landing-page"
-python3 evals/run.py --repeat 3 --out evals/out/paired/with $cases
-python3 evals/run.py --repeat 3 --no-skill --out evals/out/paired/without $cases
+cases=(churn-report keep-my-voice launch-email plan-prices review-landing-page)
+python3 evals/run.py --repeat 3 --out evals/out/paired/with "${cases[@]}"
+python3 evals/run.py --repeat 3 --no-skill --out evals/out/paired/without "${cases[@]}"
 ```
 
 ## Codex and skill use
@@ -61,7 +61,9 @@ python3 evals/run.py --agent codex --model "$MODEL" --no-judge launch-email
 python3 evals/run.py --agent codex --model "$MODEL" --no-judge --no-skill launch-email
 ```
 
-Set `MODEL` to a model your signed-in Codex CLI supports. Omit `--no-judge` to use the same Claude judge as above. That also requires Claude Code. Codex needs a working workspace-write sandbox and support for `exec --json --ignore-user-config --ephemeral`. The runner disables plugins and the standard user copies of Blue Pencil under `~/.agents/skills` and `$CODEX_HOME/skills` (default `~/.codex/skills`). It copies this checkout's skill into the temporary workspace under `.agents/skills` only for the skill group. Other local instructions or custom skill locations can still affect results. Use a clean account for comparisons.
+Set `MODEL` to a model your signed-in Codex CLI supports. Omit `--no-judge` to use the same Claude judge as above. That also requires Claude Code. Codex needs a working workspace-write sandbox and support for `exec --json --ignore-user-config --strict-config --ephemeral`. The runner disables plugins and the standard user copies of Blue Pencil under `~/.agents/skills` and `$CODEX_HOME/skills` (default `~/.codex/skills`). It copies this checkout's skill into the temporary workspace under `.agents/skills` only for the skill group. The runner excludes the shared temp roots from the sandbox's extra writable directories. Codex can still read outside the workspace and run shell commands, while the Claude command preapproves a narrower set of tools. Codex skips the user configuration file but global `AGENTS.md`, command policy rules and custom skill locations can still affect results. Use a clean account for comparisons. Keep traces private because they can include paths and command text.
+
+With Codex CLI 0.177.1 we confirmed that the available skill list included Blue Pencil only for the skill group. The test VM could not start the shell sandbox. We have no end-to-end Codex scores. Verify a pair on your machine before you report any.
 
 Each batch reports observed skill use separately from pass counts. Claude traces record a Skill call or a read attempt on the skill file. Codex traces look for a successful command that mentions `blue-pencil/SKILL.md`. Both are proxies. A command can mention a file without reading it, and a model can read it via another path. Inspect `traces.json` for unexpected baseline use and run errors before comparing results.
 
@@ -71,9 +73,9 @@ Each batch reports observed skill use separately from pass counts. Claude traces
 python3 evals/blind.py evals/out/paired/with/trial-1 evals/out/paired/without/trial-1 evals/out/reader-1
 ```
 
-Use matching single-trial folders from the same fixture revision. Put the skill run first. The tool draws A/B order independently for each case and writes the source, brief and two outputs to `ballot.txt`. It excludes review fixtures, notes, scores and model labels. Check for self-identifying prose or skill-specific IDs before you share a ballot. Use edit cases alone for a blind preference test.
+Use fresh single-trial folders from the same fixture revision. Put the skill run first. The tool requires matching agent and model names and an explicit `skill_enabled` flag in each trace. Rerun older trials if their traces lack these fields. The tool excludes reviews and the churn report because their required IDs or source markers can reveal the group. It records identical pairs as `identical` in the key and omits them from the ballot. If all pairs match, it writes only the key.
 
-Give each reader only their ballot. Ask for A, B or a tie and a reason per case. Keep `skill-key.json` private until the reader returns the choices. Each key value identifies the skill edit. Count wins for each side and ties separately, and report factual errors alongside preferences. Create a fresh destination for each reader. No reader votes are part of the automated scores.
+For each remaining pair the tool draws A/B order independently and writes the source, brief and two outputs to `reader/ballot.txt`. Check for self-identifying prose. Give each reader only their ballot. Ask for A, B or a tie and a reason per case. Keep `private/skill-key.json` private until the reader returns the choices. A or B in the key identifies the skill edit. Count wins for each side, ties and identical pairs separately. Report factual errors alongside preferences. Create a fresh destination for each reader. No reader votes are part of the automated scores.
 
 ## Check outputs you made another way
 

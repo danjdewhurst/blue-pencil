@@ -330,6 +330,11 @@ class TestCheckBranches(unittest.TestCase):
     def test_max_words(self):
         self.assertFails({"max_words": 3}, "one two three four five", "words (max 3)", good="one two")
 
+    def test_no_quantity_warnings(self):
+        source = "Team costs $20. Pro costs $50."
+        self.assertFails({"no_quantity_warnings": True}, "Team costs $50. Pro costs $20.",
+                         "quantity warnings", source=source, good=source)
+
     def test_no_new_facts(self):
         self.assertFails({"no_new_facts": True}, self.SOURCE + "It costs £40 from 3 May.", "new facts not in the source", good=self.SOURCE)
 
@@ -383,6 +388,8 @@ class TestCheckBranches(unittest.TestCase):
             ({"max_words": "100"}, "must be an integer"),
             ({"max_words": True}, "must be an integer"),
             ({"min_similarity": "0.8"}, "must be a number"),
+            ({"no_quantity_warnings": "yes"}, "must be true or false"),
+            ({"mode": "review", "review_ids": ["S1"], "no_quantity_warnings": True}, "does not use"),
             ({"no_new_facts": "yes"}, "must be true or false"),
             ({"required_regex": ["(unclosed"]}, "not a valid regex"),
             ({"review_evidence": {"S1": 1}}, "must be a string"),
