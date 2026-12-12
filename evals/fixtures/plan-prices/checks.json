@@ -1,0 +1,14 @@
+{
+  "brief": "Light edit this help page. Remove the promotional opener and keep every restriction and price.",
+  "mode": "light",
+  "genre": "docs",
+  "no_new_facts": true,
+  "no_quantity_warnings": true,
+  "banned": ["straightforward and transparent"],
+  "required_regex": [
+    "(?i)\\bTeam\\b[^.$\\n]{0,22}\\$20\\b",
+    "(?i)\\bPro\\b[^.$\\n]{0,22}\\$50\\b",
+    "(?i)\\bonly admins? (?:can|may) export reports\\b",
+    "(?i)\\bonly (?:if|when|after|once) (?:the )?owner (?:enables|has enabled|turns on) exports\\b"
+  ]
+}

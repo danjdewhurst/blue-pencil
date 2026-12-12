@@ -11,6 +11,12 @@ class TestFixtureFacts(unittest.TestCase):
     """Rewrites that keep the words of a fact but change what it says fail."""
 
     CASES = [
+        ("launch-email", "can create", "cannot create", "contains banned pattern"),
+        ("launch-email", "under 5 seconds", "within 5 seconds", "missing required pattern"),
+        ("plan-prices", "Only admins", "Admins", "missing required pattern"),
+        ("plan-prices", ", and only if the owner enables exports", "", "missing required pattern"),
+        ("plan-prices", "Team costs $20. Pro costs $50.", "Team costs $50. Pro costs $20.", "quantity warnings"),
+        ("plan-prices", "Team costs $20.", "Team costs at least $20.", "quantity warnings"),
         ("launch-email", "Hi Sam,", "Hi, the same team,", "missing required 'Sam'"),
         ("launch-email", "up to 20 shared calendars", "20 shared calendars or more", "missing required pattern"),
         ("launch-email", "Best,\n[Your Name]", "Best,\nSam", "missing required pattern"),

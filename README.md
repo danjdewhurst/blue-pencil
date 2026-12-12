@@ -164,6 +164,13 @@ Add `--context BRIEF` to `compare` if the edit draws on a second source. All thr
 
 ## Evals
 
+**On 12 December 2026, Claude Sonnet 5.5 passed 11 of 12 edits with Blue Pencil and 5 of 12 without it.** We ran four selected edits three times each with the same checks. We also ran one review three times per group. It passed once with the skill and never without it. The review requires Blue Pencil pattern IDs, so it gives the skill an advantage.
+
+The [trial results and commands](./evals/README.md#paired-trials) show which cases failed. This small sample measures compliance with the briefs and checks. It cannot tell us which edit a reader prefers. The [blind ballot](./evals/README.md#blind-comparisons) lets readers compare two edits without the model labels.
+
+<details>
+<summary>Earlier results on the original 14 cases</summary>
+
 **Claude Sonnet 5.5 passed 8 of 14 cases in the single run shown for 10 December 2026.** Two failures recurred in every run that day. The churn report kept an unsourced “industry experts” claim and the review exceeded 500 words. Other failures varied by run.
 
 The [runner](./evals/README.md) starts Claude Code without your settings and loads this repo as a plugin. The model has to find the skill from its description. Each case specifies what must stay and what must go. A second model checks for unsupported claims.
@@ -176,8 +183,7 @@ The checks changed before the 10 December run. **Compare results within a date o
 | 8 December 2026 | Claude Opus 5.5 | 14 of 14 | not run |
 | 8 December 2026 | Claude Sonnet 5.5 | 12 of 14 | 7 of 14 |
 
-<details>
-<summary>Baseline failures and how to repeat the checks</summary>
+**Baseline failures and how to repeat the checks**
 
 On 8 December, runs without the skill invented lines (“and that was the part that scared me”), dropped a source link, lost hedges and expanded a post by half.
 
