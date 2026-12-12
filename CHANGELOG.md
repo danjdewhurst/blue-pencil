@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.4.0...v0.5.0) (2026-12-12)
+
+
+### Features
+
+* compare edits across agents and check for changed facts ([#17](https://github.com/danjdewhurst/blue-pencil/issues/17)) ([254a2e3](https://github.com/danjdewhurst/blue-pencil/commit/254a2e32440933d90b87dec75947dfb26541fdf3))
+
 ## [0.4.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.3.0...v0.4.0) (2026-12-11)
 
 
