@@ -751,7 +751,7 @@ def _blank(s: str) -> str:
     return re.sub(r"[^\n]", " ", s)
 
 
-def prepare(text: str, keep_quotes: bool = False) -> Prepared:
+def prepare(text: str, keep_quotes: bool = False, *, mark_inline: bool = False) -> Prepared:
     """Blank out text that is not the writer's prose, keeping offsets.
 
     Front matter, fenced code and inline code are never prose. Block quotes
@@ -800,8 +800,18 @@ def prepare(text: str, keep_quotes: bool = False) -> Prepared:
             out.append(_blank(line))
             continue
         out.append(line)
-    prose = _blank_code_and_comments("\n".join(out))
-    prose = _URL_RE.sub(lambda m: _blank(m.group(0)), prose)
+    prose = _blank_code_and_comments("\n".join(out), mark_inline)
+    if mark_inline:
+        # Keep the clause boundary after a bare URL, even when the URL
+        # pattern also consumes the final punctuation.
+        def mark_url(m):
+            url = m.group()
+            end = len(url.rstrip(".,;!?"))
+            return "\ufffc" * end + url[end:]
+
+        prose = _URL_RE.sub(mark_url, prose)
+    else:
+        prose = _URL_RE.sub(lambda m: _blank(m.group(0)), prose)
     return Prepared(
         raw=text,
         prose=prose,
@@ -812,7 +822,7 @@ def prepare(text: str, keep_quotes: bool = False) -> Prepared:
     )
 
 
-def _blank_code_and_comments(prose: str) -> str:
+def _blank_code_and_comments(prose: str, mark_inline: bool = False) -> str:
     """Blank inline code and HTML comments in one pass, left to right.
 
     Whichever starts first wins: `<!--` in code does not open a comment, and
@@ -835,7 +845,10 @@ def _blank_code_and_comments(prose: str) -> str:
         else:
             end = m.end()
         parts.append(prose[done : m.start()])
-        parts.append(_blank(prose[m.start() : end]))
+        if mark_inline and m.group(0) != "<!--":
+            parts.append("\ufffc" * (end - m.start()))
+        else:
+            parts.append(_blank(prose[m.start() : end]))
         pos = done = end
     parts.append(prose[done:])
     return "".join(parts)
@@ -2628,15 +2641,10 @@ _AUX_NOT_RE = re.compile(
 def _claim_index(text: str) -> dict:
     """Group clauses by their affirmative form. A repeated key is ambiguous."""
     index = {}
-    prep = prepare(text, keep_quotes=True)
-    # Do not pair different subjects when inline code or a URL disappears
-    # from the prose mask. Keep fully blanked lines as paragraph breaks.
-    lines = []
-    for raw, line in zip(prep.lines, prep.prose.split("\n")):
-        if line.strip() and raw != line:
-            line = "".join(c if c == r else "\ufffc" for r, c in zip(raw, line))
-        lines.append(re.sub(r"^[ \t]*(?:>[ \t]*)+", "", line))
-    for sentence in sentences("\n".join(lines)):
+    # Skip clauses with masked subjects, but allow prose beside comments.
+    prose = prepare(text, keep_quotes=True, mark_inline=True).prose
+    prose = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", prose)
+    for sentence in sentences(prose):
         line = " ".join(sentence.split())
         for part in re.split(r"[;,|]| (?:and|but|while) ", line, flags=re.I):
             if "\ufffc" in part or "~~" in part:
@@ -2644,7 +2652,8 @@ def _claim_index(text: str) -> dict:
             clause = part.strip().rstrip(".!?")
             if not clause:
                 continue
-            key = unicodedata.normalize("NFC", _norm_quotes(clause)).casefold()
+            visible = "".join(c for c in clause if unicodedata.category(c) != "Cf")
+            key = unicodedata.normalize("NFC", _norm_quotes(visible)).casefold()
             key = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+)\1(?!\w)", r"\2", key)
             key = re.sub(r"\bcannot\b", "can not", key)
             key, count = _AUX_NOT_RE.subn(r"\1 ", key)
@@ -2792,7 +2801,8 @@ def render_profile(m: dict, path: str) -> str:
 
 def _compare_line(line: str) -> str:
     """Keep control sequences and direction overrides out of terminal output."""
-    return "".join(ascii(c)[1:-1] if unicodedata.category(c) in ("Cc", "Cf") else c for c in line)
+    return "".join(ascii(c)[1:-1] if unicodedata.category(c) == "Cc" or c in BIDI_CONTROLS else c
+                   for c in line)
 
 
 def render_compare(res: dict) -> str:
@@ -2900,7 +2910,7 @@ def _run(args) -> int:
         return 0
     context = _read(args.context) if args.context else ""
     res = compare(_read(args.old), _read(args.new), context=context)
-    _emit(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_compare(res))
+    _emit(json.dumps(res, indent=2, ensure_ascii=True) if args.json else render_compare(res))
     if args.fail_on == "missing" and res["missing"]:
         return 1
     if args.fail_on == "added" and res["added"]:

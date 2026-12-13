@@ -692,6 +692,16 @@ class NegationTests(unittest.TestCase):
         self.assertFalse(bp._negation_warnings("You must not call `free()` twice.",
                                                "You must call `init()` twice."))
 
+    def test_prose_after_masked_content(self):
+        for prefix in ("See https://example.org. ", "See https://example.org, ", "<!-- note --> "):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(bp._negation_warnings(prefix + "We do not store logs.",
+                                                      prefix + "We do store logs."))
+
+    def test_hidden_character_cleanup(self):
+        self.assertTrue(bp._negation_warnings("We do not store\u200b logs.", "We do store logs."))
+        self.assertEqual(bp._compare_line("👩‍💻"), "👩‍💻")
+
     def test_compare_escapes_terminal_controls(self):
         for char in ("\x1b", "\x9b", "\u202e"):
             old = "We do not store logs%s." % char
