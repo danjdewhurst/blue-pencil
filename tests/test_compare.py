@@ -51,6 +51,21 @@ class TestCompare(unittest.TestCase):
                           "names", ["Priya"], ["Marcus"])
         self.assertIn("Dropbox", bp.compare("", "| Dropbox sync and 5 GB |")["added"]["names"])
 
+    def test_table_labels_and_descriptions_are_not_names(self):
+        for row in ("| Fresh export | Creates both files |", "| Resumed export | Writes the file |"):
+            self.assertNotIn("names", bp.compare("", row)["added"])
+        self.assertEqual(bp.compare("", "| Owner | Marcus approved |")["added"]["names"], ["Marcus"])
+
+    def test_nested_step_numbers(self):
+        nested = "1. A\n   1. a\n   2. b\n2. B"
+        bullets = "1. A\n   - a\n   - b\n2. B"
+        for source, edited in ((nested, bullets), (bullets, nested)):
+            result = bp.compare(source, edited)
+            self.assertNotIn("numbers", result["added"])
+            self.assertNotIn("numbers", result["missing"])
+        separate = "1. A\n   1. a\n2. B\n   2. b"
+        self.assertEqual(bp.compare("", separate)["added"]["numbers"], ["1", "2"])
+
     def test_step_numbers(self):
         steps = "1. Write 100 records.\n2. Save the cursor."
         self.assertEqual(bp.compare("", steps)["added"]["numbers"], ["100"])

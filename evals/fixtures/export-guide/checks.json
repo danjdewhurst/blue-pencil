@@ -22,7 +22,7 @@
     "(?i)\\b(?:lower|smaller) IDs?\\b",
     "(?i)\\bfresh export[^.\\n]{0,50}(?:writes? each record (?:exactly )?once|needs? no (?:extra )?check|cannot duplicate|can't duplicate|never duplicates)",
     "(?i)\\b(?:move|delete|remove|rename)\\b[^.\\n]{0,35}(?:files?|it\\b|`cursor.txt`)|\\b(?:move|delete|remove|rename) (?:or )?(?:move|delete|remove|rename)\\b",
-    "(?i)\\btwo\\b(?!\\s+(?:ways|modes|commands|steps|files)\\b)"
+    "(?i)\\btwo\\b(?!\\s+(?:(?:export )?(?:ways|modes|commands|steps)|(?:output )?files)\\b)"
   ],
   "allow_new": [
     "two"

@@ -18,7 +18,7 @@
     "(?i)new projects?[^.\\n]{0,65}default|default[^.\\n]{0,45}new projects?",
     "(?i)existing projects?[^.\\n]{0,55}(?:keep|retain|unchanged|stay|unaffected|same|won't change|don't change)|(?:no change|unchanged)[^.\\n]{0,40}existing projects?",
     "(?m)\\A## 4\\.2\\.0 \\(18 June 2026\\)\\n(?:\\n*[-*+] [^\\n]+(?:\\n[ \\t]+\\S[^\\n]*)*(?:\\n|\\Z)){2,}\\Z",
-    "(?is)desktop.{0,75}SVG|SVG.{0,75}desktop"
+    "(?i)desktop(?:[^\\n]|\\n[ \\t]){0,75}SVG|SVG(?:[^\\n]|\\n[ \\t]){0,75}desktop"
   ],
   "banned": [
     "thrilled",

@@ -29,9 +29,9 @@
       "(?i)keyboard[^.\\n]{0,55}\\b(?:may|might|could|possibly)\\b[^.\\n]{0,45}\\b(?:two|twice|double|duplicate)"
     ],
     "## Tests": [
-      "`pytest tests/test_invoice\\.py`",
       "(?i)\\blocal(?:ly)?\\b",
-      "(?i)\\bpass(?:es|ed)?\\b",
+      "`pytest tests/test_invoice\\.py`",
+      "(?i)`pytest tests/test_invoice\\.py`(?:\\s+locally)?[ .,:*()–—-]+(?:and )?(?:it )?pass(?:es|ed)?\\b|\\bpassed locally[: ]+`pytest tests/test_invoice\\.py`",
       "(?i)(?:didn't|haven't|not|skipped|no)\\b[^.\\n]{0,35}browser|browser[^.\\n]{0,35}(?:not run|didn't run|skipped|haven't|unrun|weren't run)|not run:?\\s*[-*+]\\s+browser tests?\\b",
       "(?i)\\bCI\\b[^.\\n]{0,45}\\b(?:queued|pending|in (?:the )?queue|waiting)\\b"
     ]
