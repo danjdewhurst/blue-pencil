@@ -674,8 +674,9 @@ class TestCommandLine(unittest.TestCase):
         data = b"Experts agree."
         scan = run_cli(*args, stdin=data)
         self.assertEqual(scan.returncode, 1)
-        proofread = run_cli(*args, "--guide", "proofread", "email", stdin=data)
-        self.assertEqual((proofread.returncode, proofread.stdout), (1, scan.stdout))
+        for genre in ("email", "unknown"):
+            proofread = run_cli(*args, "--guide", "proofread", genre, stdin=data)
+            self.assertEqual((proofread.returncode, proofread.stdout), (1, scan.stdout))
         guided = run_cli(*args, "--guide", "rewrite", "none", stdin=data)
         self.assertEqual(guided.returncode, 1)
         report = json.loads(guided.stdout)
@@ -699,6 +700,7 @@ class TestCommandLine(unittest.TestCase):
                 result = run_cli("scan", "-", "--guide", mode, genre)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(b"choose", result.stderr)
+                self.assertIn(b"proofread" if mode == "edit" else b"pr-reply", result.stderr)
                 self.assertEqual(result.stdout, b"")
 
     def test_standard_input_line_endings_match_a_file(self):

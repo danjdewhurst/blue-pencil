@@ -389,7 +389,9 @@ class TestSkill(unittest.TestCase):
         self.assertIn("Medical, financial and policy use legal", SKILL_MD)
         self.assertIn("Unmatched: none", SKILL_MD)
         self.assertIn("Light: A, W6, Keep these", SKILL_MD)
-        self.assertIn("Draft: voice instead", SKILL_MD)
+        self.assertIn("Draft: voice from Drafting from notes", SKILL_MD)
+        self.assertIn("Rewrite/Strict: omit Reviews", SKILL_MD)
+        self.assertIn("Proofread skips guides and fallback", SKILL_MD)
 
     def test_mode_references(self):
         modes = SKILL_MD.split("## Choose the lightest sufficient mode\n", 1)[1].split("\n## ", 1)[0]

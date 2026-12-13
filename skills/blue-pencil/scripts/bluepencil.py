@@ -2777,7 +2777,7 @@ def _guide(mode: str, genre: str) -> str:
     if mode == "proofread":
         return ""
     if mode not in _GUIDE_MODES:
-        raise InputError("choose a guide mode: " + ", ".join(_GUIDE_MODES))
+        raise InputError("choose a guide mode: " + ", ".join((*_GUIDE_MODES, "proofread")))
     sections = []
     if genre != "none":
         genres = _read(_REFERENCES / "genres.md")
@@ -2785,7 +2785,7 @@ def _guide(mode: str, genre: str) -> str:
         cards = {first.lower(): title for title, first in re.findall(r"^## ((\w+).*)$", genres, re.M)}
         genre = _GENRE_ALIASES.get(genre, genre)
         if genre not in cards:
-            raise InputError("choose a genre: " + ", ".join([*cards, "none"]))
+            raise InputError("choose a genre: " + ", ".join([*cards, "none", *_GENRE_ALIASES]))
         sections.append(_section(genres, "## " + cards[genre]))
     if mode == "draft":
         voice = _read(_REFERENCES / "voice.md")

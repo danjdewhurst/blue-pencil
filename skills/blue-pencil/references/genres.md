@@ -38,7 +38,7 @@ One story or claim. Short paragraphs. Invent no chronology. Keep habitual emoji,
 
 ## Essay, blog or opinion
 
-Keep “I”, stance, digressions, uneven rhythm and distance. Cut decorative symmetry and morals. Infer no benefits.
+Keep “I”, stance, digressions, uneven rhythm and distance. Question decorative symmetry and morals. Infer no benefits.
 
 ## Report or memo
 

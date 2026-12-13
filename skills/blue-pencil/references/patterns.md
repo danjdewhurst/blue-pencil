@@ -2,7 +2,7 @@
 
 ## Reviews
 
-Artefacts then worst. Split clusters, group repeats. One ID per bullet: `- ID “quote” — impact. Fix.` Target 250 words, under 500 unless asked. Note clean copy. End with verdict. AI resemblance only on request. Below 200 words skip rhythm and dashes. Give word count and qualify (“Yes, though the short sample limits confidence”).
+Artefacts then worst. Split clusters, group repeats. One ID per bullet: `- ID “quote” — impact. Fix.` Target 250 words, under 500 unless asked. Note clean copy. Single final verdict. For AI questions: “Verdict: Yes/No. Confidence: … ([count] words).” Textual evidence only. Under 200 words qualify and skip rhythm/dashes.
 
 ## A Artefacts
 
@@ -26,7 +26,7 @@ Keep real requests.
 
 ### A5 Unfilled template placeholder
 
-Keep and flag [Your Name] etc. Exempt merge fields and deliberate gaps.
+Flag unchanged except merge fields and deliberate gaps.
 
 ### A6 Model disclaimer
 
@@ -90,7 +90,7 @@ Keep constraints and plans.
 
 ### E1 Vague attribution
 
-Name sources or mark gaps inline where needed. Otherwise flag separately.
+Name sources or flag gaps inline or separately.
 
 ### E2 Speculation from absence
 
@@ -126,7 +126,7 @@ Describe observable behaviour.
 
 ### E10 Inventions
 
-Flag unsupported specifics.
+Flag unsupported specifics including quotes and citations.
 
 ## W Words
 
@@ -202,7 +202,7 @@ Keep genuine stance.
 
 ### S8 Summary closer
 
-Drop previews and repeated summaries.
+Drop previews and recaps except one long-document summary.
 
 ### S9 Stated moral
 
@@ -284,7 +284,7 @@ Start with substance.
 
 ### F5 Emoji as bullet or heading marker
 
-Keep only by custom.
+Only if customary.
 
 ### F6 Excess structure
 
