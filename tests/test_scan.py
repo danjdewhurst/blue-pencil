@@ -646,6 +646,27 @@ class TestSpeed(unittest.TestCase):
 
 
 class TestCommandLine(unittest.TestCase):
+    def test_guide_keeps_scan_results_and_exit_code(self):
+        args = ("scan", "-", "--plain", "--fail-on", "artefacts")
+        data = b"**Please reply**"
+        plain = run_cli(*args, stdin=data)
+        guided = run_cli(*args, "--guide", "Light", "Email", stdin=data)
+        self.assertEqual((plain.returncode, guided.returncode), (1, 1))
+        self.assertIn(b"A8", plain.stdout)
+        self.assertEqual(guided.stdout.splitlines(), plain.stdout.splitlines() + [b""] +
+                         bp._guide("light", "email").encode().splitlines())
+        report = json.loads(run_cli(*args, "--guide", "light", "email", "--json", stdin=data).stdout)
+        self.assertEqual(report.pop("guide"), bp._guide("light", "email"))
+        self.assertEqual(report, json.loads(run_cli(*args, "--json", stdin=data).stdout))
+
+    def test_invalid_guide(self):
+        for mode, genre in [("edit", "email"), ("light", "unknown")]:
+            with self.subTest(mode=mode, genre=genre):
+                result = run_cli("scan", "-", "--guide", mode, genre)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"choose", result.stderr)
+                self.assertEqual(result.stdout, b"")
+
     def test_standard_input_line_endings_match_a_file(self):
         data = b"Line one.\rLine two.\r\nExperts agree.\n"
         with tempfile.NamedTemporaryFile("wb", suffix=".md", delete=False) as fh:

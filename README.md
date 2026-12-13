@@ -143,10 +143,11 @@ Clusters (3+ different patterns in one paragraph):
 | Command | What to look for |
 | --- | --- |
 | `scan FILE` | Artefacts such as leaked citations or unfilled placeholders, pattern IDs, clusters and rhythm notes. |
+| `scan FILE --guide MODE GENRE` | The same scan plus one genre card and the rules for that mode. For example, `scan input.md --guide light email` returns the email card, artefacts, filler and what to keep. |
 | `compare SOURCE EDIT` | Changes to numbers, dates, names, quotes, code and links. Check for shifts in voice too, such as lost hedges or fewer contractions. |
 | `profile FILE` | Sentence lengths, contractions, pronouns, hedges and punctuation in a sample of the writer’s work. |
 
-Add `--context BRIEF` to `compare` if the edit draws on a second source. All three commands accept `--json`.
+See [the skill](./skills/blue-pencil/SKILL.md#check) for mode and genre names. For proofreading, use `scan FILE` alone. Add `--context BRIEF` to `compare` if the edit draws on a second source. All three commands accept `--json`. With `--guide`, the scan includes a `guide` string in the JSON.
 
 <details>
 <summary>How to read negation warnings</summary>

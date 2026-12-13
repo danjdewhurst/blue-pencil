@@ -44,6 +44,7 @@ import statistics
 import sys
 import unicodedata
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 # Texts shorter than this get no rhythm notes: they have too few sentences for
 # whole-text signals to mean anything, and lists of three (R1) do not count
@@ -2750,6 +2751,45 @@ def _read(path: str) -> str:
         raise InputError("%s: %s" % (path, e.strerror or e)) from e
 
 
+_REFERENCES = Path(__file__).resolve().parent.parent / "references"
+_GUIDE_MODES = ("light", "rewrite", "strict", "draft", "review")
+
+
+def _section(text: str, heading: str) -> str:
+    """Include subheadings, stopping at the next heading of equal or higher rank."""
+    level = len(heading.split()[0])
+    start = re.search(r"^" + re.escape(heading) + r"(?: |$)", text, re.M)
+    if not start:
+        raise InputError("missing reference section: " + heading)
+    rest = text[start.start():]
+    return re.split(r"\n#{1,%d} " % level, rest, maxsplit=1)[0].strip()
+
+
+def _guide(mode: str, genre: str) -> str:
+    """Return one genre card and just the reference sections for this mode."""
+    if mode not in _GUIDE_MODES:
+        raise InputError("choose a guide mode: " + ", ".join(_GUIDE_MODES))
+    genres = _read(_REFERENCES / "genres.md")
+    # The first word of each genre heading is its command-line key.
+    cards = {first.lower(): title for title, first in re.findall(r"^## ((\w+).*)$", genres, re.M)}
+    if genre not in cards:
+        raise InputError("choose a genre: " + ", ".join(cards))
+    card = _section(genres, "## " + cards[genre])
+    if mode == "draft":
+        voice = _read(_REFERENCES / "voice.md")
+        sections = [_section(voice, title) for title in
+                    ("## Drafting from notes", "## Making it specific without inventing", "## Sentence craft")]
+    else:
+        patterns = _read(_REFERENCES / "patterns.md")
+        if mode == "light":
+            sections = [_section(patterns, title) for title in ("## A Artefacts", "### W6", "## Keep these")]
+        elif mode == "review":
+            sections = [patterns.strip()]
+        else:
+            sections = [patterns.replace(_section(patterns, "## Reviews"), "", 1).strip()]
+    return "\n\n".join([card] + sections)
+
+
 def _fmt_metrics(m: dict, keys: list) -> list:
     out = []
     for k in keys:
@@ -2852,6 +2892,8 @@ def main(argv=None) -> int:
     s.add_argument("--json", action="store_true")
     s.add_argument("--quotes", action="store_true", help="also scan block quotes")
     s.add_argument("--plain", action="store_true", help="the destination does not render markdown")
+    s.add_argument("--guide", nargs=2, metavar=("MODE", "GENRE"), type=str.lower,
+                   help="include the relevant instructions, e.g. --guide light email")
     s.add_argument("--fail-on", choices=["artefacts", "patterns", "none"], default="none")
     p = sub.add_parser("profile", help="voice profile of one text")
     p.add_argument("file")
@@ -2897,8 +2939,14 @@ def _emit(text: str) -> None:
 
 def _run(args) -> int:
     if args.cmd == "scan":
+        guide = _guide(*args.guide) if args.guide else None
         res = scan(_read(args.file), keep_quotes=args.quotes, plain=args.plain)
-        _emit(json.dumps(res, indent=2, ensure_ascii=False) if args.json else render_scan(res, args.file))
+        if guide:
+            res["guide"] = guide
+        if args.json:
+            _emit(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            _emit(render_scan(res, args.file) + ("\n\n" + guide if guide else ""))
         if args.fail_on == "artefacts" and res["artefacts"]:
             return 1
         if args.fail_on == "patterns" and (res["artefacts"] or res["patterns"]):

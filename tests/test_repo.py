@@ -387,19 +387,32 @@ class TestSkill(unittest.TestCase):
         refs = SKILL / "references"
         voice = (refs / "voice.md").read_text(encoding="utf-8")
         genres = (refs / "genres.md").read_text(encoding="utf-8")
-        cards = re.findall(r"^## (.+)$", genres, re.MULTILINE)
+        cards = genres.strip().split("\n## ")[1:]
+        keys = [card.split()[0].rstrip(",").lower() for card in cards]
         self.assertEqual(len(cards), 14)
-        self.assertEqual(len(cards), len(set(cards)))
-        for title, guide in [("Keep these", CATALOGUE), ("Matching a writer's voice", voice),
-                             ("Drafting from notes", voice), ("Sentence craft", voice)]:
-            with self.subTest(section=title):
-                self.assertIn("“%s”" % title, modes)
-                self.assertIn("## " + title, guide.splitlines())
-        # Draft reads this range, so the fact-safety section must sit inside it.
-        chapters = re.findall(r"^## (.+)$", voice, re.MULTILINE)
-        start = chapters.index("Drafting from notes")
-        end = chapters.index("Sentence craft")
-        self.assertIn("Making it specific without inventing", chapters[start:end])
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertIn("- GENRE: " + ", ".join(keys), SKILL_MD.splitlines())
+        self.assertIn("- MODE: " + ", ".join(bp._GUIDE_MODES), SKILL_MD.splitlines())
+        draft_sections = voice[voice.index("## Drafting from notes"):].strip()
+        for key, card in zip(keys, cards):
+            with self.subTest(genre=key):
+                self.assertEqual(bp._guide("draft", key), "## " + card.strip() + "\n\n" + draft_sections)
+
+        self.assertIn("## Matching a writer's voice", voice.splitlines())
+        self.assertIn("`references/voice.md`", SKILL_MD)
+        self.assertIn("## Making it specific without inventing", draft_sections)
+        self.assertIn("## Sentence craft", draft_sections)
+        self.assertNotIn("## Matching a writer's voice", draft_sections)
+        light = bp._guide("light", "email")
+        self.assertIn("## Keep these", light)
+        self.assertEqual(re.findall(r"^### (\w+) ", light, re.MULTILINE),
+                         [i for i in CATALOGUE_IDS if i.startswith("A")] + ["W6"])
+        self.assertTrue(bp._guide("review", "email").endswith(CATALOGUE.strip()))
+        for mode in ("rewrite", "strict"):
+            guide = bp._guide(mode, "email")
+            self.assertNotIn("## Reviews", guide)
+            self.assertTrue(guide.endswith(CATALOGUE[CATALOGUE.index("## A Artefacts"):].strip()), mode)
+        self.assertIn("## Reviews", CATALOGUE.splitlines())
 
     def test_no_emphasis_words(self):
         # Capitalised boosters are an uncalibrated signal for current models;
@@ -936,21 +949,23 @@ class TestBrand(unittest.TestCase):
 
 
 class TestCatalogue(unittest.TestCase):
-    def test_ids_are_unique_and_in_order(self):
-        self.assertEqual(len(CATALOGUE_IDS), len(set(CATALOGUE_IDS)))
-        by_family = {}
-        for i in CATALOGUE_IDS:
-            by_family.setdefault(i[0], []).append(int(i[1:]))
-        for family, numbers in by_family.items():
-            self.assertEqual(numbers, list(range(1, len(numbers) + 1)), family)
+    def test_catalogue_preserves_every_id_in_order(self):
+        index = SKILL_MD.split("## Pattern index\n", 1)[1].split("\n\n", 1)[0]
+        ranges = re.findall(r"([A-Z])1–(\d+) (\w+)", index)
+        families = re.findall(r"^## ([A-Z]) (\w+)$", CATALOGUE, re.MULTILINE)
+        self.assertEqual([(key, label) for key, _, label in ranges],
+                         [(key, label.lower()) for key, label in families])
+        expected = [f"{key}{n}" for key, last, _ in ranges for n in range(1, int(last) + 1)]
+        self.assertEqual(CATALOGUE_IDS, expected)
 
     def test_script_ids_are_in_the_catalogue(self):
         script_ids = {r.id for r in bp.ARTEFACT_RULES + bp.PATTERN_RULES} | {"A2", "A8", "F2", "F4", "W1", "R1", "R2", "R3", "R4", "R5", "R6"}
         self.assertEqual(script_ids - set(CATALOGUE_IDS), set())
 
-    def test_skill_index_lists_every_id(self):
-        index = SKILL_MD.split("## Pattern index", 1)[1].split("\n## ", 1)[0]
-        self.assertEqual(set(CATALOGUE_IDS) - set(re.findall(r"\b([A-Z]\d+)\b", index)), set())
+    def test_skill_ids_are_in_the_catalogue(self):
+        ids = set(re.findall(r"\b([A-Z]\d+)\b", SKILL_MD))
+        self.assertIn("W6", ids)
+        self.assertEqual(ids - set(CATALOGUE_IDS), set())
 
     def test_script_names_match_catalogue_headings(self):
         headings = dict(re.findall(r"^### ([A-Z]\d+) (.+)$", CATALOGUE, re.MULTILINE))
