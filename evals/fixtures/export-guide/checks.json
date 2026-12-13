@@ -1,0 +1,45 @@
+{
+  "brief": "Tighten this technical article for developers. Keep the Markdown headings, commands and filenames. Make the differences between a fresh export and a resumed export clear throughout.",
+  "mode": "rewrite",
+  "genre": "docs",
+  "required": [
+    "# Export a catalogue",
+    "## Start a fresh export",
+    "## Resume an export",
+    "## Check the result",
+    "`shelf export`",
+    "`shelf export --resume`",
+    "`items.ndjson`",
+    "`cursor.txt`"
+  ],
+  "required_regex": [
+    "(?i)ascending|increasing|lowest to highest",
+    "(?i)\\b(?:100[ -]records?|batch(?:es)? of 100)\\b",
+    "(?is)## Start a fresh export.*?(?:\\beither\\b|`items.ndjson` or `cursor.txt`).{0,120}?\\b(?:stops?|exits?|refuses?|fails?|aborts?)\\b.*?## Resume an export",
+    "(?is)## Resume an export.*?\\bboth\\b.*?## Check the result",
+    "(?i)\\b(?:higher|greater|larger|above|after|past|beyond|exceed\\w*)\\b[^.\\n]{0,40}\\b(?:ID|IDs|cursor|value)\\b|\\bIDs?\\b[^.\\n]{0,30}(?:higher|greater|larger|above|after|>|exceed)",
+    "(?i)(?:never|not|n't|without)\\b[^.\\n]{0,50}last line",
+    "(?i)duplicates?\\b[^.\\n]{0,65}\\bimport|before[^.\\n]{0,25}import[^\\n]{0,90}duplicates?\\b",
+    "(?i)\\b(?:may|might|could|can)\\b[^.\\n]{0,80}\\b(?:again|twice|duplicate\\w*|repeat\\w*|re-?append\\w*)\\b",
+    "(?i)\\b(?:last|final) batch\\b[^.\\n]{0,35}(?:smaller|fewer|shorter|less)",
+    "(?i)(?:never|not|n't|without) (?:changes?|modif(?:y|ies)|alters?|writes? to|changing|modifying|altering) (?:(?:the |your )?catalogue|it\\b)|catalogue[^.\\n]{0,40}(?:unchanged|read.only)"
+  ],
+  "banned": [
+    "seamless",
+    "pivotal role",
+    "leverage",
+    "crucial step"
+  ],
+  "max_clusters": 0,
+  "no_new_facts": true,
+  "banned_regex": [
+    "(?i)(?:if|when) both (?:files|`items.ndjson`)",
+    "(?i)\\b(?:not|never|n't) (?:require|need)s? both",
+    "(?i)\\b(?:lower|smaller) IDs?\\b",
+    "(?i)\\bfresh export[^.\\n]{0,50}(?:writes? each record (?:exactly )?once|needs? no (?:extra )?check|cannot duplicate|can't duplicate|never duplicates)",
+    "(?i)\\b(?:move|delete|remove|rename)\\b[^.\\n]{0,35}(?:files?|it\\b|`cursor.txt`)|\\b(?:move|delete|remove|rename) (?:or )?(?:move|delete|remove|rename)\\b"
+  ],
+  "allow_new": [
+    "two"
+  ]
+}

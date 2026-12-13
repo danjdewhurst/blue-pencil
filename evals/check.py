@@ -38,6 +38,7 @@ KEY_TYPES = {
     "banned_ids": [STR], "max_clusters": INT, "no_new_facts": BOOL, "no_quantity_warnings": BOOL, "allow_new": [STR],
     "max_words_ratio": NUM, "min_words_ratio": NUM, "max_words": INT,
     "max_drift_flags": INT, "min_similarity": NUM, "max_similarity": NUM,
+    "preserve": [STR], "max_repeated_openers": INT,
     "starts_with_regex": REGEX, "first_line_max": INT, "banned_unnegated": [REGEX],
     "review_ids": [STR], "review_ids_min": INT, "review_evidence": {STR: REGEX},
     "verdict_regex": REGEX, "verdict_banned_regex": REGEX,
@@ -47,7 +48,8 @@ KEY_TYPES = {
 KNOWN_KEYS = set(KEY_TYPES)
 # A review quotes the patterns it finds and rewrites nothing, so the scan,
 # fact, voice, and similarity checks would only measure the quotes.
-NOT_FOR_REVIEW = {"banned_ids", "max_clusters", "no_new_facts", "no_quantity_warnings", "allow_new", "max_drift_flags", "min_similarity", "max_similarity"}
+NOT_FOR_REVIEW = {"banned_ids", "max_clusters", "no_new_facts", "no_quantity_warnings", "allow_new", "max_drift_flags",
+                  "min_similarity", "max_similarity", "preserve", "max_repeated_openers"}
 ONLY_FOR_REVIEW = {"review_ids", "review_ids_min", "review_evidence", "verdict_regex", "verdict_banned_regex"}
 
 # The pattern IDs in the catalogue. A token such as "H1" that looks like an ID
@@ -153,11 +155,15 @@ def validate(name: str, checks) -> None:
         raise ValueError("%s: mode %r does not use %s" % (name, mode, sorted(ignored)))
     if "allow_new" in checks and not checks.get("no_new_facts"):
         raise ValueError("%s: 'allow_new' needs \"no_new_facts\": true" % name)
+    if checks.get("max_repeated_openers", 0) < 0:
+        raise ValueError("%s: 'max_repeated_openers' must be nonnegative" % name)
     if mode == "review":
-        ids = checks.get("review_ids", [])
-        if not ids:
+        if "review_ids" not in checks:
             raise ValueError("%s: a review needs 'review_ids'" % name)
-        if checks.get("review_ids_min", 1) > len(ids):
+        ids = checks["review_ids"]
+        if not ids and not checks.get("verdict_regex"):
+            raise ValueError("%s: a clean review needs 'verdict_regex'" % name)
+        if checks.get("review_ids_min", 0) > len(ids):
             raise ValueError("%s: 'review_ids_min' is more than the number of 'review_ids'" % name)
         extra = set(checks.get("review_evidence", {})) - set(ids)
         if extra:
@@ -169,7 +175,11 @@ def load(fixture: Path) -> tuple:
     validate(fixture.name, checks)
     if not (fixture / "input.md").is_file():
         raise ValueError("%s: input.md is missing" % fixture.name)
-    return (fixture / "input.md").read_text(encoding="utf-8"), checks
+    source = (fixture / "input.md").read_text(encoding="utf-8")
+    for literal in checks.get("preserve", []):
+        if not literal or literal not in source:
+            raise ValueError("%s: 'preserve' needs a nonempty source string, got %r" % (fixture.name, literal))
+    return source, checks
 
 
 def clauses(text: str) -> list:
@@ -183,7 +193,11 @@ def is_negated(clause: str, m) -> bool:
     most NEGATION_WINDOW words before the match ("No edit is guaranteed"), or
     just after it ("a guarantee isn't possible")."""
     for n in NEGATOR_RX.finditer(clause, 0, m.start()):
-        if len(re.findall(r"[\w']+", clause[n.end() : m.start()])) <= NEGATION_WINDOW:
+        between = clause[n.end() : m.start()]
+        if len(re.findall(r"[\w']+", between)) <= NEGATION_WINDOW:
+            return True
+        # "No edit can promise it will pass" has a four-word gap.
+        if re.fullmatch(r"(?i)\s+\w+\s+can\s+(?:promise|guarantee)\s+it\s+", between):
             return True
     return bool(POST_NEGATION_RX.match(clause, m.end()))
 
@@ -430,7 +444,11 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
 
     if c["mode"] == "review":
         ids = cited_ids(out, c["review_ids"], c.get("review_evidence", {}))
-        need = c.get("review_ids_min", 1)
+        need = c.get("review_ids_min", 1 if c["review_ids"] else 0)
+        if not c["review_ids"]:
+            unexpected = CATALOGUE_IDS.intersection(ID_TOKEN_RX.findall(out))
+            if unexpected:
+                fails.append("clean review cites pattern IDs: %s" % sorted(unexpected))
         if len(ids) < need:
             fails.append("review cites %d of the expected pattern IDs with evidence (need %d): %s" % (len(ids), need, sorted(ids)))
         # Quotes are the page's words, not the review's verdict.
@@ -442,7 +460,14 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         elif "verdict_regex" in c and not any(re.search(c["verdict_regex"], p) for p in cands):
             fails.append("no verdict in the first or last paragraph matches /%s/" % c["verdict_regex"])
     else:
+        for literal in c.get("preserve", []):
+            if output.count(literal) != source.count(literal):
+                fails.append("changed text or occurrence count for %r" % literal)
         scan = bp.scan(output)
+        if "max_repeated_openers" in c:
+            runs = scan["metrics"]["repeated_openers"]
+            if len(runs) > c["max_repeated_openers"]:
+                fails.append("repeated sentence openers: %s" % runs)
         found = {f["id"] for f in scan["artefacts"] + scan["patterns"]}
         for rule_id in c.get("banned_ids", []):
             if rule_id in found:

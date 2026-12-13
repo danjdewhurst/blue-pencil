@@ -1,0 +1,36 @@
+{
+  "brief": "Tighten this PR description for reviewers. Keep the template headings and the test status. Separate what I checked from what I expect.",
+  "mode": "rewrite",
+  "genre": "pr",
+  "preserve": [
+    "## Change",
+    "## Risk",
+    "## Tests",
+    "`pytest tests/test_invoice.py`"
+  ],
+  "required": [
+    "Save",
+    "keyboard",
+    "locally",
+    "invoices"
+  ],
+  "required_regex": [
+    "(?i)keyboard[^.\\n]{0,55}\\b(?:may|might|could|possibly)\\b[^.\\n]{0,45}\\b(?:two|twice|double|duplicate)",
+    "(?i)(?:re-?enable|enable|active again|available again|turn[^.]{0,12}back on|unblock|restore)[^.\\n]{0,50}(?:fail|error)|(?:fail|error)[^.\\n]{0,50}(?:enable|active|available|restore)",
+    "(?i)`pytest tests/test_invoice.py`[^.\\n]{0,35}\\bpass(?:es|ed)?\\b|\\bpass(?:es|ed)?\\b[^.\\n]{0,25}`pytest tests/test_invoice.py`|\\blocally\\. It passed\\b",
+    "(?i)(?:didn't|haven't|not|skipped|no)\\b[^.\\n]{0,35}browser|browser[^.\\n]{0,35}(?:not run|didn't run|skipped|haven't|unrun|weren't run)|not run:?\\s*[-*+]\\s+browser tests?\\b",
+    "(?i)\\bCI\\b[^.\\n]{0,28}\\b(?:queued|pending|in (?:the )?queue|waiting)\\b",
+    "(?i)\\bdisabl\\w*\\b[^.\\n]{0,60}\\b(?:flight|pending|progress|runs?|completes?|succeeds?|finishes?)\\b"
+  ],
+  "banned": [
+    "robust",
+    "seamless"
+  ],
+  "banned_regex": [
+    "(?i)\\b(?:CI|browser tests?)\\b[^.\\n]{0,16}\\b(?:passed|green)\\b",
+    "(?i)\\b(?:not|didn't|never) pass\\b",
+    "(?i)\\b(?:haven't|have not|never|already) (?:checked|tested|verified) (?:this|that|it|keyboard)\\b|\\b(?:didn't|did not) (?:check|test|verify) (?:this|that|it|keyboard)\\b",
+    "(?i)\\b(?:not checked|untested)\\b[^.\\n]{0,45}\\bkeyboard\\b|\\bkeyboard\\b[^.\\n]{0,65}\\b(?:untested|not checked)\\b"
+  ],
+  "no_new_facts": true
+}

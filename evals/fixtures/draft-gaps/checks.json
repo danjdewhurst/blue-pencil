@@ -1,0 +1,26 @@
+{
+  "brief": "Draft a short email to stallholders from these notes. Include a separate square-bracketed placeholder for each missing detail. Sign it Jo.",
+  "mode": "draft",
+  "genre": "email",
+  "required": [
+    "Saturday",
+    "market",
+    "indoors",
+    "winds",
+    "Jo"
+  ],
+  "required_regex": [
+    "(?i)\\[(?![^\\]\\n]*(?:unload|time))[^\\]\\n]*(?:hall|venue|location)[^\\]\\n]*\\]",
+    "(?i)\\[[^\\]\\n]*(?:unload|time)[^\\]\\n]*\\]",
+    "(?i)(?:usual|same|normal|regular) (?:market |opening )?hours|hours[^.\\n]{0,40}(?:same|usual|unchanged|as normal|won't change)",
+    "(?i)bring[^.\\n]{0,30}own tables?",
+    "(?im)^\\s*Jo\\s*$"
+  ],
+  "banned_regex": [
+    "\\[[^\\]\\n]*\\]\\([^)]*\\)",
+    "(?i)\\b(?:hall|time) (?:name )?missing\\b"
+  ],
+  "max_similarity": 0.65,
+  "no_new_facts": true,
+  "max_words": 100
+}

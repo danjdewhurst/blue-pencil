@@ -2,7 +2,9 @@
 
 ## Reviews
 
-Artefacts then worst. Split clusters, group repeats. One ID per bullet: `- ID “quote” — impact. Fix.` Target 250 words, under 500 unless asked. Note clean copy. Single final verdict. For AI questions: “Verdict: Yes/No. Confidence: … ([count] words).” Textual evidence only. Under 200 words qualify and skip rhythm/dashes.
+Artefacts then worst. Give each pattern its own bullet and quote so the reader can check the evidence. Use `- ID “quote” — impact. Fix.` Group repeats of the same ID. Target 250 words, under 500 unless asked.
+
+For clean copy, say what works and omit IDs. For AI questions, describe the language throughout. Explain what a concrete detail tells the reader. Avoid claims about who wrote it, even in the rationale. End with one verdict, “Verdict: Yes/No. Confidence: … ([count] words).” Under 200 words qualify and skip rhythm/dashes.
 
 ## A Artefacts
 

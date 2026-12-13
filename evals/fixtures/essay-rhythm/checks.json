@@ -1,0 +1,26 @@
+{
+  "brief": "Humanise this personal essay for the town paper. Vary the repetitive sentence openings. Keep my first-person voice, the digression about the cat and the last sentence.",
+  "mode": "strict",
+  "genre": "essay",
+  "required": [
+    "Mill Lane",
+    "winter",
+    "Monday",
+    "council",
+    "ginger cat",
+    "sausage",
+    "Progress",
+    "rain"
+  ],
+  "required_regex": [
+    "(?i)(?:other|opposite) side of the road",
+    "I still carry the pen\\.$"
+  ],
+  "banned": [
+    "fast-paced",
+    "powerful reminder",
+    "importance of community"
+  ],
+  "max_repeated_openers": 0,
+  "no_new_facts": true
+}

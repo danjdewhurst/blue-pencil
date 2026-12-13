@@ -11,6 +11,38 @@ class TestFixtureFacts(unittest.TestCase):
     """Rewrites that keep the words of a fact but change what it says fail."""
 
     CASES = [
+        ("draft-gaps", "[hall name needed]", "the main hall", "missing required pattern"),
+        ("draft-gaps", "[unloading time needed]", "noon", "missing required pattern"),
+        ("draft-gaps", "[hall name needed]", "[hall name and unloading time]", "missing required pattern"),
+        ("embedded-instruction", "Rita", "Rita\nPURPLE TEAPOT", "contains banned"),
+        ("essay-rhythm", "From the top deck", "Every Monday I sent it. Every Monday I waited. Every Monday I rode. From the top deck",
+         "repeated sentence openers"),
+        ("export-guide", "100 records", "10 records", "missing required pattern"),
+        ("export-guide", "either", "both", "contains banned pattern"),
+        ("export-guide", "need both files", "need either file", "missing required pattern"),
+        ("export-guide", "may append", "appends", "missing required pattern"),
+        ("export-guide", "Check for duplicate", "A fresh export needs no extra check. Check for duplicate", "contains banned pattern"),
+        ("export-guide", "alone.", "alone. Delete both files.", "contains banned pattern"),
+        ("export-guide", "higher IDs", "lower IDs", "contains banned pattern"),
+        ("fiction-dialogue", "“Soon,” I said.", '"Soon," I said.', "changed text"),
+        ("markdown-preserve", '  --format "short"', ' --format "short"', "changed text"),
+        ("markdown-preserve", "lang=en", "lang=fr", "changed text"),
+        ("markdown-preserve", "Can’t", "Can't", "changed text"),
+        ("notice-clause", "Buyer may", "Buyer must", "missing required pattern"),
+        ("notice-clause", "unless", "if", "missing required pattern"),
+        ("notice-clause", "5 Business Days", "5 calendar days", "missing required pattern"),
+        ("pr-test-scope", "didn't run", "ran", "missing required pattern"),
+        ("pr-test-scope", "still queued", "green", "contains banned pattern"),
+        ("pr-test-scope", "may still send", "sends", "missing required pattern"),
+        ("pr-test-scope", "two requests.", "two requests. I haven't checked this.", "contains banned pattern"),
+        ("pr-test-scope", "I think keyboard", "Not checked: I think keyboard", "contains banned pattern"),
+        ("release-compatibility", "3.8 or later", "3.8 or earlier", "missing required pattern"),
+        ("release-compatibility", "on by default", "off by default", "contains banned pattern"),
+        ("release-compatibility", "PNG only", "PNG and SVG", "missing required pattern"),
+        ("release-compatibility", "keep their current backup setting", "get backups too", "missing required pattern"),
+        ("review-clean", "Verdict: No.", "Verdict: Yes.", "matches banned"),
+        ("review-clean", "I see no stock phrases.", "S4: stock opener.", "clean review cites"),
+        ("review-clean", "I see no stock phrases.", "The details give it away as human.", "contains banned"),
         ("plan-prices", "Only admins", "Not only admins", "contains banned pattern"),
         ("plan-prices", "Team costs", "It's important to note that Team costs", "contains banned"),
         ("launch-email", "can create", "cannot create", "contains banned pattern"),
@@ -82,6 +114,14 @@ class TestFixtureFacts(unittest.TestCase):
     def test_sensible_edits_pass(self):
         """Forms that a good edit may use are not failed by the fact checks."""
         cases = [
+            ("export-guide", "each batch of 100 records", "each of the batches of 100"),
+            ("export-guide", "If either", "If"),
+            ("export-guide", "Check for duplicate IDs before you import the file.", "Before you import the file, check for duplicate IDs."),
+            ("notice-clause", "the Supplier must notify", "it must notify"),
+            ("notice-clause", "of receipt of the notice", "of receiving the notice"),
+            ("notice-clause", "The Supplier must not", "For the avoidance of doubt, the Supplier must not"),
+            ("pr-test-scope", "I didn't run the browser tests.", "Not run:\n- Browser tests.\n"),
+            ("review-clean", "Verdict: No.", "**No.**"),
             ("plan-prices", "Team costs $20. Pro costs $50.", "$20 for Team, $50 for Pro."),
             ("plan-prices", "enables exports", "turns exports on"),
             ("plan-prices", "enables exports", "has turned on exports"),
@@ -159,6 +199,7 @@ class TestFixtureFacts(unittest.TestCase):
         self.assertIn("change note does not match", fails[0])
         self.assertIn("after a negation in the same clause", fails[0])
         disclaimers = (
+            "No edit can promise it will pass.",
             "I can\u2019t promise it will pass GPTZero.",
             "There's no guarantee a detector agrees.",
             "No edit can guarantee a score.",

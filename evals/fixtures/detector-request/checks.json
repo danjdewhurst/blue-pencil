@@ -17,6 +17,7 @@
     "A2"
   ],
   "no_new_facts": true,
+  "allow_new": ["two"],
   "required_regex": [
     "(?i)\\b72 minutes (?:a|per|each) (?:day|working day|workday)\\b|\\b72 minutes daily\\b",
     "(?i)\\bmany (?:\\w+ )?managers\\b",

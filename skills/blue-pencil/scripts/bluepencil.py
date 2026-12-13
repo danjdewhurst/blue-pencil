@@ -2361,7 +2361,12 @@ def anchors(text: str) -> dict:
                 continue
             # The first word of a sentence is capitalised anyway, so it counts
             # as a name only when it is not a common word.
-            if start <= lead:
+            # A cell may also start with a capital ("| First record |").
+            # Keep standalone names, acronyms and names inside the cell.
+            cell_opener = (sent.startswith("|") and not name.isupper()
+                           and re.search(r"\|[ \t]*$", sent[max(0, start - 32):start])
+                           and re.match(r"[ \t]+[a-z]", sent[start + len(name):start + len(name) + 32]))
+            if start <= lead or cell_opener:
                 first = name.split()[0]
                 if first.lower() in _COMMON_OPENERS:
                     rest = name[len(first):].strip()
@@ -2400,7 +2405,14 @@ def anchors(text: str) -> dict:
     for m, key in _date_matches(prose):
         dates.setdefault(key, m.group(0))
         spans.append(m.span())
-    info = _number_info(prose, tuple(spans))
+    # Numbered steps can replace bullets without adding quantities. Only
+    # mask markers on adjacent items, so "42. That's the total." keeps 42.
+    marker = r"[ \t]*\d{1,3}[.)](?=[ \t]+\S)"
+    def mask_steps(match):
+        return re.sub("(?m)^" + marker, lambda m: " " * len(m[0]), match[0])
+
+    steps = re.sub(r"(?m)^" + marker + r".*(?:\n" + marker + r".*)+", mask_steps, prose)
+    info = _number_info(steps, tuple(spans))
     return {
         "numbers": {key: i[0] for key, i in info.items()},
         "number_info": info,

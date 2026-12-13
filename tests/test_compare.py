@@ -41,6 +41,16 @@ class TestCompare(unittest.TestCase):
         self.assertIn("40%", res["added"]["numbers"])
         self.assertIn("Acme Corp", res["added"]["names"])
 
+    def test_table_cell_openers_and_list_numbers(self):
+        table = "| Starting point | First record | Neither may exist |\n| Effect on file | Append to it |"
+        self.assertNotIn("names", bp.compare("", table)["added"])
+        named = "| Sent by Sarah | Priya | CSV only |"
+        self.assertEqual(bp.compare("", named)["added"]["names"], ["CSV", "Priya", "Sarah"])
+        steps = "1. Write 100 records.\n2. Save the cursor."
+        self.assertEqual(bp.compare("", steps)["added"]["numbers"], ["100"])
+        self.assertIn("42", bp.compare("", "42. That's the total.")["added"]["numbers"])
+        self.assertIn("2026", bp.compare("", "2026. We moved.")["added"]["numbers"])
+
     def test_context_is_not_invention(self):
         brief = "Sign it from Alex."
         res = bp.compare(SOURCE, SOURCE + " Thanks, Alex", context=brief)

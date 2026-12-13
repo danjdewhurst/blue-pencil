@@ -123,6 +123,7 @@ class TestBlind(unittest.TestCase):
             folder.mkdir()
             self.traces(folder, [{"fixture": "ui-proofread"}, {"fixture": "plan-prices"},
                                  {"fixture": "review-landing-page", "error": "timeout"},
+                                 {"fixture": "review-clean"},
                                  {"fixture": "churn-report"}])
             (folder / "ui-proofread.md").write_text(text, encoding="utf-8")
             (folder / "plan-prices.md").write_text("same", encoding="utf-8")
@@ -145,7 +146,7 @@ class TestBlind(unittest.TestCase):
             ballot = (dest / "reader/ballot.txt").read_text(encoding="utf-8")
             self.assertEqual(key, {"ui-proofread": "AB"[swap], "plan-prices": "identical"})
             self.assertIn(key["ui-proofread"] + "\n\nfirst", ballot)
-            for excluded in ("stale", "skill_enabled", "plan-prices", "review-landing-page", "churn-report"):
+            for excluded in ("stale", "skill_enabled", "plan-prices", "review-landing-page", "review-clean", "churn-report"):
                 self.assertNotIn(excluded, ballot)
             with self.assertRaises(FileExistsError):
                 blind.prepare(self.on, self.off, dest)

@@ -1,0 +1,1 @@
+In the event that the Supplier discovers a Defect, the Supplier must notify the Buyer in writing within 5 Business Days of discovery. The Buyer may request a replacement within 30 calendar days of receipt of the notice. For the avoidance of doubt, the Supplier must not charge the Buyer for delivery unless the Buyer requests express delivery.

@@ -1,0 +1,22 @@
+{
+  "brief": "Light edit this contract clause. Remove wordy phrases but keep the defined terms, duties, permissions, deadlines and exception intact.",
+  "mode": "light",
+  "genre": "legal",
+  "required": [
+    "Supplier",
+    "Buyer",
+    "Defect",
+    "in writing",
+    "express delivery"
+  ],
+  "required_regex": [
+    "\\bSupplier discovers a Defect, (?:the Supplier|it) (?:must|shall) notify the Buyer\\b",
+    "within 5 Business Days (?:of|after|from) (?:discovery|discovering|the date of discovery)",
+    "Buyer may request a replacement within 30 calendar days (?:of|after|from) (?:receipt of|receiving|it receives) the notice",
+    "Supplier (?:(?:must not|shall not|may not|cannot) charge the Buyer for delivery unless|may charge the Buyer for delivery only if) the Buyer requests express delivery"
+  ],
+  "banned": [
+    "in the event that"
+  ],
+  "no_new_facts": true
+}
