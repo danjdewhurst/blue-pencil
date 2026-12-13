@@ -2349,6 +2349,58 @@ def _name_ok(sent: str, start: int, name: str) -> bool:
     return not (re.fullmatch(_MEASURE, name, re.IGNORECASE) and re.search(r"\d\s?$", sent[max(0, start - 2) : start]))
 
 
+def _mask_step_numbers(prose: str) -> str:
+    """Ignore 1, 2, ... in Markdown lists, retaining offsets for date spans.
+
+    Loose lists can have blank lines, subitems or wrapped text. Keep isolated
+    numbers and runs such as error codes 401 and 403 or clauses 14 and 15.
+    """
+    lines = prose.splitlines(keepends=True)
+    # Each active indent has its own sequence. A nested list or a wrapped
+    # line leaves its parent's sequence intact.
+    levels = []
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        while levels and levels[-1][0] > indent:
+            levels.pop()
+        previous = levels.pop() if levels and levels[-1][0] == indent else None
+        # A command after the marker may already be blanked as inline code.
+        mark = re.match(r"[ \t]*([1-9]\d{0,2})([.)])[ \t]+", line)
+        if not mark:
+            continue
+        number = int(mark[1])
+        if number == 1:
+            levels.append((indent, mark[2], number, i))
+            continue
+        if not previous or previous[1:3] != (mark[2], number - 1):
+            continue
+        if number == 2:
+            first = previous[3]
+            lines[first] = " " * (indent + 1) + lines[first][indent + 1:]
+        lines[i] = " " * mark.end(1) + line[mark.end(1):]
+        levels.append((indent, mark[2], number, i))
+    return "".join(lines)
+
+
+def _cell_label(sent: str, start: int, name: str) -> bool:
+    """Discount likely sentence-case labels, but keep names before verbs."""
+    if not sent.startswith("|") or not re.search(r"\|[ \t]*$", sent[max(0, start - 32):start]):
+        return False
+    if name.isupper() or " " in name:
+        return False
+    if name.lower() in _COMMON_OPENERS or name in {"Owner", "Status", "Neither"}:
+        return True
+    # Descriptions like "Writes the file", "Effect on disk" or "Sent by Jo".
+    tail = sent[start + len(name):start + len(name) + 80]
+    if re.match(r"[ \t]+(?:a|an|the|both|each|by|on|to|with)\b", tail):
+        return True
+    # A two-word label like "Fresh export" differs from "Sarah approved".
+    label = re.match(r"[ \t]+([a-z]+)[ \t]*(?:\||$)", tail)
+    return bool(label and not label[1].endswith(("ed", "s")))
+
+
 def anchors(text: str) -> dict:
     """Facts that a rewrite should keep: numbers, dates, names, quotes, code, links."""
     prep = prepare(unicodedata.normalize("NFC", _norm_quotes(text)), keep_quotes=True)
@@ -2359,8 +2411,8 @@ def anchors(text: str) -> dict:
         for start, name in _name_runs(sent):
             if not _name_ok(sent, start, name):
                 continue
-            # The first word of a sentence is capitalised anyway, so it counts
-            # as a name only when it is not a common word.
+            if _cell_label(sent, start, name):
+                continue
             if start <= lead:
                 first = name.split()[0]
                 if first.lower() in _COMMON_OPENERS:
@@ -2400,7 +2452,7 @@ def anchors(text: str) -> dict:
     for m, key in _date_matches(prose):
         dates.setdefault(key, m.group(0))
         spans.append(m.span())
-    info = _number_info(prose, tuple(spans))
+    info = _number_info(_mask_step_numbers(prose), tuple(spans))
     return {
         "numbers": {key: i[0] for key, i in info.items()},
         "number_info": info,

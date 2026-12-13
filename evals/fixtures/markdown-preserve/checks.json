@@ -1,0 +1,28 @@
+{
+  "brief": "Rewrite the prose in this Markdown page for developers. Remove the sales pitch. Keep the front matter, headings, code, quotation and link destination exactly as written.",
+  "mode": "rewrite",
+  "genre": "docs",
+  "preserve": [
+    "---\ntitle: \"Check an archive\"\nslug: archive-check\n---",
+    "```sh\ncrate check \"./June's copy.zip\" \\\n  --format \"short\"\n```",
+    "> “Can’t read archive: no entries.”",
+    "](../errors.md?view=cli&lang=en#empty)"
+  ],
+  "banned": [
+    "powerful",
+    "cutting-edge",
+    "empowers",
+    "effortlessly"
+  ],
+  "no_new_facts": true,
+  "section_regex": {
+    "# Check an archive": [
+      "`crate check`",
+      "(?i)before[^.\\n]{0,30}upload",
+      "(?i)without (?:chang|modif|alter|writ)|(?:never|not|n't) (?:change|modify|alter|write)|read.only|unchanged|intact"
+    ],
+    "## Errors": [
+      "(?i)\\b(?:status|code|exits? with)\\W{1,6}2\\b"
+    ]
+  }
+}

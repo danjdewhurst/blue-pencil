@@ -41,6 +41,49 @@ class TestCompare(unittest.TestCase):
         self.assertIn("40%", res["added"]["numbers"])
         self.assertIn("Acme Corp", res["added"]["names"])
 
+    def test_table_cell_openers(self):
+        table = "| Starting point | First record | Neither may exist |\n| Effect on file | Append to it |"
+        self.assertNotIn("names", bp.compare("", table)["added"])
+        named = "| Sent by Sarah | Priya | CSV only |"
+        self.assertEqual(bp.compare("", named)["added"]["names"], ["CSV", "Priya", "Sarah"])
+        self.assertEqual(bp.compare("", "| Owner | Sarah approved |")["added"]["names"], ["Sarah"])
+        self.assertChange("| Export | Priya reviews it |", "| Export | Marcus reviews it |",
+                          "names", ["Priya"], ["Marcus"])
+        self.assertIn("Dropbox", bp.compare("", "| Dropbox sync and 5 GB |")["added"]["names"])
+
+    def test_table_labels_and_descriptions_are_not_names(self):
+        for row in ("| Fresh export | Creates both files |", "| Resumed export | Writes the file |"):
+            self.assertNotIn("names", bp.compare("", row)["added"])
+        self.assertEqual(bp.compare("", "| Owner | Marcus approved |")["added"]["names"], ["Marcus"])
+
+    def test_nested_step_numbers(self):
+        nested = "1. A\n   1. a\n   2. b\n2. B"
+        bullets = "1. A\n   - a\n   - b\n2. B"
+        for source, edited in ((nested, bullets), (bullets, nested)):
+            result = bp.compare(source, edited)
+            self.assertNotIn("numbers", result["added"])
+            self.assertNotIn("numbers", result["missing"])
+        separate = "1. A\n   1. a\n2. B\n   2. b"
+        self.assertEqual(bp.compare("", separate)["added"]["numbers"], ["1", "2"])
+
+    def test_step_numbers(self):
+        steps = "1. Write 100 records.\n2. Save the cursor."
+        self.assertEqual(bp.compare("", steps)["added"]["numbers"], ["100"])
+        for gap in ("\n\n", "\n   in order.\n", "\n   - Check the ID.\n", "\n\n    ```sh\n    echo ok\n    ```\n\n"):
+            with self.subTest(gap=gap):
+                loose = steps.replace("\n", gap)
+                for source, edited in ((steps, loose), (loose, steps)):
+                    result = bp.compare(source, edited)
+                    self.assertNotIn("numbers", result["added"])
+                    self.assertNotIn("numbers", result["missing"])
+        self.assertNotIn("numbers", bp.compare("", "1) `test`\n2) `check`")["added"])
+        self.assertChange("401. Denied.\n403. Forbidden.", "401. Denied.\n404. Missing.",
+                          "numbers", ["403"], ["404"])
+        self.assertChange("14. Notify us.\n15. Pay.", "14. Notify us.\n16. Pay.", "numbers", ["15"], ["16"])
+        self.assertChange(steps, steps.replace("100", "2"), "numbers", ["100"], ["2"])
+        self.assertIn("42", bp.compare("", "42. That's the total.")["added"]["numbers"])
+        self.assertIn("2026", bp.compare("", "2026. We moved.")["added"]["numbers"])
+
     def test_context_is_not_invention(self):
         brief = "Sign it from Alex."
         res = bp.compare(SOURCE, SOURCE + " Thanks, Alex", context=brief)

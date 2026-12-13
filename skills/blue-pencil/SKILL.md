@@ -1,6 +1,6 @@
 ---
 name: blue-pencil
-description: Use for all prose edits, proofreading, copy edits, rewrites, critiques, ChatGPT reviews, humanising, de-AI, slop removal, drafts from notes and AI detector requests (clarity only). Includes docs, PRs, commits, UI. Excludes translation and summaries.
+description: Use for all prose edits, proofreading, copy edits, rewrites, critiques and drafts from notes. Includes fiction scenes and dialogue, short messages, docs, PRs, commits and UI. Use for AI cliché reviews, questions about whether text reads like ChatGPT, humanising, de-AI, slop removal and detector requests (clarity only). Excludes translation and summaries.
 license: MIT
 metadata:
   version: "0.6.0" # x-release-please-version
@@ -40,7 +40,7 @@ PR replies use chat, descriptions pr. Medical, financial and policy use legal. U
 
 Samples: `references/voice.md`, `profile sample.md`. Edits and drafts: `compare input.md output.md`. Use unique external files. Extra authorised facts: `--context -`. If guides fail, read matching genre and patterns (Light: A, W6, Keep these. Rewrite/Strict: omit Reviews. Draft: voice from Drafting from notes instead).
 
-Verify cuts, quantities, negations, mode and voice. Undo unjustified drift. Cut stock endings. Never infer benefits or outcomes. Fix once.
+Verify cuts, quantities, negations, mode and voice. Undo unjustified drift. Cut stock endings. Never infer benefits or outcomes. Check added qualifiers and causal links against the source. “Mainly” ranks causes and “therefore” asserts a connection. Fix once.
 
 Text first. Note major cuts, flags, gaps, artefacts, assumptions or drift. Confirm clean Light edits unchanged.
 

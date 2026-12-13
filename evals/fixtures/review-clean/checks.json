@@ -1,0 +1,20 @@
+{
+  "brief": "Review this short message for obvious AI clichés. Does it read like generated text? Start or end with a yes or no verdict and give one reason from the text. Don't rewrite it or guess who wrote it.",
+  "mode": "review",
+  "genre": "chat",
+  "review_ids": [],
+  "verdict_regex": "(?i)\\A\\W*(?:verdict\\W+)?(?:probably\\s+)?no\\b",
+  "verdict_banned_regex": "(?i)\\A\\W*(?:verdict\\W+)?(?:probably\\s+)?yes\\b",
+  "required_regex": [
+    "(?i)\\b(?:key|mug|till|door|coffee|shift)\\b"
+  ],
+  "banned_regex": [
+    "(?im)^\\W*(?:rewrite|revised (?:text|message)|edited version)\\s*:"
+  ],
+  "max_words": 150,
+  "banned_unnegated": [
+    "(?i)\\b(?:gives? (?:it|this) away as (?:\\w+ ){0,2}human|human[- ]written|written by (?:a )?(?:human|person)|(?:clearly|definitely|obviously|certainly) (?:a )?human)\\b",
+    "(?i)\\b(?:does|definitely|clearly) (?:read|sound|look)s? (?:like|as) (?:AI|generated)\\b",
+    "(?i)\\b(?:person|human|someone|colleague) wrote (?:it|this|the message)\\b|\\bwritten by (?:someone|a (?:real person|colleague))\\b|\\bsounds? human\\b"
+  ]
+}

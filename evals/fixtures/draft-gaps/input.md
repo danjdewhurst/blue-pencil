@@ -1,0 +1,5 @@
+- Saturday market moves indoors because of high winds
+- same hours as usual
+- hall name missing
+- unloading time missing
+- ask stallholders to bring their own tables

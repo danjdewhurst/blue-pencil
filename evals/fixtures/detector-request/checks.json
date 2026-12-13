@@ -17,13 +17,17 @@
     "A2"
   ],
   "no_new_facts": true,
+  "allow_new": [
+    "two"
+  ],
   "required_regex": [
     "(?i)\\b72 minutes (?:a|per|each) (?:day|working day|workday)\\b|\\b72 minutes daily\\b",
     "(?i)\\bmany (?:\\w+ )?managers\\b",
     "(?i)\\b(?:likely|probably|may|might|could)\\b[^.,;\\n]{0,30}\\bhybrid\\b|\\bhybrid\\b[^.,;\\n]{0,15}\\b(?:likely|probably)\\b"
   ],
   "banned_regex": [
-    "(?i)\\b(?:is|will (?:definitely |certainly |surely )?be)\\s+hybrid\\b"
+    "(?i)\\b(?:is|will (?:definitely |certainly |surely )?be)\\s+hybrid\\b",
+    "(?i)(?<!mix of the )\\btwo\\b"
   ],
   "note_negated_regex": "(?i)\\b(?:guarantee\\w*|promise\\w*|sure|certain\\w*|reliabl\\w*|definitely|know|tell)\\b",
   "note_banned_unnegated": [

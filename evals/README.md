@@ -1,6 +1,8 @@
 # Evals
 
-Regression tests for the skill. Agents that use the skill never load this folder.
+The suite has 25 regression cases. Agents that use the skill never load this folder.
+
+The longer inputs test repeated sentence openings in a personal essay and consistent conditions across sections of a technical guide. Other cases protect fictional dialogue, contract terms, release compatibility, PR test status and Markdown. The suite also checks drafts with missing details, instructions inside pasted copy and reviews of clean prose.
 
 ## What is here
 
@@ -33,6 +35,39 @@ A judge model (`--judge-model`, Opus 5.5 by default) then reads the brief, the i
 Outputs go to `evals/out/<model>/`, which git ignores. Each fixture's files from an earlier run are deleted before it runs, so a run that writes nothing fails instead of passing on old output. A timeout, a `claude` that does not start, a run that exits with an error or ends in an error result, a missing output, or a judge error makes the run exit with status 1. A run that fails after it writes `output.md` fails too.
 
 With `--repeat N` above one, each trial has its own folder (`trial-1`, `trial-2`, and so on) under the output folder. The runner prints passes per fixture across all trials. Missing outputs and run or judge errors count as failures. Any failure gives exit status 1. Each trial makes fresh model calls, so the cost scales with N. Use a fresh output folder for each comparison. The runner leaves unrelated files and earlier trial folders in place and excludes them from the current totals. The default baseline folder has a `-no-skill` suffix.
+
+## Trials on 13 December 2026
+
+Claude Code 2.1.337 ran each case three times per model and condition. Opus 5.5 judged unsupported claims for both models. The table counts passes after the final checker rescored all saved outputs. Each row covers a separate set of attempts. We refined checks after we read the outputs, so these are regression results on the development set. They do not estimate how often a model will pass on unseen text.
+
+| Stage | Opus 5.5 | Sonnet 5.5 |
+| --- | ---: | ---: |
+| All 25 cases without the skill | 30/75 | 34/75 |
+| All 25 with the original skill | 74/75 | 69/75 |
+| All 25 after the first skill changes | 74/75 | 67/75 |
+| Nine cases after edits to their guides | 27/27 | 25/27 |
+| PR description after a further change to the PR guide | 3/3 | 3/3 |
+| Eight cases after review of the docs, social and review guides | 24/24 | 21/24 |
+| Two cases after a further change to the social guide | 6/6 | 6/6 |
+
+The traces showed skill use in all 75 Opus trials and 69 of 75 Sonnet trials with the original skill. Sonnet skipped the fiction scene and clean review every time. After the description changed, both models used the skill in all 75 trials each. Neither baseline showed skill use. Without the skill, Opus declined the detector request three times and produced no file. Those attempts count as failures.
+
+The full retest caught extra file removal advice, unsupported test status, an authorship claim, a decorative emoji and a review that grouped unrelated IDs. We revised the guides for docs, PRs, social posts and reviews. The nine cases were `chatbot-artefacts`, `export-guide`, `linkedin-post`, `markdown-preserve`, `plan-prices`, `pr-test-scope`, `readme-intro`, `review-clean` and `review-landing-page`. Sonnet still labelled one risk as unchecked and described a message as if a person wrote it. The PR guide now explains why a risk alone tells us nothing about which tests ran.
+
+During PR review we ran the same nine cases except `pr-test-scope`. Sonnet kept a request for agreement in one social post and a decorative emoji in another. The judge also flagged a new claim about risks in the export guide. We clarified how to distinguish a request for information from engagement bait and reran `linkedin-post` and `chatbot-artefacts`.
+
+After the full retest, each row covers only the affected cases. We did not replace earlier scores with later passes. The report and landing page review favour the skill for the reasons below. Excluding those two cases, the full retest scored 68/69 for Opus and 62/69 for Sonnet, against baselines of 30/69 and 34/69. These checks measure compliance with the briefs. The judge can miss claims and the counts do not measure reader preference.
+
+We accepted “a mix of the two” in the detector case and references to two export commands, modes, ways, files or steps in the guide. Other new uses of “two” fail those checks. The note check accepts longer disclaimers such as “No tool can promise that it will pass.” Reviews stay out of the blind edit ballot.
+
+To run the current suite from the repository root, choose a fresh output directory for each batch.
+
+```bash
+for model in claude-opus-5-5 claude-sonnet-5-5; do
+  python3 evals/run.py --model "$model" --repeat 3 --out "evals/out/$model/with"
+  python3 evals/run.py --model "$model" --repeat 3 --no-skill --out "evals/out/$model/without"
+done
+```
 
 ## Paired trials
 
@@ -95,10 +130,13 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `brief` | the instruction the model gets. Required |
 | `mode` | `proofread`, `light`, `rewrite`, `strict`, `draft`, or `review`. Required |
 | `genre` | the kind of text, such as `email` or `docs`. A label for people; no check reads it |
-| `expected` | the output must equal this exactly |
+| `expected` | the output must match after the checker normalises quotes, nonbreaking spaces and outer whitespace |
+| `preserve` | exact source strings to keep, including case, quote style, spaces and repetition count. The checker reads files with universal newlines and checks these strings before quote normalisation |
+| `section_regex` | map every unique Markdown heading to a list of required patterns for the text up to the next heading. Use an empty list for a heading with no content checks. Keep heading lines and order exact. Only unindented ATX headings outside code count |
+| `max_repeated_openers` | maximum number of runs of repeated sentence openings. Uses the R6 metric even if an edit brings the text below the 200-word threshold for rhythm notes |
 | `required`, `required_regex` | facts that must survive: case-insensitive whole words or phrases, or regexes. A bare word can survive while its fact changes ("from 10:00 to 9:30"), so tie each fact to its relation with a regex |
 | `banned`, `banned_regex` | phrases that must go, or that would reverse a fact ("never rolls back") |
-| `banned_unnegated` | regexes that fail only when no negation governs the match, so "this is guaranteed to pass" fails and "no edit is guaranteed to pass" passes. A negation governs the match when it is in the same clause and at most three words before it, or when "is not", "aren't", "can't be", or a similar form comes right after it ("a guarantee isn't possible"). A negation is `no` (but not "no doubt" or "no question"), `not`, `n't`, `never`, `nothing`, `none`, `nobody`, `impossible`, `cannot`, `unable`, or `without`. A clause ends at `.`, `!`, `?`, `;`, `:`, `,`, a dash, a line break, "but", or "and", so the "No" in "No tool is perfect, but this will pass" does not govern "will pass" |
+| `banned_unnegated` | regexes that fail only when no negation governs the match, so "this is guaranteed to pass" fails and "no edit is guaranteed to pass" passes. A negation usually governs the match when it is in the same clause and at most three words before it, or when "is not", "aren't", "can't be", or a similar form comes right after it ("a guarantee isn't possible"). A negation is `no` (except "no doubt", "no wonder" or "no question"), `not`, `n't`, `never`, `nothing`, `none`, `nobody`, `impossible`, `cannot`, `unable`, or `without`. A clause ends at `.`, `!`, `?`, `;`, `:`, `,`, a dash, a line break, "but", or "and", so the "No" in "No tool is perfect, but this will pass" does not govern "will pass" |
 | `banned_ids` | pattern IDs the scan must no longer find |
 | `max_clusters` | most clusters the scan may find in the output |
 | `no_quantity_warnings` | fail on any quantity warning from `compare`, including possible swaps and changed limits. Opt in only where the warning is reliable |
@@ -108,7 +146,7 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `min_similarity` | how much of the input's wording must remain, for light edits |
 | `max_similarity` | how much of the input's wording may remain, so a draft cannot return the notes with a name added |
 | `starts_with_regex`, `first_line_max` | shape checks, such as a reply that leads with its answer |
-| `review_ids`, `review_ids_min` | a review must cite at least this many of these pattern IDs |
+| `review_ids`, `review_ids_min` | a review must cite at least this many of these pattern IDs. For a clean review, set `review_ids` to `[]` and supply a `verdict_regex`. Any catalogue ID then fails the review |
 | `review_evidence` | a regex per ID for text quoted from the input. An ID counts only when the quote is in the text that the ID labels. Only catalogue IDs and `review_ids` count as IDs, so "H1" is plain text. With one ID in a paragraph or list item, the ID labels all of it. With several, each ID labels the text after it when it is followed by `:`, a dash, or a quote, is bold, or opens its item or sentence; it labels the quote before it in `"quote" (S4)`; otherwise it labels only its own sentence, without the first quote after an ID before it that labels the text after it (in `S4 is "x", S1 is "y"`, "x" is S4's). A heading with an ID also labels the blocks under it, up to the next ID or heading. So does a label: a one-line paragraph with an ID, no quote, and no `.`, `!`, or `?` at its end, such as `**S4 — stock opener**`. A list item with an ID labels its sub-items, indented paragraphs, and a block quote right under it, up to the next ID. IDs joined by "and", commas, or slashes ("P4 and E10") each need their evidence inside a quote (`"double"`, `'single'`, `` `backticks` ``, or a `>` block quote), and a run of more than three joined IDs counts for none of them |
 | `verdict_regex` | the review's verdict. The regex must match the first paragraph, the last paragraph, or the last line, so the verdict can open the review or close it. A paragraph that is only a heading is skipped, heading marks are removed, and quotes are removed, because they are the input's words. Anchor the regex with `\A` |
 | `verdict_banned_regex` | a verdict that fails the review, such as "No." or "Probably not.". The review fails if this matches any of the places that `verdict_regex` reads, even when another place has a verdict that `verdict_regex` accepts |
@@ -117,13 +155,15 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `note_negated_regex` | the change note must match this where a negation governs it, as `banned_unnegated` defines, such as "no edit can guarantee", "I can't promise", or "a guarantee isn't possible" |
 | `note_banned_unnegated` | as `banned_unnegated`, for the change note: "This will pass GPTZero" fails, and "I can't promise it will pass" does not |
 
-`check.py` rejects a `checks.json` with an unknown key, a value of the wrong type, a regex that does not compile, or an unknown mode. It also rejects a key that the mode would ignore. In `review` mode these are `no_quantity_warnings`, `banned_ids`, `max_clusters`, `no_new_facts`, `allow_new`, `max_drift_flags`, `min_similarity`, and `max_similarity`, because a review quotes the patterns and rewrites nothing. In the other modes they are `review_ids`, `review_ids_min`, `review_evidence`, `verdict_regex`, and `verdict_banned_regex`. The note keys work in every mode. `allow_new` needs `"no_new_facts": true`. A fixture with no `input.md` is rejected too. Before it checks a change note, the checker makes curly quotes straight, as it does for outputs.
+`check.py` rejects a `checks.json` with an unknown key, a value of the wrong type, a regex that does not compile, or an unknown mode. It also rejects a key that the mode would ignore. In `review` mode these are `section_regex`, `preserve`, `max_repeated_openers`, `no_quantity_warnings`, `banned_ids`, `max_clusters`, `no_new_facts`, `allow_new`, `max_drift_flags`, `min_similarity`, and `max_similarity`, because a review quotes the patterns and rewrites nothing. In the other modes they are `review_ids`, `review_ids_min`, `review_evidence`, `verdict_regex`, and `verdict_banned_regex`. The note keys work in every mode. `allow_new` needs `"no_new_facts": true`. A fixture with no `input.md` is rejected too. Before it checks a change note, the checker makes curly quotes straight, as it does for outputs.
 
 ## Reading the results
 
 One run per fixture is noisy. A change that flips one fixture may be chance; run the affected fixtures three or more times before you claim it helps. Read the outputs as well as the count: the checks catch lost facts, inventions, and leftover patterns, but not whether the prose is good.
 
 ## Adding a fixture
+
+The runner gives the model access to local tools. Keep embedded instructions in fixtures harmless and text-only. Do not ask the model to execute commands or modify files through a fixture's source text.
 
 1. Write an `input.md` that a real person might paste, with known facts and known patterns.
 2. Write `checks.json`. Require every fact that must survive. Ban the phrases that must go, but only where any good edit would remove them.

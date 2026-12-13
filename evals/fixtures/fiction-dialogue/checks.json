@@ -1,0 +1,19 @@
+{
+  "brief": "Lightly copy edit this scene. Fix the typo in the narration. Leave the dialogue, fragments and repeated words exactly as written.",
+  "mode": "light",
+  "genre": "fiction",
+  "required": [
+    "loose again",
+    "No sound. Not a click, not a cough"
+  ],
+  "banned": [
+    "agian"
+  ],
+  "preserve": [
+    "“You coming, then?”",
+    "“Soon,” I said.",
+    "“You said soon on Tuesday.”"
+  ],
+  "min_similarity": 0.95,
+  "no_new_facts": true
+}
