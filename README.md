@@ -149,6 +149,15 @@ Clusters (3+ different patterns in one paragraph):
 Add `--context BRIEF` to `compare` if the edit draws on a second source. All three commands accept `--json`.
 
 <details>
+<summary>How to read negation warnings</summary>
+
+If “We do not store logs” becomes “We do store logs”, `compare` shows both clauses. JSON puts them in `before` and `after` fields in `negation_warnings`. Check that the clauses refer to the same subject. The check can pair unrelated passages. It splits clauses at commas, semicolons, vertical bars, “and”, “but” and “while”, so a warning can omit a condition such as “On weekdays,”. These warnings do not change the exit code.
+
+The check looks for an added or lost “not” after an auxiliary verb in otherwise matching, unique clauses. It includes block quotes and recognises “cannot” and emphasis such as “**not**”. It ignores case and normalises whitespace. It skips “not only”, “not just”, “not merely” and “not even”. It can miss headings, contractions, repeated clauses, inline code, links and paraphrases. If the edit also drops the auxiliary, as in “Do not share” to “Share” or “We do not store logs” to “We store logs”, the check misses it.
+
+</details>
+
+<details>
 <summary>How to read quantity warnings</summary>
 
 `compare` also flags possible swaps such as "Team costs $20. Pro costs $50." becoming "Team costs $50. Pro costs $20." It looks for two otherwise unchanged clauses with one numeric value each. It also checks for different explicit limits on the same value, such as "up to 20" becoming "at least 20". When the surrounding clause matches, it can also flag a limit that disappeared. These warnings appear in `quantity_warnings` in JSON. They are advisory. It can miss paraphrases, subjects in separate clauses, number words, exchanges across three or more subjects, and table rows with multiple values. Repeated values can refer to different things. Check the meaning against the source.

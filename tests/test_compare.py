@@ -629,6 +629,87 @@ class TestCli(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout)
 
 
+class NegationTests(unittest.TestCase):
+    def test_added_and_removed_not(self):
+        old = "We do not store logs. Exports are enabled."
+        new = "Exports are not enabled. We do store logs."
+        result = bp.compare(old, new)
+        self.assertEqual(result["negation_warnings"], [
+            {"before": "We do not store logs", "after": "We do store logs"},
+            {"before": "Exports are enabled", "after": "Exports are not enabled"},
+        ])
+        for warning in result["negation_warnings"]:
+            self.assertIn("{before} -> {after}".format(**warning), bp.render_compare(result))
+        self.assertFalse(result["missing"] or result["added"])
+
+    def test_clause_and_line_break(self):
+        self.assertEqual(bp._negation_warnings("We ship; you must\nnot pay.", "We wait; you must pay."),
+                         [{"before": "you must not pay", "after": "you must pay"}])
+
+    def test_ambiguous_and_unrelated_changes(self):
+        positive = "We do store logs."
+        negative = "We do not store logs."
+        for other in (positive, negative + " " + negative, negative + " " + positive,
+                      "We do not only store logs.", "We do not store files.",
+                      "We do store not logs.", "We do not not store logs."):
+            self.assertFalse(bp._negation_warnings(other, positive), other)
+            self.assertFalse(bp._negation_warnings(positive, other), other)
+        for word in ("only", "just", "merely", "even"):
+            self.assertFalse(bp._negation_warnings("We do not %s store logs." % word,
+                                                   "We do %s store logs." % word))
+        self.assertFalse(bp._negation_warnings((negative + " ") * 3, positive))
+        self.assertFalse(bp._negation_warnings("Logs are not kept if users have not opted in.",
+                                               "Logs are kept if users have opted in."))
+        for template in ("```\n%s\n```", "`%s`", "<!-- %s -->"):
+            self.assertFalse(bp._negation_warnings(template % negative, template % positive))
+
+    def test_advisory_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.md"
+            path.write_text("We will not renew.", encoding="utf-8")
+            res = run_cli("compare", str(path), "-", "--json", "--fail-on", "missing",
+                          stdin=b"We will renew.")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout)["negation_warnings"],
+                             [{"before": "We will not renew", "after": "We will renew"}])
+            text = run_cli("compare", str(path), "-", stdin=b"We will renew.")
+            self.assertIn(b"Check these negation changes against the source:", text.stdout)
+            self.assertIn(b"We will not renew -> We will renew", text.stdout)
+
+    def test_clause_boundaries(self):
+        for separator in (" and ", ", but ", " while ", ", ", " | "):
+            with self.subTest(separator=separator):
+                self.assertTrue(bp._negation_warnings("We wait" + separator + "we cannot ship.",
+                                                      "We can ship."))
+        self.assertFalse(bp._negation_warnings("Do not share.", "Share."))
+        self.assertFalse(bp._negation_warnings("We do not share.", "We share."))
+
+    def test_markdown_and_case(self):
+        for marker in ("*", "**", "_", "__"):
+            old = "> We do %snot%s\n> store logs." % (marker, marker)
+            self.assertTrue(bp._negation_warnings(old, "we do **store** logs."))
+        self.assertFalse(bp._negation_warnings("We do ~~not~~ ship.", "We do ship."))
+        self.assertFalse(bp._negation_warnings("You must not call `free()` twice.",
+                                               "You must call `init()` twice."))
+
+    def test_prose_after_masked_content(self):
+        for prefix in ("See https://example.org. ", "See https://example.org, ", "<!-- note --> "):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(bp._negation_warnings(prefix + "We do not store logs.",
+                                                      prefix + "We do store logs."))
+
+    def test_hidden_character_cleanup(self):
+        self.assertTrue(bp._negation_warnings("We do not store\u200b logs.", "We do store logs."))
+        self.assertEqual(bp._compare_line("👩‍💻"), "👩‍💻")
+
+    def test_compare_escapes_terminal_controls(self):
+        for char in ("\x1b", "\x9b", "\u202e"):
+            old = "We do not store logs%s." % char
+            result = bp.compare(old, old.replace("not ", ""))
+            self.assertTrue(result["negation_warnings"])
+            self.assertNotIn(char, bp.render_compare(result))
+
+
 class QuantityTests(unittest.TestCase):
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."
