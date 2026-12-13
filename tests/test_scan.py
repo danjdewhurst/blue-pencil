@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import _paths
@@ -646,6 +647,62 @@ class TestSpeed(unittest.TestCase):
 
 
 class TestCommandLine(unittest.TestCase):
+    def test_guide_keeps_scan_results_and_exit_code(self):
+        args = ("scan", "-", "--plain", "--fail-on", "artefacts")
+        data = b"**Please reply**"
+        plain = run_cli(*args, stdin=data)
+        guided = run_cli(*args, "--guide", "Light", "Email", stdin=data)
+        self.assertEqual((plain.returncode, guided.returncode), (1, 1))
+        self.assertIn(b"A8", plain.stdout)
+        self.assertEqual(guided.stdout.splitlines(), plain.stdout.splitlines() + [b""] +
+                         bp._guide("light", "email").encode().splitlines())
+        report = json.loads(run_cli(*args, "--guide", "light", "email", "--json", stdin=data).stdout)
+        self.assertEqual(report.pop("guide"), bp._guide("light", "email"))
+        self.assertEqual(report, json.loads(run_cli(*args, "--json", stdin=data).stdout))
+
+    def test_guide_aliases(self):
+        for alias, key in bp._GENRE_ALIASES.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(bp._guide("rewrite", alias), bp._guide("rewrite", key))
+        for key in ("medical", "financial", "policy"):
+            self.assertIn("## Legal,", bp._guide("light", key))
+        self.assertIn("## Chat,", bp._guide("rewrite", "pr-reply"))
+        self.assertIn("## PR descriptions", bp._guide("rewrite", "pr"))
+
+    def test_mode_only_and_proofread_scans(self):
+        args = ("scan", "-", "--json", "--fail-on", "patterns")
+        data = b"Experts agree."
+        scan = run_cli(*args, stdin=data)
+        self.assertEqual(scan.returncode, 1)
+        for genre in ("email", "unknown"):
+            proofread = run_cli(*args, "--guide", "proofread", genre, stdin=data)
+            self.assertEqual((proofread.returncode, proofread.stdout), (1, scan.stdout))
+        guided = run_cli(*args, "--guide", "rewrite", "none", stdin=data)
+        self.assertEqual(guided.returncode, 1)
+        report = json.loads(guided.stdout)
+        self.assertTrue(report.pop("guide").startswith("## A Artefacts"))
+        self.assertEqual(report, json.loads(scan.stdout))
+
+    def test_incomplete_guide_install(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(bp, "_REFERENCES", Path(folder)):
+            missing = run_cli("scan", "-", "--guide", "rewrite", "email")
+            self.assertEqual((missing.returncode, missing.stdout), (2, b""))
+            self.assertIn(b"genres.md", missing.stderr)
+            (Path(folder) / "patterns.md").write_text("# Catalogue", encoding="utf-8")
+            broken = run_cli("scan", "-", "--guide", "light", "none")
+            self.assertEqual((broken.returncode, broken.stdout), (2, b""))
+            self.assertIn(b"missing reference section: ## A Artefacts", broken.stderr)
+            self.assertEqual(run_cli("scan", "-").returncode, 0)
+
+    def test_invalid_guide(self):
+        for mode, genre in [("edit", "email"), ("light", "unknown")]:
+            with self.subTest(mode=mode, genre=genre):
+                result = run_cli("scan", "-", "--guide", mode, genre)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"choose", result.stderr)
+                self.assertIn(b"proofread" if mode == "edit" else b"pr-reply", result.stderr)
+                self.assertEqual(result.stdout, b"")
+
     def test_standard_input_line_endings_match_a_file(self):
         data = b"Line one.\rLine two.\r\nExperts agree.\n"
         with tempfile.NamedTemporaryFile("wb", suffix=".md", delete=False) as fh:
