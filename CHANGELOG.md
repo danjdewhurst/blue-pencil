@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.5.0...v0.6.0) (2026-12-13)
+
+
+### Features
+
+* **compare:** flag added or removed negations in matched clauses ([#19](https://github.com/danjdewhurst/blue-pencil/issues/19)) ([0f23897](https://github.com/danjdewhurst/blue-pencil/commit/0f23897aabda33181f1727ee7a441cb4836fda3b))
+
 ## [0.5.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.4.0...v0.5.0) (2026-12-12)
 
 
