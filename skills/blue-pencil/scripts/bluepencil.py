@@ -2618,6 +2618,40 @@ def _quantity_warnings(old: str, new: str) -> list:
     return warnings
 
 
+_AUX_NOT_RE = re.compile(
+    r"\b(am|is|are|was|were|be|been|being|do|does|did|have|has|had|can|could|"
+    r"may|might|must|shall|should|will|would) not (?!(?:only|just|merely|even)\b)(?=\w)",
+    re.I,
+)
+
+
+def _claim_index(text: str) -> dict:
+    """Group clauses by their affirmative form. A repeated key is ambiguous."""
+    index = {}
+    for sentence in sentences(prepare(text, keep_quotes=True).prose):
+        line = " ".join(sentence.split())
+        for part in re.split(r";|,? (?:and|but|while) ", line, flags=re.I):
+            clause = part.strip().rstrip(".!?")
+            if not clause:
+                continue
+            key, count = _AUX_NOT_RE.subn(r"\1 ", clause)
+            if count > 1 or re.search(r"\bnot\b", key, re.I):
+                continue
+            index[key] = None if key in index else (clause, bool(count))
+    return index
+
+
+def _negation_warnings(old: str, new: str) -> list:
+    before = _claim_index(old)
+    after = _claim_index(new)
+    warnings = []
+    for key, original in before.items():
+        edited = after.get(key)
+        if original and edited and original[1] != edited[1]:
+            warnings.append("%s -> %s" % (original[0], edited[0]))
+    return warnings
+
+
 def compare(old: str, new: str, context: str = "") -> dict:
     """Compare a source with its rewrite.
 
@@ -2656,6 +2690,7 @@ def compare(old: str, new: str, context: str = "") -> dict:
         },
         "drift": drift,
         "quantity_warnings": _quantity_warnings(old, new),
+        "negation_warnings": _negation_warnings(old, new),
         "missing": missing,
         "added": added,
         "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
@@ -2764,6 +2799,10 @@ def render_compare(res: dict) -> str:
     if res["quantity_warnings"]:
         out.append("Check these quantities against the source:")
         out.extend("  " + warning for warning in res["quantity_warnings"])
+        out.append("")
+    if res["negation_warnings"]:
+        out.append("Check these negation changes against the source:")
+        out.extend("  " + warning for warning in res["negation_warnings"])
         out.append("")
     out.append("Voice drift (FLAG = a move towards model house style, or a big move either way; each flag needs a reason from the brief):")
     for d in res["drift"]:

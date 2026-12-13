@@ -629,6 +629,45 @@ class TestCli(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout)
 
 
+class NegationTests(unittest.TestCase):
+    def test_added_and_removed_not(self):
+        old = "We do not store logs. Exports are enabled."
+        new = "Exports are not enabled. We do store logs."
+        result = bp.compare(old, new)
+        self.assertEqual(result["negation_warnings"], [
+            "We do not store logs -> We do store logs",
+            "Exports are enabled -> Exports are not enabled",
+        ])
+        for warning in result["negation_warnings"]:
+            self.assertIn(warning, bp.render_compare(result))
+        self.assertFalse(result["missing"] or result["added"])
+
+    def test_clause_and_line_break(self):
+        self.assertEqual(bp._negation_warnings("We ship; you must\nnot pay.", "We wait; you must pay."),
+                         ["you must not pay -> you must pay"])
+
+    def test_ambiguous_and_unrelated_changes(self):
+        positive = "We do store logs."
+        negative = "We do not store logs."
+        for other in (positive, negative + " " + negative, negative + " " + positive,
+                      "We do not only store logs.", "We do not store files.",
+                      "We do store not logs.", "We do not not store logs."):
+            self.assertFalse(bp._negation_warnings(other, positive), other)
+            self.assertFalse(bp._negation_warnings(positive, other), other)
+        self.assertFalse(bp._negation_warnings("We do not only store logs.", "We do only store logs."))
+        for template in ("```\n%s\n```", "`%s`", "<!-- %s -->"):
+            self.assertFalse(bp._negation_warnings(template % negative, template % positive))
+
+    def test_advisory_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.md"
+            path.write_text("We will not renew.", encoding="utf-8")
+            res = run_cli("compare", str(path), "-", "--json", "--fail-on", "missing",
+                          stdin=b"We will renew.")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout)["negation_warnings"], ["We will not renew -> We will renew"])
+
+
 class QuantityTests(unittest.TestCase):
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."
