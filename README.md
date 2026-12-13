@@ -148,7 +148,14 @@ Clusters (3+ different patterns in one paragraph):
 
 Add `--context BRIEF` to `compare` if the edit draws on a second source. All three commands accept `--json`.
 
-If “We do not store logs” becomes “We do store logs”, `compare` flags the change in text and in `negation_warnings` in JSON. It checks for an added or lost “not” after an auxiliary verb in otherwise identical, unique clauses. It skips “not only” and can miss contractions, paraphrases and changes in repeated clauses. These warnings do not affect the exit code.
+<details>
+<summary>How to read negation warnings</summary>
+
+If “We do not store logs” becomes “We do store logs”, `compare` shows both clauses. JSON puts them in `before` and `after` fields in `negation_warnings`. Check that the clauses refer to the same subject. The check can pair unrelated passages, and it can split a phrase at “and”. These warnings do not change the exit code.
+
+The check looks for an added or lost “not” after an auxiliary verb in otherwise matching, unique clauses. It includes block quotes and recognises “cannot” and emphasis such as “**not**”. It ignores case and normalises whitespace. It skips “not only”, “not just”, “not merely” and “not even”. It can miss headings, contractions, repeated clauses, inline code, links and paraphrases. If the edit also drops the auxiliary, as in “Do not share” to “Share” or “We do not store logs” to “We store logs”, the check misses it.
+
+</details>
 
 <details>
 <summary>How to read quantity warnings</summary>

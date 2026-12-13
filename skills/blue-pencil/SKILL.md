@@ -69,11 +69,11 @@ IDs from `patterns.md`. Artefacts stand alone; everything else counts only in a 
 
 ```bash
 python3 <skill-dir>/scripts/bluepencil.py scan input.md                 # artefacts, pattern hits with IDs, clusters, rhythm notes
-python3 <skill-dir>/scripts/bluepencil.py compare input.md output.md    # facts dropped or added, quantity warnings, voice drift
+python3 <skill-dir>/scripts/bluepencil.py compare input.md output.md    # facts dropped or added, quantity and negation warnings, voice drift
 python3 <skill-dir>/scripts/bluepencil.py profile sample.md             # a writer's voice profile
 ```
 
-Scan the source before you edit, so you know which clusters and artefacts are there. Run compare on the finished edit as the completion check; when the brief or notes hold facts the source does not, pass them as `--context -` on standard input, or as a file outside the user's project, so those facts do not show as new. Its "missing" list should hold only what the brief asked you to cut, its "new" list should be empty apart from gap markers and register changes the genre needs, and each "drift" flag needs a reason from the brief. Check each quantity warning against the source. Fix confirmed errors once, then deliver; do not loop. The script cannot see an invented opinion or a hope restated as a fact, so read the last sentence of your edit against the source too. If you cannot run Python, make the same checks by reading the source and the edit side by side.
+Scan the source before you edit, so you know which clusters and artefacts are there. Run compare on the finished edit as the completion check; when the brief or notes hold facts the source does not, pass them as `--context -` on standard input, or as a file outside the user's project, so those facts do not show as new. Its "missing" list should hold only what the brief asked you to cut, its "new" list should be empty apart from gap markers and register changes the genre needs, and each "drift" flag needs a reason from the brief. Check each quantity or negation warning against the source. Fix confirmed errors once, then deliver; do not loop. The script cannot see an invented opinion or a hope restated as a fact, so read the last sentence of your edit against the source too. If you cannot run Python, make the same checks by reading the source and the edit side by side.
 
 An edit or draft is done when:
 

@@ -2628,14 +2628,27 @@ _AUX_NOT_RE = re.compile(
 def _claim_index(text: str) -> dict:
     """Group clauses by their affirmative form. A repeated key is ambiguous."""
     index = {}
-    for sentence in sentences(prepare(text, keep_quotes=True).prose):
+    prep = prepare(text, keep_quotes=True)
+    # Do not pair different subjects when inline code or a URL disappears
+    # from the prose mask. Keep fully blanked lines as paragraph breaks.
+    lines = []
+    for raw, line in zip(prep.lines, prep.prose.split("\n")):
+        if line.strip() and raw != line:
+            line = "".join(c if c == r else "\ufffc" for r, c in zip(raw, line))
+        lines.append(re.sub(r"^[ \t]*(?:>[ \t]*)+", "", line))
+    for sentence in sentences("\n".join(lines)):
         line = " ".join(sentence.split())
-        for part in re.split(r";|,? (?:and|but|while) ", line, flags=re.I):
+        for part in re.split(r"[;,|]| (?:and|but|while) ", line, flags=re.I):
+            if "\ufffc" in part or "~~" in part:
+                continue
             clause = part.strip().rstrip(".!?")
             if not clause:
                 continue
-            key, count = _AUX_NOT_RE.subn(r"\1 ", clause)
-            if count > 1 or re.search(r"\bnot\b", key, re.I):
+            key = unicodedata.normalize("NFC", _norm_quotes(clause)).casefold()
+            key = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+)\1(?!\w)", r"\2", key)
+            key = re.sub(r"\bcannot\b", "can not", key)
+            key, count = _AUX_NOT_RE.subn(r"\1 ", key)
+            if count > 1 or re.search(r"\bnot\b", key):
                 continue
             index[key] = None if key in index else (clause, bool(count))
     return index
@@ -2648,7 +2661,7 @@ def _negation_warnings(old: str, new: str) -> list:
     for key, original in before.items():
         edited = after.get(key)
         if original and edited and original[1] != edited[1]:
-            warnings.append("%s -> %s" % (original[0], edited[0]))
+            warnings.append({"before": original[0], "after": edited[0]})
     return warnings
 
 
@@ -2777,6 +2790,11 @@ def render_profile(m: dict, path: str) -> str:
     return "\n".join(out)
 
 
+def _compare_line(line: str) -> str:
+    """Keep control sequences and direction overrides out of terminal output."""
+    return "".join(ascii(c)[1:-1] if unicodedata.category(c) in ("Cc", "Cf") else c for c in line)
+
+
 def render_compare(res: dict) -> str:
     out = []
     w = res["words"]
@@ -2802,7 +2820,8 @@ def render_compare(res: dict) -> str:
         out.append("")
     if res["negation_warnings"]:
         out.append("Check these negation changes against the source:")
-        out.extend("  " + warning for warning in res["negation_warnings"])
+        for change in res["negation_warnings"]:
+            out.append("  %s -> %s" % (change["before"], change["after"]))
         out.append("")
     out.append("Voice drift (FLAG = a move towards model house style, or a big move either way; each flag needs a reason from the brief):")
     for d in res["drift"]:
@@ -2812,7 +2831,7 @@ def render_compare(res: dict) -> str:
         out.append("Still in the rewrite:")
         for f in res["artefacts_after"] + res["patterns_after"]:
             out.append("  %d:%d  %s %s  %s" % (f["line"], f["col"], f["id"], f["name"], json.dumps(f["text"], ensure_ascii=False)))
-    return "\n".join(out)
+    return "\n".join(map(_compare_line, out))
 
 
 def main(argv=None) -> int:
