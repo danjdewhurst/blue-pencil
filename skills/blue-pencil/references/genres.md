@@ -4,7 +4,7 @@ Genre exemptions override general patterns. Mode limits and the cluster rule sti
 
 ## Email
 
-Lead with the decision, request or date. Use first person, contractions, short paragraphs and one clear ask. Keep warmth, appropriate formality, greetings and sign-offs. Watch for stock openers (“I hope this email finds you well”), excessive deference and premature thanks. End on the real ask or last fact. Never invent replacement pleasantries. Check for visible Markdown.
+Lead with the decision, request or date. Use first person, contractions, short paragraphs and one clear ask. Keep warmth, appropriate formality, greetings and sign-offs. Watch for stock openers (“I hope this email finds you well”), excessive deference and premature thanks. End on the real ask or last fact. Never invent new pleasantries or claims to replace cuts. Check for visible Markdown.
 
 ## Chat and thread replies
 
@@ -16,7 +16,7 @@ Name the change in a compressed imperative subject (about 50 characters, maximum
 
 ## Docs, READMEs and code comments
 
-Describe current behaviour in present tense. Use “you” for instructions. Preserve identifiers, flags, paths and error messages exactly. Keep guarantees explicit about what happens or never happens, especially on failure. Keep reference structure, code blocks, precise technical terms and systems as actors. Recast “now supports” as “supports”. Preserve real history. Watch for hype, mood claims and echoes of headings or code.
+Describe current behaviour in present tense. Use “you” for instructions. Preserve identifiers, flags, paths and error messages exactly. Keep guarantees explicit about what happens or never happens, especially on failure. Keep reference structure, code blocks, precise technical terms and systems as actors. Recast “now supports” as “supports”. Keep history where readers need it. Watch for hype, mood claims and echoes of headings or code.
 
 ## Pull request descriptions
 

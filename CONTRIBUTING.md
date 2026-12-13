@@ -40,7 +40,7 @@ PR titles follow [Conventional Commits](https://www.conventionalcommits.org), an
 | --- | --- | --- |
 | `feat` | a new pattern, mode, genre card, or script feature | minor |
 | `fix` | a false positive, a wrong instruction, a script bug | patch |
-| `perf` | a faster script or fewer instruction tokens with the same intended behaviour | patch |
+| `perf` | a faster script with the same output | patch |
 | `revert` | undoing an earlier change; rename GitHub's `Revert "..."` title to `revert: ...` | patch |
 | `docs`, `test`, `ci`, `build`, `refactor`, `style`, `chore` | changes that do not alter what the skill does | none |
 

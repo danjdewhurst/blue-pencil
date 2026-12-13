@@ -19,11 +19,11 @@ Word choice and syntax reveal more than labels like “friendly”. Even familia
 
 ## Drafting from notes
 
-Collect the point, facts, position, examples and numbers. Ask first only if the point is missing. Otherwise draft now, marking gaps such as `[customer example needed]`. Start with two sentences the writer would say aloud to this reader. Expand with supplied details, one idea per sentence. Run `bluepencil.py scan draft.md` to catch your own patterns.
+Collect the point, facts, position, examples and numbers. Ask first only if the point is missing. Otherwise draft now, marking gaps such as `[customer example needed]`. Start with two sentences the writer would say to this reader. Expand with supplied details, one idea per sentence. Run `bluepencil.py scan draft.md` to catch your own patterns.
 
 ## Making it specific without inventing
 
-Name the supplied actor, object and action, then any number, date, place, example or source. Could another project use the same sentence unchanged? If so, look again. Where evidence ends, cut filler, stay honestly vague or mark the gap.
+Use the supplied actor, object, action and specifics (numbers, dates, places, examples, sources). Could another project say the same? Look again. Where evidence ends, cut filler, stay vague or mark the gap.
 
 Preserve hopes, hedges and scope words (“only”, “first”, “most”, “never”, “all”) verbatim where possible, especially in trimmed lists. “Some say prices may have contributed” establishes neither who spoke nor causation. Check the final sentence separately for invented lessons, progress, thanks, jokes or next steps. Flag suspect facts.
 
@@ -31,5 +31,5 @@ Preserve hopes, hedges and scope words (“only”, “first”, “most”, “
 
 - Give actors verbs (“The loader parses the file”). Start from familiar information and end on the new point.
 - Keep one idea per sentence. Split where a reader must reread. Use connectives only at real turns in logic.
-- Emphasise at most one sentence per paragraph. Prefer literal detail. Define necessary unfamiliar terms and acronyms. Cut unnecessary jargon.
+- Emphasise at most one sentence per paragraph. Prefer literal detail. Define essential unfamiliar terms and acronyms. Cut jargon.
 - Read aloud. If it sounds unlike this writer addressing this reader, return to their words.

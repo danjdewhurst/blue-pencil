@@ -261,7 +261,7 @@ Compare em dashes and equivalent double hyphens with the writer's rate. Only in 
 
 ### R6 Repeated openers
 
-Vary or merge consecutive “It's…” sentences.
+Vary or merge consecutive “It's…” sentences. Respect genuine rhetoric (“Keep these”).
 
 ### R7 Synonym cycling
 
