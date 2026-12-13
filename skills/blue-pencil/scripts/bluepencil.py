@@ -13,7 +13,9 @@ Three commands:
                    links) that the rewrite dropped or added.
 
 FILE can be "-" for standard input. Add --json for machine-readable output.
-In it, "em_dashes" and "em_dashes_per_1000" count every dash: an em dash, or
+For scan, --guide MODE GENRE appends the relevant skill rules ("none"
+skips the genre card). JSON scans return those rules in a guide field.
+In JSON, "em_dashes" and "em_dashes_per_1000" count every dash: an em dash, or
 a double hyphen used as one ("word--word").
 compare --context FILE names other source material, such as the brief or
 the notes for a draft, so that facts from it do not count as new.
@@ -2753,6 +2755,11 @@ def _read(path: str) -> str:
 
 _REFERENCES = Path(__file__).resolve().parent.parent / "references"
 _GUIDE_MODES = ("light", "rewrite", "strict", "draft", "review")
+_GENRE_ALIASES = {
+    "pr-reply": "chat", "issue-reply": "chat", "readme": "docs", "changelog": "release",
+    "newsletter": "social", "blog": "essay", "memo": "report",
+    "medical": "legal", "financial": "legal", "policy": "legal",
+}
 
 
 def _section(text: str, heading: str) -> str:
@@ -2766,28 +2773,37 @@ def _section(text: str, heading: str) -> str:
 
 
 def _guide(mode: str, genre: str) -> str:
-    """Return one genre card and just the reference sections for this mode."""
+    """Return the optional genre card and the reference sections for this mode."""
+    if mode == "proofread":
+        return ""
     if mode not in _GUIDE_MODES:
         raise InputError("choose a guide mode: " + ", ".join(_GUIDE_MODES))
-    genres = _read(_REFERENCES / "genres.md")
-    # The first word of each genre heading is its command-line key.
-    cards = {first.lower(): title for title, first in re.findall(r"^## ((\w+).*)$", genres, re.M)}
-    if genre not in cards:
-        raise InputError("choose a genre: " + ", ".join(cards))
-    card = _section(genres, "## " + cards[genre])
+    sections = []
+    if genre != "none":
+        genres = _read(_REFERENCES / "genres.md")
+        # The first word of each genre heading is its command-line key.
+        cards = {first.lower(): title for title, first in re.findall(r"^## ((\w+).*)$", genres, re.M)}
+        genre = _GENRE_ALIASES.get(genre, genre)
+        if genre not in cards:
+            raise InputError("choose a genre: " + ", ".join([*cards, "none"]))
+        sections.append(_section(genres, "## " + cards[genre]))
     if mode == "draft":
         voice = _read(_REFERENCES / "voice.md")
-        sections = [_section(voice, title) for title in
-                    ("## Drafting from notes", "## Making it specific without inventing", "## Sentence craft")]
+        sections.extend(_section(voice, title) for title in
+                        ("## Drafting from notes", "## Making it specific without inventing", "## Sentence craft"))
     else:
         patterns = _read(_REFERENCES / "patterns.md")
         if mode == "light":
-            sections = [_section(patterns, title) for title in ("## A Artefacts", "### W6", "## Keep these")]
+            sections.extend(_section(patterns, title) for title in ("## A Artefacts", "### W6", "## Keep these"))
         elif mode == "review":
-            sections = [patterns.strip()]
+            sections.append(patterns.strip())
         else:
-            sections = [patterns.replace(_section(patterns, "## Reviews"), "", 1).strip()]
-    return "\n\n".join([card] + sections)
+            # Start after the review instructions and include every pattern family.
+            start = re.search(r"^## A Artefacts$", patterns, re.M)
+            if not start:
+                raise InputError("missing reference section: ## A Artefacts")
+            sections.append(patterns[start.start():].strip())
+    return "\n\n".join(sections)
 
 
 def _fmt_metrics(m: dict, keys: list) -> list:
@@ -2893,7 +2909,7 @@ def main(argv=None) -> int:
     s.add_argument("--quotes", action="store_true", help="also scan block quotes")
     s.add_argument("--plain", action="store_true", help="the destination does not render markdown")
     s.add_argument("--guide", nargs=2, metavar=("MODE", "GENRE"), type=str.lower,
-                   help="include the relevant instructions, e.g. --guide light email")
+                   help="include the mode rules and genre card, e.g. --guide light email (none skips the card)")
     s.add_argument("--fail-on", choices=["artefacts", "patterns", "none"], default="none")
     p = sub.add_parser("profile", help="voice profile of one text")
     p.add_argument("file")

@@ -143,11 +143,15 @@ Clusters (3+ different patterns in one paragraph):
 | Command | What to look for |
 | --- | --- |
 | `scan FILE` | Artefacts such as leaked citations or unfilled placeholders, pattern IDs, clusters and rhythm notes. |
-| `scan FILE --guide MODE GENRE` | The same scan plus one genre card and the rules for that mode. For example, `scan input.md --guide light email` returns the email card, artefacts, filler and what to keep. |
+| `scan FILE --guide MODE GENRE` | The same scan plus the mode rules and an optional genre card. For example, `scan input.md --guide light email` returns the email card, artefacts, filler and what to keep. |
 | `compare SOURCE EDIT` | Changes to numbers, dates, names, quotes, code and links. Check for shifts in voice too, such as lost hedges or fewer contractions. |
 | `profile FILE` | Sentence lengths, contractions, pronouns, hedges and punctuation in a sample of the writer’s work. |
 
-See [the skill](./skills/blue-pencil/SKILL.md#check) for mode and genre names. For proofreading, use `scan FILE` alone. Add `--context BRIEF` to `compare` if the edit draws on a second source. All three commands accept `--json`. With `--guide`, the scan includes a `guide` string in the JSON.
+See [the skill](./skills/blue-pencil/SKILL.md#check) for mode and genre names. Use `chat` for PR replies and `pr` for descriptions. The `legal` card also covers medical, financial and policy text. If no card fits, use `none`, as in `scan speech.md --guide rewrite none`. For proofreading, use `scan FILE` alone. The `proofread` mode also returns the scan alone.
+
+All three commands accept `--json`. When a scan returns a guide, the JSON includes a `guide` string. A bad mode or genre, or a missing guide file, stops a guided scan with exit code 2. You can still run `scan FILE` without a guide.
+
+Add `--context BRIEF` to `compare` if the edit draws on a second source.
 
 <details>
 <summary>How to read negation warnings</summary>

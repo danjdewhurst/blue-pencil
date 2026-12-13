@@ -22,13 +22,13 @@ When a new fixture requires a skill-specific marker that its brief does not ment
 
 - **Give the reason, not just the rule.** Current models follow a rule better when they know why it exists and when it applies. Avoid emphasis words such as MUST and NEVER in capitals; a test rejects them in `SKILL.md`.
 - **Keep `SKILL.md` short.** Index each pattern family by its ID range. Put the rules in the references.
-- **Keep the guides in sync.** `scan --guide` uses the first word of each genre heading as its key. Keep those keys unique and list them in `SKILL.md`.
+- **Keep the guides in sync.** `scan --guide` uses the first word of each genre heading as its key. Keep those keys unique and list them in `SKILL.md`. Reserve `none` for mode rules without a genre card. Keep aliases distinct from card keys.
 - **Every pattern says when to leave it alone.** A pattern without false positives is rare.
 - **No invented facts in examples.** Examples in the references are written for this project. Do not paste examples from other projects or from Wikipedia.
 
 ## Adding or changing a pattern
 
-1. Add the entry to `patterns.md` with the next free ID in its family. IDs never change once released.
+1. Add the entry to `patterns.md` with the next free ID in its family. IDs never change once released. Match the heading to the scanner rule name when one exists.
 2. Extend the family range in the pattern index in `SKILL.md`.
 3. If a script can find it reliably, add a rule to `bluepencil.py` and a sample sentence to `SAMPLES` in `tests/test_scan.py`. Prefer multi-word phrases; single words are usually fine on their own.
 4. Run `python3 scripts/calibrate.py`. If the new rule fires more than a few times on the human corpus, tighten it or leave it to judgement.

@@ -380,6 +380,17 @@ class TestSkill(unittest.TestCase):
                 continue
             self.assertTrue((SKILL / "references" / name).exists() or (SKILL / name).exists(), name)
 
+    def test_skill_discovery_and_reference_paths(self):
+        description = frontmatter(SKILL_MD)["description"].lower()
+        for trigger in ("copy edit", "de-ai", "slop", "chatgpt", "detector", "proofreading", "drafts"):
+            self.assertIn(trigger, description)
+        self.assertIn("scripts and references beside this file only", SKILL_MD)
+        self.assertIn("PR replies use chat, descriptions pr", SKILL_MD)
+        self.assertIn("Medical, financial and policy use legal", SKILL_MD)
+        self.assertIn("Unmatched: none", SKILL_MD)
+        self.assertIn("Light: A, W6, Keep these", SKILL_MD)
+        self.assertIn("Draft: voice instead", SKILL_MD)
+
     def test_mode_references(self):
         modes = SKILL_MD.split("## Choose the lightest sufficient mode\n", 1)[1].split("\n## ", 1)[0]
         self.assertEqual(re.findall(r"^- \*\*(.+?)\*\*", modes, re.MULTILINE),
@@ -388,15 +399,21 @@ class TestSkill(unittest.TestCase):
         voice = (refs / "voice.md").read_text(encoding="utf-8")
         genres = (refs / "genres.md").read_text(encoding="utf-8")
         cards = genres.strip().split("\n## ")[1:]
-        keys = [card.split()[0].rstrip(",").lower() for card in cards]
+        keys = re.findall(r"^## (\w+)", genres.lower(), re.MULTILINE)
         self.assertEqual(len(cards), 14)
+        self.assertEqual(len(keys), len(cards))
         self.assertEqual(len(keys), len(set(keys)))
-        self.assertIn("- GENRE: " + ", ".join(keys), SKILL_MD.splitlines())
+        self.assertTrue(set(keys).isdisjoint({"none", *bp._GENRE_ALIASES}))
+        self.assertIn("- GENRE: " + ", ".join(keys + ["none"]), SKILL_MD.splitlines())
         self.assertIn("- MODE: " + ", ".join(bp._GUIDE_MODES), SKILL_MD.splitlines())
         draft_sections = voice[voice.index("## Drafting from notes"):].strip()
-        for key, card in zip(keys, cards):
-            with self.subTest(genre=key):
-                self.assertEqual(bp._guide("draft", key), "## " + card.strip() + "\n\n" + draft_sections)
+        for mode in bp._GUIDE_MODES:
+            rules = bp._guide(mode, "none")
+            self.assertNotIn("## Email", rules)
+            for key, card in zip(keys, cards):
+                with self.subTest(mode=mode, genre=key):
+                    self.assertEqual(bp._guide(mode, key), "## " + card.strip() + "\n\n" + rules)
+        self.assertEqual(bp._guide("draft", "none"), draft_sections)
 
         self.assertIn("## Matching a writer's voice", voice.splitlines())
         self.assertIn("`references/voice.md`", SKILL_MD)
@@ -409,9 +426,9 @@ class TestSkill(unittest.TestCase):
                          [i for i in CATALOGUE_IDS if i.startswith("A")] + ["W6"])
         self.assertTrue(bp._guide("review", "email").endswith(CATALOGUE.strip()))
         for mode in ("rewrite", "strict"):
-            guide = bp._guide(mode, "email")
+            guide = bp._guide(mode, "none")
             self.assertNotIn("## Reviews", guide)
-            self.assertTrue(guide.endswith(CATALOGUE[CATALOGUE.index("## A Artefacts"):].strip()), mode)
+            self.assertEqual(guide, CATALOGUE[CATALOGUE.index("## A Artefacts"):].strip(), mode)
         self.assertIn("## Reviews", CATALOGUE.splitlines())
 
     def test_no_emphasis_words(self):
@@ -971,8 +988,7 @@ class TestCatalogue(unittest.TestCase):
         headings = dict(re.findall(r"^### ([A-Z]\d+) (.+)$", CATALOGUE, re.MULTILINE))
         for rule in bp.ARTEFACT_RULES + bp.PATTERN_RULES:
             with self.subTest(rule=rule.id):
-                words = set(rule.name.lower().split()) - {"a", "or", "and", "the", "from", "as", "of"}
-                self.assertTrue(words & set(headings[rule.id].lower().replace(",", "").split()), (rule.name, headings[rule.id]))
+                self.assertEqual(rule.name.lower(), headings[rule.id].lower())
 
     def test_v4_lists_every_drift_metric(self):
         # V4 tells the agent which compare metrics flag, and in which
