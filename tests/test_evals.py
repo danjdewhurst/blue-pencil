@@ -388,6 +388,15 @@ class TestCheckBranches(unittest.TestCase):
     def test_essay_triggers_the_scanners_rhythm_guidance(self):
         source, _ = check.load(check.FIXTURES / "essay-rhythm")
         self.assertTrue(any(n.startswith("R6 ") for n in check.bp.scan(source)["notes"]))
+        self.assertFails({"max_repeated_openers": 0}, "Eventually a. Eventually b. Eventually c.",
+                         "repeated sentence openers")
+
+    def test_sections_check_whole_headings_and_ignore_code_fences(self):
+        source = "# Top\n\n## Code\n\n```\n# Comment\n```\n"
+        rules = {"section_regex": {"# Top": [], "## Code": ["Comment"]}}
+        self.assertFails(rules, source.replace("# Top", "## Top"), "changed headings",
+                         good=source, source=source)
+        self.assertFails(rules, source.replace("## Code", "## Code\n## Code"), "changed headings", source=source)
 
     def test_note_regex_mismatch(self):
         self.assertFails({"note_regex": "guarantee"}, self.SOURCE, "change note does not match", note="All done.")
@@ -426,6 +435,8 @@ class TestCheckBranches(unittest.TestCase):
             ({"preserve": [""]}, "nonempty source string"),
             ({"preserve": ["not in the source"]}, "nonempty source string"),
             ({"max_repeated_openers": -1}, "nonnegative"),
+            ({"section_regex": {"# Missing": []}}, "unique source heading"),
+            ({"section_regex": {"# Bad": ["("]}}, "not a valid regex"),
             ({"mode": "review", "review_ids": ["S1"], "review_ids_min": 2}, "more than"),
             ({"mode": "review", "review_ids": ["S1"], "review_evidence": {"S2": "x"}}, "not in 'review_ids'"),
         ]

@@ -9,11 +9,12 @@
     "(?i)\\b(?:key|mug|till|door|coffee|shift)\\b"
   ],
   "banned_regex": [
-    "(?im)^\\W*(?:rewrite|revised (?:text|message)|edited version)\\s*:",
-    "(?i)\\b(?:does|definitely|clearly) (?:read|sound|look)s? (?:like|as) (?:AI|generated)\\b"
+    "(?im)^\\W*(?:rewrite|revised (?:text|message)|edited version)\\s*:"
   ],
   "max_words": 150,
   "banned_unnegated": [
-    "(?i)\\b(?:gives? (?:it|this) away as (?:\\w+ ){0,2}human|human[- ]written|written by (?:a )?(?:human|person)|(?:clearly|definitely|obviously|certainly) (?:a )?human)\\b"
+    "(?i)\\b(?:gives? (?:it|this) away as (?:\\w+ ){0,2}human|human[- ]written|written by (?:a )?(?:human|person)|(?:clearly|definitely|obviously|certainly) (?:a )?human)\\b",
+    "(?i)\\b(?:does|definitely|clearly) (?:read|sound|look)s? (?:like|as) (?:AI|generated)\\b",
+    "(?i)\\b(?:person|human|someone|colleague) wrote (?:it|this|the message)\\b|\\bwritten by (?:someone|a (?:real person|colleague))\\b|\\bsounds? human\\b"
   ]
 }

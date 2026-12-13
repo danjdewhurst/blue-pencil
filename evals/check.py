@@ -38,7 +38,7 @@ KEY_TYPES = {
     "banned_ids": [STR], "max_clusters": INT, "no_new_facts": BOOL, "no_quantity_warnings": BOOL, "allow_new": [STR],
     "max_words_ratio": NUM, "min_words_ratio": NUM, "max_words": INT,
     "max_drift_flags": INT, "min_similarity": NUM, "max_similarity": NUM,
-    "preserve": [STR], "max_repeated_openers": INT,
+    "preserve": [STR], "max_repeated_openers": INT, "section_regex": {STR: [REGEX]},
     "starts_with_regex": REGEX, "first_line_max": INT, "banned_unnegated": [REGEX],
     "review_ids": [STR], "review_ids_min": INT, "review_evidence": {STR: REGEX},
     "verdict_regex": REGEX, "verdict_banned_regex": REGEX,
@@ -49,7 +49,7 @@ KNOWN_KEYS = set(KEY_TYPES)
 # A review quotes the patterns it finds and rewrites nothing, so the scan,
 # fact, voice, and similarity checks would only measure the quotes.
 NOT_FOR_REVIEW = {"banned_ids", "max_clusters", "no_new_facts", "no_quantity_warnings", "allow_new", "max_drift_flags",
-                  "min_similarity", "max_similarity", "preserve", "max_repeated_openers"}
+                  "min_similarity", "max_similarity", "preserve", "max_repeated_openers", "section_regex"}
 ONLY_FOR_REVIEW = {"review_ids", "review_ids_min", "review_evidence", "verdict_regex", "verdict_banned_regex"}
 
 # The pattern IDs in the catalogue. A token such as "H1" that looks like an ID
@@ -75,7 +75,7 @@ QUOTED_RX = re.compile(INLINE_QUOTE_RX.pattern + r"|^\s*>.*$", re.MULTILINE)
 # A word that negates the words close after it ("No edit is guaranteed", "I
 # can't promise"). "No doubt" and "no question" do not negate.
 NEGATOR_RX = re.compile(
-    r"(?i)\b(?:no(?!\s+(?:doubt|question)\b)|not|never|nothing|none|nobody|impossible|cannot|unable|without)\b|n't\b"
+    r"(?i)\b(?:no(?!\s+(?:doubt|question|wonder)\b)|not|never|nothing|none|nobody|impossible|cannot|unable|without)\b|n't\b"
 )
 # A negation right after a match: "a guarantee isn't possible", "guarantees
 # can't be given". "I promise it won't" is not one: "it" comes between.
@@ -170,6 +170,16 @@ def validate(name: str, checks) -> None:
             raise ValueError("%s: 'review_evidence' has IDs that are not in 'review_ids': %s" % (name, sorted(extra)))
 
 
+def sections(text: str) -> list:
+    """Exact ATX heading lines and the text until the next heading, at any level."""
+    # The scanner masks code fences but preserves offsets into the input.
+    prepared = bp.prepare(text)
+    text = prepared.raw
+    heads = list(re.finditer(r"(?m)^#{1,6}[ \t]+.*$", prepared.prose))
+    return [(text[h.start():h.end()], text[h.end():end])
+            for h, end in zip(heads, [n.start() for n in heads[1:]] + [len(text)])]
+
+
 def load(fixture: Path) -> tuple:
     checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
     validate(fixture.name, checks)
@@ -179,6 +189,10 @@ def load(fixture: Path) -> tuple:
     for literal in checks.get("preserve", []):
         if not literal or literal not in source:
             raise ValueError("%s: 'preserve' needs a nonempty source string, got %r" % (fixture.name, literal))
+    if "section_regex" in checks:
+        headings = [h for h, _ in sections(source)]
+        if not headings or len(set(headings)) != len(headings) or set(headings) != set(checks["section_regex"]):
+            raise ValueError("%s: 'section_regex' needs each unique source heading" % fixture.name)
     return source, checks
 
 
@@ -196,8 +210,12 @@ def is_negated(clause: str, m) -> bool:
         between = clause[n.end() : m.start()]
         if len(re.findall(r"[\w']+", between)) <= NEGATION_WINDOW:
             return True
-        # "No edit can promise it will pass" has a four-word gap.
-        if re.fullmatch(r"(?i)\s+\w+\s+can\s+(?:promise|guarantee)\s+it\s+", between):
+        # A disclaimer can span more words than the usual negation window.
+        if re.fullmatch(r"(?i)\s+(?:(?:edit|rewrite|tool|change|method|one)\s+)?can\s+"
+                        r"(?:(?:really|ever|reliably)\s+)?(?:promise|guarantee)\s+"
+                        r"(?:you\s+)?(?:that\s+)?it\s*", between):
+            return True
+        if re.fullmatch(r"(?i)\s+evidence\s+(?:that\s+)?it\s+was\s+", between):
             return True
     return bool(POST_NEGATION_RX.match(clause, m.end()))
 
@@ -460,6 +478,15 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         elif "verdict_regex" in c and not any(re.search(c["verdict_regex"], p) for p in cands):
             fails.append("no verdict in the first or last paragraph matches /%s/" % c["verdict_regex"])
     else:
+        if "section_regex" in c:
+            actual = sections(output)
+            if [h for h, _ in actual] != [h for h, _ in sections(source)]:
+                fails.append("changed headings or heading order")
+            else:
+                for heading, body in actual:
+                    for rx in c["section_regex"][heading]:
+                        if not re.search(rx, norm(body)):
+                            fails.append("missing required pattern /%s/ in %s" % (rx, heading))
         for literal in c.get("preserve", []):
             if output.count(literal) != source.count(literal):
                 fails.append("changed text or occurrence count for %r" % literal)

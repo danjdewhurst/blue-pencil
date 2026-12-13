@@ -41,13 +41,31 @@ class TestCompare(unittest.TestCase):
         self.assertIn("40%", res["added"]["numbers"])
         self.assertIn("Acme Corp", res["added"]["names"])
 
-    def test_table_cell_openers_and_list_numbers(self):
+    def test_table_cell_openers(self):
         table = "| Starting point | First record | Neither may exist |\n| Effect on file | Append to it |"
         self.assertNotIn("names", bp.compare("", table)["added"])
         named = "| Sent by Sarah | Priya | CSV only |"
         self.assertEqual(bp.compare("", named)["added"]["names"], ["CSV", "Priya", "Sarah"])
+        self.assertEqual(bp.compare("", "| Owner | Sarah approved |")["added"]["names"], ["Sarah"])
+        self.assertChange("| Export | Priya reviews it |", "| Export | Marcus reviews it |",
+                          "names", ["Priya"], ["Marcus"])
+        self.assertIn("Dropbox", bp.compare("", "| Dropbox sync and 5 GB |")["added"]["names"])
+
+    def test_step_numbers(self):
         steps = "1. Write 100 records.\n2. Save the cursor."
         self.assertEqual(bp.compare("", steps)["added"]["numbers"], ["100"])
+        for gap in ("\n\n", "\n   in order.\n", "\n   - Check the ID.\n", "\n\n    ```sh\n    echo ok\n    ```\n\n"):
+            with self.subTest(gap=gap):
+                loose = steps.replace("\n", gap)
+                for source, edited in ((steps, loose), (loose, steps)):
+                    result = bp.compare(source, edited)
+                    self.assertNotIn("numbers", result["added"])
+                    self.assertNotIn("numbers", result["missing"])
+        self.assertNotIn("numbers", bp.compare("", "1) `test`\n2) `check`")["added"])
+        self.assertChange("401. Denied.\n403. Forbidden.", "401. Denied.\n404. Missing.",
+                          "numbers", ["403"], ["404"])
+        self.assertChange("14. Notify us.\n15. Pay.", "14. Notify us.\n16. Pay.", "numbers", ["15"], ["16"])
+        self.assertChange(steps, steps.replace("100", "2"), "numbers", ["100"], ["2"])
         self.assertIn("42", bp.compare("", "42. That's the total.")["added"]["numbers"])
         self.assertIn("2026", bp.compare("", "2026. We moved.")["added"]["numbers"])
 

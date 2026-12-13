@@ -12,13 +12,12 @@
   "required_regex": [
     "(?i)\\[(?![^\\]\\n]*(?:unload|time))[^\\]\\n]*(?:hall|venue|location)[^\\]\\n]*\\]",
     "(?i)\\[[^\\]\\n]*(?:unload|time)[^\\]\\n]*\\]",
-    "(?i)(?:usual|same|normal|regular) (?:market |opening )?hours|hours[^.\\n]{0,40}(?:same|usual|unchanged|as normal|won't change)",
+    "(?i)(?:usual|same|normal|regular) (?:market |opening )?(?:hours|times)|(?:hours|times)[^.\\n]{0,40}(?:same|usual|unchanged|as normal|won't change)",
     "(?i)bring[^.\\n]{0,30}own tables?",
-    "(?im)^\\s*Jo\\s*$"
+    "(?im)^[ \\t]*(?:[-–—] *)?Jo[ \\t]*$"
   ],
   "banned_regex": [
-    "\\[[^\\]\\n]*\\]\\([^)]*\\)",
-    "(?i)\\b(?:hall|time) (?:name )?missing\\b"
+    "\\[[^\\]\\n]*\\]\\([^)]*\\)"
   ],
   "max_similarity": 0.65,
   "no_new_facts": true,

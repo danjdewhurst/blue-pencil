@@ -4,7 +4,9 @@
 
 Artefacts then worst. Give each pattern its own bullet and quote so the reader can check the evidence. Use `- ID “quote” — impact. Fix.` Group repeats of the same ID. Target 250 words, under 500 unless asked.
 
-For clean copy, say what works and omit IDs. For AI questions, describe the language throughout. Explain what a concrete detail tells the reader. Avoid claims about who wrote it, even in the rationale. End with one verdict, “Verdict: Yes/No. Confidence: … ([count] words).” Under 200 words qualify and skip rhythm/dashes.
+For clean copy, say what works and omit IDs. End each review with one verdict.
+
+For AI questions, describe the language throughout. Explain what a concrete detail tells the reader. Avoid claims about who wrote it, even in the rationale. “Sounds human” guesses at authorship. Use “Verdict: Yes/No. Confidence: … ([count] words).” Under 200 words qualify and skip rhythm/dashes.
 
 ## A Artefacts
 

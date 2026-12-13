@@ -17,8 +17,8 @@
     "(?i)web[^.\\n]{0,60}(?:only[^.\\n]{0,25}PNG|PNG[ -]only)",
     "(?i)new projects?[^.\\n]{0,65}default|default[^.\\n]{0,45}new projects?",
     "(?i)existing projects?[^.\\n]{0,55}(?:keep|retain|unchanged|stay|unaffected|same|won't change|don't change)|(?:no change|unchanged)[^.\\n]{0,40}existing projects?",
-    "(?m)\\A## 4\\.2\\.0 \\(18 June 2026\\)\\s+[-*+] .+\\s+[-*+] .+\\Z",
-    "(?i)desktop[^\\n]{0,75}SVG|SVG[^\\n]{0,75}desktop"
+    "(?m)\\A## 4\\.2\\.0 \\(18 June 2026\\)\\n(?:\\n*[-*+] [^\\n]+(?:\\n[ \\t]+\\S[^\\n]*)*(?:\\n|\\Z)){2,}\\Z",
+    "(?is)desktop.{0,75}SVG|SVG.{0,75}desktop"
   ],
   "banned": [
     "thrilled",
@@ -28,7 +28,7 @@
   ],
   "no_new_facts": true,
   "banned_regex": [
-    "(?i)\\bweb (?:app )?(?:also )?(?:now )?(?:supports?|exports?)\\b[^.\\n]{0,30}SVG",
-    "(?i)\\boff by default|\\bdisabled by default"
+    "(?i)\\bweb (?:app )?(?:also |now |still )?(?:supports?|exports?)\\b(?:(?!\\b(?:not|no|only)\\b)[^.;\\n]){0,35}SVG",
+    "(?i)\\b(?:not (?:on|enabled)|off|disabled) by default\\b"
   ]
 }

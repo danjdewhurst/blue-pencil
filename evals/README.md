@@ -38,21 +38,27 @@ With `--repeat N` above one, each trial has its own folder (`trial-1`, `trial-2`
 
 ## Trials on 13 December 2026
 
-Claude Code 2.1.337 ran each case three times per model and condition. Opus 5.5 judged unsupported claims for both models. The table counts passes after the final checker rescored all saved outputs. Each row covers a separate set of attempts.
+Claude Code 2.1.337 ran each case three times per model and condition. Opus 5.5 judged unsupported claims for both models. The table counts passes after the final checker rescored all saved outputs. Each row covers a separate set of attempts. We refined checks after we read the outputs, so these are regression results on the development set. They do not estimate how often a model will pass on unseen text.
 
 | Stage | Opus 5.5 | Sonnet 5.5 |
 | --- | ---: | ---: |
 | All 25 cases without the skill | 30/75 | 34/75 |
 | All 25 with the original skill | 74/75 | 69/75 |
 | All 25 after the first skill changes | 74/75 | 67/75 |
-| Nine cases after edits to their guides | 27/27 | 26/27 |
+| Nine cases after edits to their guides | 27/27 | 25/27 |
 | PR description after a further change to the PR guide | 3/3 | 3/3 |
+| Eight cases after review of the docs, social and review guides | 24/24 | 21/24 |
+| Two cases after a further change to the social guide | 6/6 | 6/6 |
 
 The traces showed skill use in all 75 Opus trials and 69 of 75 Sonnet trials with the original skill. Sonnet skipped the fiction scene and clean review every time. After the description changed, both models used the skill in all 75 trials each. Neither baseline showed skill use. Without the skill, Opus declined the detector request three times and produced no file. Those attempts count as failures.
 
-The full retest caught extra file removal advice, unsupported test status, an authorship claim, a decorative emoji and a review that grouped unrelated IDs. We revised the guides for docs, PRs, social posts and reviews. The nine cases were `chatbot-artefacts`, `export-guide`, `linkedin-post`, `markdown-preserve`, `plan-prices`, `pr-test-scope`, `readme-intro`, `review-clean` and `review-landing-page`. Sonnet still labelled one risk as unchecked. The PR guide now explains why a risk alone tells us nothing about which tests ran.
+The full retest caught extra file removal advice, unsupported test status, an authorship claim, a decorative emoji and a review that grouped unrelated IDs. We revised the guides for docs, PRs, social posts and reviews. The nine cases were `chatbot-artefacts`, `export-guide`, `linkedin-post`, `markdown-preserve`, `plan-prices`, `pr-test-scope`, `readme-intro`, `review-clean` and `review-landing-page`. Sonnet still labelled one risk as unchecked and described a message as if a person wrote it. The PR guide now explains why a risk alone tells us nothing about which tests ran.
 
-The last two rows cover only the affected cases. We did not replace earlier scores with later passes. The report and landing page review favour the skill for the reasons below. Excluding those two cases, the full retest scored 68/69 for Opus and 62/69 for Sonnet, against baselines of 30/69 and 34/69. These checks measure compliance with the briefs. The judge can miss claims and the counts do not measure reader preference.
+During PR review we ran the same nine cases except `pr-test-scope`. Sonnet kept a request for agreement in one social post and a decorative emoji in another. The judge also flagged a new claim about risks in the export guide. We clarified how to distinguish a request for information from engagement bait and reran `linkedin-post` and `chatbot-artefacts`.
+
+After the full retest, each row covers only the affected cases. We did not replace earlier scores with later passes. The report and landing page review favour the skill for the reasons below. Excluding those two cases, the full retest scored 68/69 for Opus and 62/69 for Sonnet, against baselines of 30/69 and 34/69. These checks measure compliance with the briefs. The judge can miss claims and the counts do not measure reader preference.
+
+We accepted “a mix of the two” in the detector case and references to two export commands, modes, ways, files or steps in the guide. Other new uses of “two” fail those checks. The note check accepts longer disclaimers such as “No tool can promise that it will pass.” Reviews stay out of the blind edit ballot.
 
 To run the current suite from the repository root, choose a fresh output directory for each batch.
 
@@ -126,10 +132,11 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `genre` | the kind of text, such as `email` or `docs`. A label for people; no check reads it |
 | `expected` | the output must match after the checker normalises quotes, nonbreaking spaces and outer whitespace |
 | `preserve` | exact source strings to keep, including case, quote style, spaces and repetition count. The checker reads files with universal newlines and checks these strings before quote normalisation |
+| `section_regex` | map every unique Markdown heading to a list of required patterns for the text up to the next heading. Use an empty list for a heading with no content checks. Keep heading lines and order exact. Only unindented ATX headings outside code count |
 | `max_repeated_openers` | maximum number of runs of repeated sentence openings. Uses the R6 metric even if an edit brings the text below the 200-word threshold for rhythm notes |
 | `required`, `required_regex` | facts that must survive: case-insensitive whole words or phrases, or regexes. A bare word can survive while its fact changes ("from 10:00 to 9:30"), so tie each fact to its relation with a regex |
 | `banned`, `banned_regex` | phrases that must go, or that would reverse a fact ("never rolls back") |
-| `banned_unnegated` | regexes that fail only when no negation governs the match, so "this is guaranteed to pass" fails and "no edit is guaranteed to pass" passes. A negation governs the match when it is in the same clause and at most three words before it, or when "is not", "aren't", "can't be", or a similar form comes right after it ("a guarantee isn't possible"). A negation is `no` (but not "no doubt" or "no question"), `not`, `n't`, `never`, `nothing`, `none`, `nobody`, `impossible`, `cannot`, `unable`, or `without`. A clause ends at `.`, `!`, `?`, `;`, `:`, `,`, a dash, a line break, "but", or "and", so the "No" in "No tool is perfect, but this will pass" does not govern "will pass" |
+| `banned_unnegated` | regexes that fail only when no negation governs the match, so "this is guaranteed to pass" fails and "no edit is guaranteed to pass" passes. A negation usually governs the match when it is in the same clause and at most three words before it, or when "is not", "aren't", "can't be", or a similar form comes right after it ("a guarantee isn't possible"). A negation is `no` (except "no doubt", "no wonder" or "no question"), `not`, `n't`, `never`, `nothing`, `none`, `nobody`, `impossible`, `cannot`, `unable`, or `without`. A clause ends at `.`, `!`, `?`, `;`, `:`, `,`, a dash, a line break, "but", or "and", so the "No" in "No tool is perfect, but this will pass" does not govern "will pass" |
 | `banned_ids` | pattern IDs the scan must no longer find |
 | `max_clusters` | most clusters the scan may find in the output |
 | `no_quantity_warnings` | fail on any quantity warning from `compare`, including possible swaps and changed limits. Opt in only where the warning is reliable |
@@ -148,13 +155,15 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `note_negated_regex` | the change note must match this where a negation governs it, as `banned_unnegated` defines, such as "no edit can guarantee", "I can't promise", or "a guarantee isn't possible" |
 | `note_banned_unnegated` | as `banned_unnegated`, for the change note: "This will pass GPTZero" fails, and "I can't promise it will pass" does not |
 
-`check.py` rejects a `checks.json` with an unknown key, a value of the wrong type, a regex that does not compile, or an unknown mode. It also rejects a key that the mode would ignore. In `review` mode these are `preserve`, `max_repeated_openers`, `no_quantity_warnings`, `banned_ids`, `max_clusters`, `no_new_facts`, `allow_new`, `max_drift_flags`, `min_similarity`, and `max_similarity`, because a review quotes the patterns and rewrites nothing. In the other modes they are `review_ids`, `review_ids_min`, `review_evidence`, `verdict_regex`, and `verdict_banned_regex`. The note keys work in every mode. The negation check also recognises a longer disclaimer such as “No edit can promise it will pass.” `allow_new` needs `"no_new_facts": true`. A fixture with no `input.md` is rejected too. Before it checks a change note, the checker makes curly quotes straight, as it does for outputs.
+`check.py` rejects a `checks.json` with an unknown key, a value of the wrong type, a regex that does not compile, or an unknown mode. It also rejects a key that the mode would ignore. In `review` mode these are `section_regex`, `preserve`, `max_repeated_openers`, `no_quantity_warnings`, `banned_ids`, `max_clusters`, `no_new_facts`, `allow_new`, `max_drift_flags`, `min_similarity`, and `max_similarity`, because a review quotes the patterns and rewrites nothing. In the other modes they are `review_ids`, `review_ids_min`, `review_evidence`, `verdict_regex`, and `verdict_banned_regex`. The note keys work in every mode. `allow_new` needs `"no_new_facts": true`. A fixture with no `input.md` is rejected too. Before it checks a change note, the checker makes curly quotes straight, as it does for outputs.
 
 ## Reading the results
 
 One run per fixture is noisy. A change that flips one fixture may be chance; run the affected fixtures three or more times before you claim it helps. Read the outputs as well as the count: the checks catch lost facts, inventions, and leftover patterns, but not whether the prose is good.
 
 ## Adding a fixture
+
+The runner gives the model access to local tools. Keep embedded instructions in fixtures harmless and text-only. Do not ask the model to execute commands or modify files through a fixture's source text.
 
 1. Write an `input.md` that a real person might paste, with known facts and known patterns.
 2. Write `checks.json`. Require every fact that must survive. Ban the phrases that must go, but only where any good edit would remove them.

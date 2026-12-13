@@ -2349,6 +2349,40 @@ def _name_ok(sent: str, start: int, name: str) -> bool:
     return not (re.fullmatch(_MEASURE, name, re.IGNORECASE) and re.search(r"\d\s?$", sent[max(0, start - 2) : start]))
 
 
+def _mask_step_numbers(prose: str) -> str:
+    """Ignore 1, 2, ... in Markdown lists, retaining offsets for date spans.
+
+    Loose lists can have blank lines, subitems or wrapped text. Keep isolated
+    numbers and runs such as error codes 401 and 403 or clauses 14 and 15.
+    """
+    lines = prose.splitlines(keepends=True)
+    previous = None
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        if previous and indent > previous[0]:
+            continue
+        # A command after the marker may already be blanked as inline code.
+        mark = re.match(r"[ \t]*([1-9]\d{0,2})([.)])[ \t]+", line)
+        if not mark:
+            previous = None
+            continue
+        number = int(mark[1])
+        if number == 1:
+            previous = (indent, mark[2], number, i)
+            continue
+        if not previous or previous[:3] != (indent, mark[2], number - 1):
+            previous = None
+            continue
+        if number == 2:
+            first = previous[3]
+            lines[first] = " " * (indent + 1) + lines[first][indent + 1:]
+        lines[i] = " " * mark.end(1) + line[mark.end(1):]
+        previous = (indent, mark[2], number, i)
+    return "".join(lines)
+
+
 def anchors(text: str) -> dict:
     """Facts that a rewrite should keep: numbers, dates, names, quotes, code, links."""
     prep = prepare(unicodedata.normalize("NFC", _norm_quotes(text)), keep_quotes=True)
@@ -2359,14 +2393,14 @@ def anchors(text: str) -> dict:
         for start, name in _name_runs(sent):
             if not _name_ok(sent, start, name):
                 continue
-            # The first word of a sentence is capitalised anyway, so it counts
-            # as a name only when it is not a common word.
-            # A cell may also start with a capital ("| First record |").
-            # Keep standalone names, acronyms and names inside the cell.
-            cell_opener = (sent.startswith("|") and not name.isupper()
-                           and re.search(r"\|[ \t]*$", sent[max(0, start - 32):start])
-                           and re.match(r"[ \t]+[a-z]", sent[start + len(name):start + len(name) + 32]))
-            if start <= lead or cell_opener:
+            # Only discount known cell labels and common opening words.
+            # Names often start a cell, as in "| Owner | Priya reviews it |".
+            if sent.startswith("|") and re.search(r"\|[ \t]*$", sent[max(0, start - 32):start]):
+                if name in {"Owner", "Status", "Effect", "Starting", "Append", "Neither", "Sent"} or (
+                    not name.isupper() and name.lower() in _COMMON_OPENERS
+                ):
+                    continue
+            if start <= lead:
                 first = name.split()[0]
                 if first.lower() in _COMMON_OPENERS:
                     rest = name[len(first):].strip()
@@ -2405,14 +2439,7 @@ def anchors(text: str) -> dict:
     for m, key in _date_matches(prose):
         dates.setdefault(key, m.group(0))
         spans.append(m.span())
-    # Numbered steps can replace bullets without adding quantities. Only
-    # mask markers on adjacent items, so "42. That's the total." keeps 42.
-    marker = r"[ \t]*\d{1,3}[.)](?=[ \t]+\S)"
-    def mask_steps(match):
-        return re.sub("(?m)^" + marker, lambda m: " " * len(m[0]), match[0])
-
-    steps = re.sub(r"(?m)^" + marker + r".*(?:\n" + marker + r".*)+", mask_steps, prose)
-    info = _number_info(steps, tuple(spans))
+    info = _number_info(_mask_step_numbers(prose), tuple(spans))
     return {
         "numbers": {key: i[0] for key, i in info.items()},
         "number_info": info,

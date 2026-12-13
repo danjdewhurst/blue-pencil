@@ -16,7 +16,7 @@ Imperative subject (~50 characters, max 72). Body explains why. Keep paths and c
 
 Present tense, instructional “you”. Preserve identifiers, flags, paths, errors, code, terms, structure and explicit failure guarantees. Systems can act. Cut hype, needless history, duplicate overviews and redundant bullet labels.
 
-Check each mode separately. Preserve “may” and the conditions for failure. If the source mentions a risk for one mode, leave the other mode's safety open. Omit inferred guarantees, exceptions and recovery steps, even if you flag them in a change note.
+Check each product mode separately. Preserve “may” and the conditions for failure. If the source mentions a risk for one mode, leave the other mode's safety open. Omit inferred guarantees, exceptions and recovery steps, even if you flag them in a change note.
 
 ## PR descriptions
 
@@ -38,7 +38,7 @@ Support one punchy promise. Mark missing proof. Keep “you”. Cut hype, audien
 
 ## Social posts and newsletters
 
-One story or claim. Short paragraphs. Invent no chronology or judgements about how easy a change was. Keep hashtags and one genuine question if present. Keep habitual emoji when samples support them. In Strict, cut decorative reactions. Cut bait without replacement. Avoid staged fragments and stacks.
+One story or claim. Short paragraphs. Invent no chronology or judgements about how easy a change was. Keep hashtags and genuine requests for information. Cut requests for agreement without replacement. Preserve the writer’s emoji in light edits. When removing a template, cut decorative reactions unless they reflect a known habit. Avoid staged fragments and stacks.
 
 ## Essay, blog or opinion
 
