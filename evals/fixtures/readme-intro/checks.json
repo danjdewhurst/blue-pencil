@@ -13,7 +13,7 @@
     "(?i)PostgreSQL 13\\+|PostgreSQL 13 (?:or|and) (?:later|newer|above)",
     "(?i)SQLite 3\\.35\\+|SQLite 3\\.35 (?:or|and) (?:later|newer|above)",
     "(?i)\\b(?:appl\\w*|runs?|ran|execut\\w*)\\b(?:[^.\\n]|\\.(?=\\w)){0,40}(?:\\bin\\s+(?:\\w+\\s+)?(?:order|sequence)\\b|\\bsequentially\\b|\\bsorted\\s+by\\s+(?:file\\s*)?name\\b)",
-    "(?i)(?:\\b(?:never|not|no)\\b|n't)[^.\\n]{0,30}\\bhalf[- ](?:migrated|applied|done)\\b"
+    "(?i)(?:\\b(?:never|cannot|at no point|under no circumstances)\\b|can't)[^.\\n]{0,30}\\bhalf[- ](?:migrated|applied|done)\\b"
   ],
   "banned": [
     "blazing-fast",

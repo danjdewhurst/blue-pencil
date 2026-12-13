@@ -1,10 +1,10 @@
 # Genres
 
-Apply the matching card before general patterns. Respect the edit mode.
+Genre exemptions override general patterns. Mode limits and the cluster rule still apply.
 
 ## Email
 
-Lead with the decision, request or date. Use first person, contractions, short paragraphs and one clear ask. Keep warmth, appropriate formality, greetings and sign-offs. Cut stock outreach, excessive deference and premature thanks. End on the real ask or last fact. Never invent replacement pleasantries. Check for visible Markdown.
+Lead with the decision, request or date. Use first person, contractions, short paragraphs and one clear ask. Keep warmth, appropriate formality, greetings and sign-offs. Watch for stock openers (“I hope this email finds you well”), excessive deference and premature thanks. End on the real ask or last fact. Never invent replacement pleasantries. Check for visible Markdown.
 
 ## Chat and thread replies
 
@@ -16,7 +16,7 @@ Name the change in a compressed imperative subject (about 50 characters, maximum
 
 ## Docs, READMEs and code comments
 
-Describe current behaviour in present tense. Use “you” for instructions. Preserve identifiers, flags, paths and error messages exactly. Keep guarantees explicit about what happens or never happens, especially on failure. Keep reference structure, code blocks, precise technical terms and systems as actors. Cut change history, hype, mood claims and sentences that repeat headings or code.
+Describe current behaviour in present tense. Use “you” for instructions. Preserve identifiers, flags, paths and error messages exactly. Keep guarantees explicit about what happens or never happens, especially on failure. Keep reference structure, code blocks, precise technical terms and systems as actors. Recast “now supports” as “supports”. Preserve real history. Watch for hype, mood claims and echoes of headings or code.
 
 ## Pull request descriptions
 
@@ -32,7 +32,7 @@ Use exact product terms and the shortest clear label. Use button verbs. Errors e
 
 ## Marketing and product pages
 
-Support one clear promise with a supplied feature, metric, customer or example. Mark gaps (`[customer quote needed]`). Keep persuasion, “you” and occasional punchy lines. Cut booster verbs, unsupported comparisons, negative lists, audience templates, SEO frames and FAQ padding.
+Support one clear promise with a supplied feature, metric, customer or example. Never invent social proof, customers, metrics, awards or quotes. Mark gaps (`[customer quote needed]`). Keep persuasion, “you” and occasional punchy lines. Cut booster verbs, unsupported comparisons, negative lists, audience templates, SEO frames and FAQ padding.
 
 ## Social posts
 
@@ -40,15 +40,15 @@ For posts and newsletters, tell one story or make one claim in the writer's voic
 
 ## Essays, blogs and opinion
 
-Edit sparingly. Keep the writer's position, “I”, hedges, asides, odd details, digressions, uneven rhythm and intentional distance. Watch for uniform confidence, evasive balance, repeated morals, decorative contrasts, threes and slogans.
+Prefer cuts to rewrites. Keep the writer's position, “I”, hedges, asides, odd details, digressions, uneven rhythm and intentional distance. Watch for uniform confidence, evasive balance, repeated morals, decorative contrasts, threes and slogans.
 
 ## Reports and memos
 
-Lead with the finding or decision, then reasons and evidence. Mark unnamed authorities inline (E1). Avoid inflation, baseless comparisons, stock outlooks, announced counts, generic headings and repeated summaries. More nouns and fewer contractions than in email are normal. Keep headings, tables, one summary in long reports and passives where the organisation acted.
+Lead with the finding or decision, then reasons and evidence. In rewrites mark unnamed authorities inline (E1). Avoid inflation, baseless comparisons, stock outlooks, announced counts, generic headings and repeated summaries. More nouns and fewer contractions than in email are normal. Keep headings, tables, one summary in long reports and passives where the organisation acted.
 
 ## Academic and scientific
 
-Size each claim to its citation, figure or dataset. Protect formal vocabulary, authorial “we”, methods passives, conditions and both hedges in “suggest that X may”. Flag missing hedges without adding them. Watch for stacked W1 terms, uncited studies, attention claims and stock calls for research.
+Preserve each claim’s strength and its citation, figure or dataset. Flag mismatches. Protect formal vocabulary, authorial “we”, methods passives, conditions and both hedges in “suggest that X may”. Flag missing hedges without adding them. Watch for stacked W1 terms, uncited studies, “garnered significant attention” and stock calls for research.
 
 ## Legal, medical, financial and policy
 

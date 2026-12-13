@@ -380,6 +380,27 @@ class TestSkill(unittest.TestCase):
                 continue
             self.assertTrue((SKILL / "references" / name).exists() or (SKILL / name).exists(), name)
 
+    def test_mode_references(self):
+        modes = SKILL_MD.split("## Choose the lightest sufficient mode\n", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(re.findall(r"^- \*\*(.+?)\*\*", modes, re.MULTILINE),
+                         ["Proofread", "Light edit", "Rewrite", "Strict", "Draft", "Review"])
+        refs = SKILL / "references"
+        voice = (refs / "voice.md").read_text(encoding="utf-8")
+        genres = (refs / "genres.md").read_text(encoding="utf-8")
+        cards = re.findall(r"^## (.+)$", genres, re.MULTILINE)
+        self.assertEqual(len(cards), 14)
+        self.assertEqual(len(cards), len(set(cards)))
+        for title, guide in [("Keep these", CATALOGUE), ("Matching a writer's voice", voice),
+                             ("Drafting from notes", voice), ("Sentence craft", voice)]:
+            with self.subTest(section=title):
+                self.assertIn("“%s”" % title, modes)
+                self.assertIn("## " + title, guide.splitlines())
+        # Draft reads this range, so the fact-safety section must sit inside it.
+        chapters = re.findall(r"^## (.+)$", voice, re.MULTILINE)
+        start = chapters.index("Drafting from notes")
+        end = chapters.index("Sentence craft")
+        self.assertIn("Making it specific without inventing", chapters[start:end])
+
     def test_no_emphasis_words(self):
         # Capitalised boosters are an uncalibrated signal for current models;
         # the skill gives reasons instead.

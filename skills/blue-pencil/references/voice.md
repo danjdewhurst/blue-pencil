@@ -31,5 +31,5 @@ Preserve hopes, hedges and scope words (“only”, “first”, “most”, “
 
 - Give actors verbs (“The loader parses the file”). Start from familiar information and end on the new point.
 - Keep one idea per sentence. Split where a reader must reread. Use connectives only at real turns in logic.
-- Emphasise at most one sentence per paragraph. Prefer literal detail. Define necessary unfamiliar terms and acronyms. Cut the rest.
+- Emphasise at most one sentence per paragraph. Prefer literal detail. Define necessary unfamiliar terms and acronyms. Cut unnecessary jargon.
 - Read aloud. If it sounds unlike this writer addressing this reader, return to their words.

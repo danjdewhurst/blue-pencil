@@ -173,7 +173,7 @@ The check looks for an added or lost “not” after an auxiliary verb in otherw
 
 ## Evals
 
-**On 12 December 2026, Claude Sonnet 5.5 passed 8 of 9 edits with Blue Pencil and 5 of 9 without it.** We ran three selected edits three times each with the same checks.
+**On 12 December 2026, Claude Sonnet 5.5 passed 8 of 9 edits with Blue Pencil and 5 of 9 without it.** We ran three selected edits three times each with the same checks, before we shortened the skill instructions.
 
 Two more cases favour the skill. The churn report requires a source marker that the brief never mentions. It passed three times with the skill and never without it. The review requires Blue Pencil pattern IDs. It passed once with the skill and never without it.
 

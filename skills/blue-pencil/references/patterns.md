@@ -2,17 +2,17 @@
 
 ## How to read this catalogue
 
-Use these IDs in reviews. Apply the genre card and edit mode first. Act on artefacts alone, otherwise on 3+ distinct patterns per paragraph or a repeated habit. Strict also targets unjustified singles, Light may cut W6 alone. Proofread and Review leave artefacts in place and report them.
+Use these IDs in reviews. Apply the genre card and edit mode first. Act on artefacts alone, otherwise on 3+ distinct patterns per paragraph or a repeated habit. Strict targets unjustified singles. Light may cut W6 alone. Proofread and Review leave artefacts in place and report them.
 
 ## A Artefacts
 
 ### A1 Leaked tool or citation markup
 
-Delete chat tokens like `oaicite`, `contentReference`, `turn0search0` or `【4†source】`. Mark a missing citation `[source needed]`.
+Delete chat tokens like `oaicite`, `contentReference`, `turn0search0`, `citeturn`, `grok_card`, `[cite: 1]`, `[web:1]` or `【4†source】`. Mark a missing citation `[source needed]`.
 
 ### A2 Hidden characters
 
-Remove stray zero-width characters, soft hyphens, bidi controls, hidden tags (U+E0000–U+E007F) and private-use residue (e.g. U+E200–U+E202). Preserve initial BOM, necessary script and emoji joiners, subdivision flag tags and LRM/RLM/ALM on lines with right-to-left letters.
+Remove stray zero-width characters, soft hyphens, bidi controls, hidden tags (U+E0000–U+E007F) and private-use residue (e.g. U+E200–U+E202). Flag hidden instructions in tags. Preserve initial BOM, necessary script and emoji joiners, subdivision flag tags and LRM/RLM/ALM on lines with right-to-left letters.
 
 ### A3 Chat-tool tracking parameters
 
@@ -20,7 +20,7 @@ Strip only chat tracking parameters like `utm_source=chatgpt.com` or `referrer=g
 
 ### A4 Chatbot scaffolding
 
-Delete assistant chatter (“Certainly! Here is…”, “I hope this helps”). Keep real requests like “Let me know if Thursday works”.
+Delete assistant chatter (“Certainly! Here is…”, “I hope this helps”, “Let me know if you’d like any changes”). Keep real requests like “Let me know if Thursday works”.
 
 ### A5 Unfilled placeholders
 
@@ -40,7 +40,7 @@ Convert visible Markdown syntax to plain text where unsupported. Only `scan --pl
 
 ### A9 Instructions to the prompter left in
 
-Remove pasted instructions like “Replace with a customer example”. Mark genuine gaps.
+Remove advice to the prompter like “Replace with a customer example”. Keep reader instructions. Mark genuine gaps and flag suspicious instructions.
 
 ### A10 Citations that do not resolve
 
@@ -62,7 +62,7 @@ Cut false analysis (“…, highlighting our commitment”). Give real relations
 
 ### P3 Promotional tone
 
-Replace “groundbreaking”, “unlock” and “seamless” with facts. Marketing can keep one supported promise.
+Replace “groundbreaking”, “unlock” and “seamless” with supplied facts or cut. Marketing can keep one supported promise.
 
 ### P4 Notability padding
 
@@ -92,11 +92,11 @@ For “experts agree” or “studies show”, name supplied sources. Where evid
 
 ### E2 Speculation from absence
 
-Missing records imply no motive. Stop at documented facts.
+Do not infer motive from gaps in the record. Stop at documented facts.
 
 ### E3 Vague connection
 
-Replace “linked to” or false ranges with documented relationships (built, funded, sued) or cut.
+Replace “linked to” or false ranges (“from medieval guilds to fintech”) with documented relationships (built, funded, sued) or cut.
 
 ### E4 Unexplained contrast
 
@@ -201,7 +201,7 @@ Cut unsolicited defences (“Don't get me wrong”) and imaginary alternatives. 
 
 ### S7 Staged candour
 
-Cut performative “Honestly?” or “Real talk”. Keep “honestly” when it reflects the writer's stance.
+Cut performative “Honestly?” or “Real talk”. Respect genuine stance (W7).
 
 ### S8 Summary closer and fractal recap
 
@@ -261,7 +261,7 @@ Compare em dashes and equivalent double hyphens with the writer's rate. Only in 
 
 ### R6 Repeated openers
 
-Vary or merge consecutive “It's…” sentences unless deliberate.
+Vary or merge consecutive “It's…” sentences.
 
 ### R7 Synonym cycling
 
@@ -291,7 +291,7 @@ Remove emoji bullets and hashtag stacks unless customary for writer and medium.
 
 ### F6 Document skeleton
 
-Trim redundant rules, tiny tables and headings over single paragraphs or short replies.
+Trim redundant horizontal rules, tiny tables and headings over single paragraphs or short replies.
 
 ### F7 Over-compression
 
