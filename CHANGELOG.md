@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.6.0...v0.7.0) (2026-12-14)
+
+
+### Features
+
+* **scan:** include mode and genre guides and halve instruction tokens ([#23](https://github.com/danjdewhurst/blue-pencil/issues/23)) ([6356f2f](https://github.com/danjdewhurst/blue-pencil/commit/6356f2fa6f94bdec871fc70bf8772bbb40b68452))
+
+
+### Fixes
+
+* **compare:** flag negation changes in contracted verbs ([#25](https://github.com/danjdewhurst/blue-pencil/issues/25)) ([cb2d940](https://github.com/danjdewhurst/blue-pencil/commit/cb2d940e00c93eed5b7850810d1231f75324c262))
+* **compare:** preserve names and numbers and expand the eval suite ([#24](https://github.com/danjdewhurst/blue-pencil/issues/24)) ([b359bac](https://github.com/danjdewhurst/blue-pencil/commit/b359bac165cbfb26d3a76c5717824956477a4f62))
+* **skill:** halve instruction tokens and preserve edit safeguards ([#21](https://github.com/danjdewhurst/blue-pencil/issues/21)) ([049f130](https://github.com/danjdewhurst/blue-pencil/commit/049f13084f247cc7d43b42baef09a48ebc9c7cb8))
+
 ## [0.6.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.5.0...v0.6.0) (2026-12-13)
 
 
