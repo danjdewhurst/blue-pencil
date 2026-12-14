@@ -673,6 +673,51 @@ class TestCli(unittest.TestCase):
 
 
 class NegationTests(unittest.TestCase):
+    def test_contracted_negatives(self):
+        for negative, positive in (
+            ("We can't export", "We can export"),
+            ("We won’t renew", "We will renew"),
+            ("It isn't ready", "It is ready"),
+            ("Exports aren’t enabled", "Exports are enabled"),
+            ("It wasn't ready", "It was ready"),
+            ("We weren't late", "We were late"),
+            ("We don't store logs", "We do store logs"),
+            ("It doesn't work", "It does work"),
+            ("She didn't sign", "She did sign"),
+            ("We couldn't pay", "We could pay"),
+            ("We mightn't pay", "We might pay"),
+            ("We shan't pay", "We shall pay"),
+            ("You shouldn't pay", "You should pay"),
+            ("You wouldn't pay", "You would pay"),
+            ("I haven't paid", "I have paid"),
+            ("She hasn't paid", "She has paid"),
+            ("She hadn't paid", "She had paid"),
+            ("We **MUSTN’T** share", "We must share"),
+        ):
+            with self.subTest(negative=negative):
+                for old, new in ((negative, positive), (positive, negative)):
+                    self.assertEqual(bp._negation_warnings(old + ".", new + "."),
+                                     [{"before": old, "after": new}])
+
+    def test_quoted_contraction_does_not_hide_another_negation(self):
+        for word in ("‘can’t’", "‘cannot’", '"won\'t"'):
+            old = "We did not use the word " + word
+            new = "We did use the word " + word
+            self.assertEqual(bp._negation_warnings(old, new), [{"before": old, "after": new}])
+
+    def test_contractions_keep_negation_exclusions(self):
+        for old, new in (
+            ("We can’t export.", "We cannot export."),
+            ("We won't renew.", "We will not renew."),
+            ("We don't just sell.", "We do just sell."),
+            ("We can't export. We cannot export.", "We can export."),
+            ("We can't say we won't renew.", "We can say we will renew."),
+            ("We don't store logs.", "We store logs."),
+            ("We ain't ready.", "We are ready."),
+        ):
+            with self.subTest(old=old):
+                self.assertFalse(bp._negation_warnings(old, new))
+
     def test_added_and_removed_not(self):
         old = "We do not store logs. Exports are enabled."
         new = "Exports are not enabled. We do store logs."
