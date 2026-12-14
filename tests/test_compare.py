@@ -700,7 +700,7 @@ class NegationTests(unittest.TestCase):
                                      [{"before": old, "after": new}])
 
     def test_quoted_contraction_does_not_hide_another_negation(self):
-        for word in ("‘can’t’", '"won\'t"'):
+        for word in ("‘can’t’", "‘cannot’", '"won\'t"'):
             old = "We did not use the word " + word
             new = "We did use the word " + word
             self.assertEqual(bp._negation_warnings(old, new), [{"before": old, "after": new}])

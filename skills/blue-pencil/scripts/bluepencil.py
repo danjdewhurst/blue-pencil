@@ -2692,7 +2692,7 @@ _NEGATIVE_AUX = {
     "isn't": "is", "aren't": "are", "wasn't": "was", "weren't": "were",
     "don't": "do", "doesn't": "does", "didn't": "did",
     "haven't": "have", "hasn't": "has", "hadn't": "had",
-    "can't": "can", "couldn't": "could", "mightn't": "might",
+    "can't": "can", "cannot": "can", "couldn't": "could", "mightn't": "might",
     "mustn't": "must", "shan't": "shall", "shouldn't": "should",
     "won't": "will", "wouldn't": "would",
 }
@@ -2723,7 +2723,6 @@ def _claim_index(text: str) -> dict:
             visible = "".join(c for c in clause if unicodedata.category(c) != "Cf")
             key = unicodedata.normalize("NFC", _norm_quotes(visible)).casefold()
             key = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?)\1(?!\w)", r"\2", key)
-            key = re.sub(r"\bcannot\b", "can not", key)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
             key, count = _AUX_NOT_RE.subn(r"\1 ", key)
             if count > 1 or re.search(r"\bnot\b", key):
