@@ -769,8 +769,34 @@ class NegationTests(unittest.TestCase):
             with self.subTest(separator=separator):
                 self.assertTrue(bp._negation_warnings("We wait" + separator + "we cannot ship.",
                                                       "We can ship."))
-        self.assertFalse(bp._negation_warnings("Do not share.", "Share."))
         self.assertFalse(bp._negation_warnings("We do not share.", "We share."))
+
+    def test_imperative_negation(self):
+        for negative, positive in (
+            ("Do not share", "Share"),
+            ("Don't send files", "Send files"),
+            ("DON’T send files", "Send files"),
+            ("Do **not** share", "Do share"),
+            ("Do not do this", "Do this"),
+        ):
+            for old, new in ((negative, positive), (positive, negative)):
+                with self.subTest(old=old, new=new):
+                    self.assertEqual(bp._negation_warnings(old + ".", new + "."),
+                                     [{"before": old, "after": new}])
+
+    def test_imperative_exclusions(self):
+        for old, new in (
+            ("Do not share.", "Do not share. Share."),
+            ("Share. Do not share.", "Share."),
+            ("Do not share.", "Share. Share."),
+            ("Do not share. Don't share.", "Share."),
+            ("Do not just share.", "Just share."),
+            ("Do not share files.", "Share photos."),
+            ("Do check whether we cannot share.", "Check whether we can share."),
+        ):
+            with self.subTest(old=old, new=new):
+                self.assertFalse(bp._negation_warnings(old, new))
+                self.assertFalse(bp._negation_warnings(new, old))
 
     def test_markdown_and_case(self):
         for marker in ("*", "**", "_", "__"):
