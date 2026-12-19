@@ -2724,10 +2724,11 @@ def _claim_index(text: str) -> dict:
             key = unicodedata.normalize("NFC", _norm_quotes(visible)).casefold()
             key = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?)\1(?!\w)", r"\2", key)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
+            prohibition = key.startswith("do not ")
             key, count = _AUX_NOT_RE.subn(r"\1 ", key)
             if count > 1 or re.search(r"\bnot\b", key):
                 continue
-            index[key] = None if key in index else (clause, bool(count))
+            index[key] = None if key in index else (clause, bool(count), prohibition)
     return index
 
 
@@ -2736,8 +2737,23 @@ def _negation_warnings(old: str, new: str) -> list:
     after = _claim_index(new)
     warnings = []
     for key, original in before.items():
+        if not original:
+            continue
         edited = after.get(key)
-        if original and edited and original[1] != edited[1]:
+        # Prefer exact matches (including ambiguous ones). Only pair a
+        # prohibition with a bare command if neither survived on its own.
+        if key not in after:
+            if original[2]:
+                alternate = key.removeprefix("do ")
+                if alternate not in before:
+                    edited = after.get(alternate)
+            elif not original[1]:
+                alternate = "do " + key
+                if alternate not in before:
+                    candidate = after.get(alternate)
+                    if candidate and candidate[2]:
+                        edited = candidate
+        if edited and original[1] != edited[1]:
             warnings.append({"before": original[0], "after": edited[0]})
     return warnings
 

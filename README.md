@@ -172,7 +172,9 @@ If “We do not store logs” becomes “We do store logs”, `compare` shows bo
 
 The check looks for an added or lost “not” after an auxiliary verb in otherwise matching, unique clauses. It treats “can’t” and “cannot” alike, so “We can’t export” to “We can export” triggers a warning. It recognises common negative contractions with straight or curly apostrophes and shows the original words in each warning. It skips ambiguous forms such as “ain’t”.
 
-The check includes block quotes and recognises emphasis such as “**not**”. It ignores case and normalises whitespace. It skips “not only”, “not just”, “not merely” and “not even”. It can miss headings, repeated clauses, inline code, links and paraphrases. It misses “We can’t” to “We can” because no word follows the verb. If the edit also drops the auxiliary, as in “Do not share” to “Share” or “We don’t store logs” to “We store logs”, the check misses it.
+The check includes block quotes and recognises emphasis such as “**not**”. It ignores case and normalises whitespace. It skips “not only”, “not just”, “not merely” and “not even”. It can miss headings, repeated clauses, inline code, links and paraphrases. It misses “We can’t” to “We can” because no word follows the verb.
+
+For direct instructions, the check also catches “Do not share” or “Don’t share” becoming “Share”, and the reverse. The rest of the clause must match. It still misses “We don’t store logs” becoming “We store logs”.
 
 </details>
 
