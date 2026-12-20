@@ -878,7 +878,7 @@ _ABBREV_ENDS = {"st", "etc", "inc", "ltd", "co", "jr", "sr", "al"}
 _ABBREV_NUMBER = {"no"}
 _ABBREV = _ABBREV_ALWAYS | _ABBREV_ENDS | _ABBREV_NUMBER
 _SENT_OPENERS = set(
-    """a an the this that these those it its i we he she they you there then but and so or yet if when while
+    """a an the this that these those it its i we he she they you there then but and so or yet if unless when while
     after before as in on at for with by from to of our my his her their your what why how who which where
     some many most all each every no not now later still also however here today next first finally
     eventually instead meanwhile soon once since until because although though""".split()
@@ -964,7 +964,13 @@ def _split_unit(unit: str) -> list:
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
         if nxt:
             key = last.lower().rstrip(".")
-            nxt_word = _NEXT_WORD_RE.match(nxt).group(1).lower()
+            opener = nxt
+            if nxt.startswith(("_", "*")):
+                plain = nxt.lstrip(nxt[0])
+                marker = nxt[:len(nxt) - len(plain)]
+                if len(marker) <= 3 and marker in plain:
+                    opener = plain.replace(marker, "", 1)
+            nxt_word = _NEXT_WORD_RE.match(opener).group(1).lower()
             initial = len(last) == 1 and "A" <= last <= "Z"
             if (
                 key in _ABBREV_ALWAYS
@@ -2716,6 +2722,7 @@ _AUX_NOT_RE = re.compile(
 
 
 _LEADING_DO_NOT_RE = re.compile(r"^(?:(?:i|we|you|they) )?do not ")
+_CONDITION_RE = re.compile(r"\b(?:if|unless)\b")
 _OBLIGATION_RE = re.compile(r"\b(must|should)(n't)?\b")
 _DIRECTION_RE = re.compile(r"\b(before|after)\b", re.IGNORECASE)
 
@@ -2733,6 +2740,10 @@ def _claim_parts(line: str):
     start = 0
     for sep in re.finditer(r"[;,|]| (?:and|but|while) ", line, re.IGNORECASE):
         if sep[0] == ",":
+            # Keep grouped numbers and decimal commas intact.
+            i = sep.start()
+            if i and line[i - 1].isdigit() and line[i + 1:i + 2].isdigit():
+                continue
             # Ignore emphasis for the boundary check but retain the source spans.
             left = line[max(start, sep.start() - 64):sep.start()].strip("*_ ")
             right = line[sep.end():sep.end() + 64].strip("*_ ")
@@ -2766,16 +2777,18 @@ def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
 
 
 def _claim_indexes(text: str) -> tuple:
-    """Index clauses by affirmative form, obligation and deadline. A repeated key is ambiguous."""
+    """Index clauses by affirmative form, obligation, deadline and condition. A repeated key is ambiguous."""
     index = {}
     plain_forms = {}
     obligations = {}
     deadlines: dict = {}
+    conditions = {}
     # Skip clauses with masked subjects, but allow prose beside comments.
     prose = prepare(text, keep_quotes=True, mark_inline=True).prose
     prose = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", prose)
     for sentence in sentences(prose):
         line = " ".join(sentence.split())
+        sentence_end = line.rstrip(".!?")
         for part in _claim_parts(line):
             if "\ufffc" in part or "~~" in part:
                 continue
@@ -2784,6 +2797,19 @@ def _claim_indexes(text: str) -> tuple:
                 continue
             normalized = _claim_text(clause)
             key = normalized.casefold()
+            # A comma can split an emphasised sentence before its closing marker.
+            condition_key = key
+            if key.startswith("_"):
+                plain = key.lstrip("_")
+                marker = key[:len(key) - len(plain)]
+                if len(marker) <= 3 and (plain.endswith(marker) or sentence_end.endswith(marker)):
+                    condition_key = plain.removesuffix(marker)
+            condition = _CONDITION_RE.search(condition_key)
+            if condition and not _CONDITION_RE.search(condition_key, condition.end()):
+                suffix = condition_key[condition.end():]
+                if suffix.startswith(" ") and re.search(r"\w", suffix):
+                    frame = (condition_key[:condition.start()], suffix)
+                    conditions[frame] = None if frame in conditions else (clause, condition[0])
             if "before" in key or "after" in key:
                 _index_deadline(clause, normalized, deadlines)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
@@ -2808,7 +2834,7 @@ def _claim_indexes(text: str) -> tuple:
                 plain = key.replace("do ", "", 1)
                 plain_forms[plain] = None if plain in plain_forms else key
             index[key] = None if key in index else (clause, bool(count))
-    return index, plain_forms, obligations, deadlines
+    return index, plain_forms, obligations, deadlines, conditions
 
 
 def _negation_warnings(old: str, new: str) -> list:
@@ -2828,8 +2854,8 @@ def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
 
 
 def _claim_warnings(old: str, new: str) -> tuple:
-    before, old_forms, old_duties, old_dates = _claim_indexes(old)
-    after, new_forms, new_duties, new_dates = _claim_indexes(new)
+    before, old_forms, old_duties, old_dates, old_conditions = _claim_indexes(old)
+    after, new_forms, new_duties, new_dates, new_conditions = _claim_indexes(new)
     warnings = []
     removed = _plain_matches(old_forms, before, after)
     alternates = {key: plain for plain, key in removed.items()}
@@ -2850,17 +2876,23 @@ def _claim_warnings(old: str, new: str) -> tuple:
             continue
         if original[2] == edited[2] and original[1] != edited[1]:
             duties.append({"before": original[0], "after": edited[0]})
-    # Reserve clauses that already explain another change.
-    used_before.update(change["before"] for change in duties)
-    used_after.update(change["after"] for change in duties)
-    deadlines = []
-    for frame, original in old_dates.items():
-        edited = new_dates.get(frame)
-        if not original or not edited or original[0] in used_before or edited[0] in used_after:
-            continue
-        if original[1] != edited[1]:
-            deadlines.append({"before": original[0], "after": edited[0]})
-    return warnings, duties, deadlines
+
+    def reversals(old_index, new_index, previous):
+        # Reserve clauses that already explain another change.
+        used_before.update(change["before"] for change in previous)
+        used_after.update(change["after"] for change in previous)
+        changes = []
+        for frame, original in old_index.items():
+            edited = new_index.get(frame)
+            if not original or not edited or original[0] in used_before or edited[0] in used_after:
+                continue
+            if original[1] != edited[1]:
+                changes.append({"before": original[0], "after": edited[0]})
+        return changes
+
+    deadlines = reversals(old_dates, new_dates, duties)
+    conditions = reversals(old_conditions, new_conditions, deadlines)
+    return warnings, duties, deadlines, conditions
 
 
 def compare(old: str, new: str, context: str = "") -> dict:
@@ -2904,7 +2936,7 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
     new_raw = _fact_text(new)
     missing = _diff_anchors(a_old, a_new, new_raw)
     added = _diff_anchors(a_new, a_ctx, old_raw)
-    negations, obligations, deadlines = _claim_warnings(old, new)
+    negations, obligations, deadlines, conditions = _claim_warnings(old, new)
     return {
         "words": {
             "before": p_old["words"],
@@ -2916,6 +2948,7 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
         "negation_warnings": negations,
         "obligation_warnings": obligations,
         "deadline_warnings": deadlines,
+        "condition_warnings": conditions,
         "missing": missing,
         "added": added,
         "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
@@ -3056,7 +3089,13 @@ def render_profile(m: dict, path: str) -> str:
 
 
 def _compare_line(line: str) -> str:
-    """Keep control sequences and direction overrides out of terminal output."""
+    """Escape controls, direction overrides and hidden tags in terminal output."""
+    def visible_tags(match):
+        if _is_subdivision_flag(line, match.start(), match.end()):
+            return match[0]
+        return ascii(match[0])[1:-1]
+
+    line = re.sub(r"[\U000e0000-\U000e007f]+", visible_tags, line)
     return "".join(ascii(c)[1:-1] if unicodedata.category(c) == "Cc" or c in BIDI_CONTROLS else c
                    for c in line)
 
@@ -3084,7 +3123,7 @@ def render_compare(res: dict) -> str:
         out.append("Check these quantities against the source:")
         out.extend("  " + warning for warning in res["quantity_warnings"])
         out.append("")
-    for kind in ("negation", "obligation", "deadline"):
+    for kind in ("negation", "obligation", "deadline", "condition"):
         changes = res[kind + "_warnings"]
         if not changes:
             continue

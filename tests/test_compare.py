@@ -977,6 +977,80 @@ class DeadlineTests(unittest.TestCase):
                                  [{"before": "Submit before 15 March", "after": "Submit after 15 March"}])
 
 
+class ConditionTests(unittest.TestCase):
+    def test_reversals(self):
+        for a, b in (("You qualify if you pay", "You qualify unless you pay"),
+                     ("**If** you pay", "Unless you pay")):
+            for old, new in ((a, b), (b, a)):
+                with self.subTest(old=old):
+                    result = bp.compare(old + ", we ship.", new + ", we ship.")
+                    self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
+                    self.assertIn(old + " -> " + new, bp.render_compare(result))
+
+    def test_exclusions(self):
+        for old, new in (
+            ("If paid. If paid.", "Unless paid."),
+            ("If paid.", "Unless paid. If paid."),
+            ("If paid if due.", "Unless paid if due."),
+            ("If paid.", "Unless due."),
+            ("If paid.", "IF paid."),
+            ("Only if.", "Only unless."),
+            ("`If paid`", "`Unless paid`"),
+            ("You qualify if you earn $1,000.", "You qualify unless you earn $1,500."),
+            ("notify_if paid", "notify_unless paid"),
+        ):
+            with self.subTest(old=old):
+                self.assertFalse(bp.compare(old, new)["condition_warnings"])
+
+    def test_boundaries(self):
+        for prefix, marker in (("Use plan A. ", ""), ("Ask Acme Inc. ", ""), ("Use plan A. ", "_"), ("", "__")):
+            for a, b in (("If", "Unless"), ("Unless", "If")):
+                old = marker + a + " you earn $1,000"
+                new = marker + b + " you earn $1,000"
+                end = ", apply." + marker
+                result = bp.compare(prefix + old + end, prefix + new + end)
+                self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
+
+    def test_emphasis_after_abbreviations(self):
+        for prefix, a, b in (
+            ("Ask Acme Inc. ", "**If** you pay", "Unless you pay"),
+            ("Use plan A. ", "_If you earn $1,000_", "_Unless you earn $1,000_"),
+        ):
+            for old, new in ((a, b), (b, a)):
+                result = bp.compare(prefix + old + ", apply.", prefix + new + ", apply.")
+                self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
+
+    def test_competing_changes(self):
+        for kind, original, edited in (
+            ("negation", "We ship unless you do not pay", "We ship unless you do pay"),
+            ("obligation", "You must pay unless exempt", "You should pay unless exempt"),
+            ("deadline", "Pay unless due after Monday", "Pay unless due before Monday"),
+        ):
+            other = edited.replace("unless", "if")
+            source = other + ". " + original
+            for old, new, a, b in ((source, edited, original, edited), (edited, source, edited, original)):
+                result = bp.compare(old, new)
+                self.assertFalse(result["condition_warnings"])
+                self.assertEqual(result[kind + "_warnings"], [{"before": a, "after": b}])
+
+    def test_invisible_tags_in_text(self):
+        tag = chr(0xE0061)
+        report = bp.render_compare(bp.compare("If you pay" + tag, "Unless you pay"))
+        self.assertNotIn(tag, report)
+        self.assertIn(r"If you pay\U000e0061 -> Unless you pay", report)
+
+    def test_advisory_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.md"
+            path.write_text("You qualify if you pay.", encoding="utf-8")
+            for mode in ("missing", "added"):
+                res = run_cli("compare", str(path), "-", "--json", "--fail-on", mode,
+                              stdin=b"You qualify unless you pay.")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(json.loads(res.stdout)["condition_warnings"],
+                                 [{"before": "You qualify if you pay", "after": "You qualify unless you pay"}])
+
+
 class QuantityTests(unittest.TestCase):
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."

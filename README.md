@@ -165,6 +165,8 @@ All three commands accept `--json`. When a scan returns a guide, the JSON includ
 
 Add `--context BRIEF` to `compare` if the edit draws on a second source.
 
+If “You qualify if you pay” becomes “You qualify unless you pay”, `compare` shows both clauses. It also checks the reverse. The rest of the clause must match. The check skips repeated matches and clauses with more than one “if” or “unless”. Check the full sentence because a comma can separate the condition from its result. JSON lists the pairs under `condition_warnings` with `before` and `after` fields. The exit code stays the same.
+
 If “Submit before 15 March” becomes “Submit after 15 March”, `compare` shows both clauses. It checks both directions when a date follows “before” or “after” directly and the rest of the clause matches. It skips repeated matches and clauses with more than one “before” or “after”. Check the context, as a clause can omit a condition. JSON lists these pairs under `deadline_warnings` with `before` and `after` fields. The exit code stays the same.
 
 If “You must notify us” becomes “You should notify us”, `compare` shows both clauses. It also flags the reverse change. JSON lists the pairs under `obligation_warnings` with `before` and `after` fields. The exit code stays the same.
