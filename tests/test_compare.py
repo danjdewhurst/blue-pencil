@@ -839,12 +839,19 @@ class ObligationTests(unittest.TestCase):
                 self.assertIn(source + " -> " + edit, bp.render_compare(result))
 
     def test_competing_negation(self):
-        full = "On weekdays, you must pay. On weekends, you should not pay."
-        short = "On weekends, you should pay."
-        for old, new in [(full, short), (short, full)]:
-            result = bp.compare(old, new)
-            self.assertTrue(result["negation_warnings"])
-            self.assertFalse(result["obligation_warnings"])
+        cases = [
+            ("On weekdays, you must pay. On weekends, you should not pay.", "On weekends, you should pay."),
+            ("You must report if the door is open. You should report if the door is not open.",
+             "You should report if the door is open."),
+            ("On weekdays, you must **sign in**. On weekends, you should **not sign in**.",
+             "On weekends, you should **sign in**."),
+        ]
+        for full, short in cases:
+            for old, new in [(full, short), (short, full)]:
+                with self.subTest(old=old, new=new):
+                    result = bp.compare(old, new)
+                    self.assertTrue(result["negation_warnings"])
+                    self.assertFalse(result["obligation_warnings"])
 
     def test_advisory_cli(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -2726,7 +2726,8 @@ def _claim_indexes(text: str) -> tuple:
                 continue
             visible = "".join(c for c in clause if unicodedata.category(c) != "Cf")
             key = unicodedata.normalize("NFC", _norm_quotes(visible)).casefold()
-            key = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?)\1(?!\w)", r"\2", key)
+            key = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?(?: \w+(?:'\w+)?)*)\1(?!\w)",
+                         r"\2", key)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
             # Group both polarities together to reject competing matches,
             # but require equal polarity when comparing the two clauses.
@@ -2775,10 +2776,15 @@ def _claim_warnings(old: str, new: str) -> tuple:
                         edited = candidate
         if edited and original[1] != edited[1]:
             warnings.append({"before": original[0], "after": edited[0]})
+    # A negation elsewhere in the clause may explain the same edit.
+    used_before = {change["before"] for change in warnings}
+    used_after = {change["after"] for change in warnings}
     duties = []
     for frame, original in old_duties.items():
         edited = new_duties.get(frame)
-        if original and edited and original[2] == edited[2] and original[1] != edited[1]:
+        if not original or not edited or original[0] in used_before or edited[0] in used_after:
+            continue
+        if original[2] == edited[2] and original[1] != edited[1]:
             duties.append({"before": original[0], "after": edited[0]})
     return warnings, duties
 
