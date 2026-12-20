@@ -165,6 +165,10 @@ All three commands accept `--json`. When a scan returns a guide, the JSON includ
 
 Add `--context BRIEF` to `compare` if the edit draws on a second source.
 
+If “You must notify us” becomes “You should notify us”, `compare` shows both clauses. It also flags the reverse change. JSON lists the pairs under `obligation_warnings` with `before` and `after` fields. The exit code stays the same.
+
+This check uses the clause boundaries below. It looks for one “must” or “should” with text after it. The rest of the clause must match, including any negation. It skips repeated matches and can miss paraphrases. Check the context to decide whether the edit changes a duty.
+
 <details>
 <summary>How to read negation warnings</summary>
 

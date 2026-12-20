@@ -824,6 +824,31 @@ class NegationTests(unittest.TestCase):
             self.assertNotIn(char, bp.render_compare(result))
 
 
+class ObligationTests(unittest.TestCase):
+    def test_strength_changes(self):
+        for old, new in [("You must notify us", "You should notify us"),
+                         ("You **should** report defects", "You must report defects"),
+                         ("You mustn’t share logs", "You should not share logs")]:
+            for source, edit in [(old, new), (new, old)]:
+                result = bp.compare(source + ".", edit + ".")
+                self.assertEqual(result["obligation_warnings"], [{"before": source, "after": edit}])
+                self.assertFalse(result["negation_warnings"])
+                self.assertIn(source + " -> " + edit, bp.render_compare(result))
+
+    def test_skip_ambiguous_or_unmatched_duties(self):
+        for old, new in [("You must pay. You should pay.", "You should pay."),
+                         ("You must pay.", "You should pay. You should pay."),
+                         ("You must pay.", "They should pay."),
+                         ("You must not pay.", "You should pay."),
+                         ("You must pay.", "You may pay."),
+                         ("You must pay.", "You must pay."),
+                         ("You must pay.", "You should pay now."),
+                         ("You must call `send`.", "You should call `send`."),
+                         ("You must say we should pay.", "You should say we should pay.")]:
+            with self.subTest(old=old, new=new):
+                self.assertFalse(bp.compare(old, new)["obligation_warnings"])
+
+
 class QuantityTests(unittest.TestCase):
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."
