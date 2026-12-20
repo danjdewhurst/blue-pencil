@@ -824,6 +824,63 @@ class NegationTests(unittest.TestCase):
             self.assertNotIn(char, bp.render_compare(result))
 
 
+class ObligationTests(unittest.TestCase):
+    def test_strength_changes(self):
+        for old, new in [("You must notify us", "You should notify us"),
+                         ("You **should** report defects", "You must report defects"),
+                         ("You must **sign in**", "You should **sign in**"),
+                         ("You mustn’t **share logs**", "You should not **share logs**"),
+                         ("You must (if asked) show ID", "You should (if asked) show ID"),
+                         ("You mustn’t share logs", "You should not share logs")]:
+            for source, edit in [(old, new), (new, old)]:
+                result = bp.compare(source + ".", edit + ".")
+                self.assertEqual(result["obligation_warnings"], [{"before": source, "after": edit}])
+                self.assertFalse(result["negation_warnings"])
+                self.assertIn(source + " -> " + edit, bp.render_compare(result))
+
+    def test_competing_negation(self):
+        cases = [
+            ("On weekdays, you must pay. On weekends, you should not pay.", "On weekends, you should pay."),
+            ("You must report if the door is open. You should report if the door is not open.",
+             "You should report if the door is open."),
+            ("On weekdays, you must **sign in**. On weekends, you should **not sign in**.",
+             "On weekends, you should **sign in**."),
+        ]
+        for full, short in cases:
+            for old, new in [(full, short), (short, full)]:
+                with self.subTest(old=old, new=new):
+                    result = bp.compare(old, new)
+                    self.assertTrue(result["negation_warnings"])
+                    self.assertFalse(result["obligation_warnings"])
+
+    def test_advisory_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.md"
+            path.write_text("You must pay.", encoding="utf-8")
+            res = run_cli("compare", str(path), "-", "--json", "--fail-on", "missing",
+                          stdin=b"You should pay.")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout)["obligation_warnings"],
+                             [{"before": "You must pay", "after": "You should pay"}])
+            text = run_cli("compare", str(path), "-", "--fail-on", "added", stdin=b"You should pay.")
+            self.assertEqual(text.returncode, 0, text.stderr)
+            self.assertIn(b"Check these obligation changes against the source:", text.stdout)
+            self.assertIn(b"You must pay -> You should pay", text.stdout)
+
+    def test_skip_ambiguous_or_unmatched_duties(self):
+        for old, new in [("You must pay. You should pay.", "You should pay."),
+                         ("You must pay.", "You should pay. You should pay."),
+                         ("You must pay.", "They should pay."),
+                         ("You must not pay.", "You should pay."),
+                         ("You must pay.", "You may pay."),
+                         ("You must pay.", "You must pay."),
+                         ("You must pay.", "You should pay now."),
+                         ("You must call `send`.", "You should call `send`."),
+                         ("You must say we should pay.", "You should say we should pay.")]:
+            with self.subTest(old=old, new=new):
+                self.assertFalse(bp.compare(old, new)["obligation_warnings"])
+
+
 class QuantityTests(unittest.TestCase):
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."
