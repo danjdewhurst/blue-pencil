@@ -2706,7 +2706,7 @@ _AUX_NOT_RE = re.compile(
 )
 
 
-_OBLIGATION_RE = re.compile(r"\b(?:must|should)\b")
+_OBLIGATION_RE = re.compile(r"\b(must|should)(n't)?\b")
 
 
 def _claim_indexes(text: str) -> tuple:
@@ -2728,14 +2728,18 @@ def _claim_indexes(text: str) -> tuple:
             key = unicodedata.normalize("NFC", _norm_quotes(visible)).casefold()
             key = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?)\1(?!\w)", r"\2", key)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
-            # Keep negation in the obligation key so a change in polarity
-            # cannot look like a simple change in the strength of a duty.
+            # Group both polarities together to reject competing matches,
+            # but require equal polarity when comparing the two clauses.
             modal = _OBLIGATION_RE.search(key)
             if modal and not _OBLIGATION_RE.search(key, modal.end()):
-                prefix, suffix = key[:modal.start()], key[modal.end():]
-                if re.match(r" \w", suffix) and suffix != " not":
-                    frame = (prefix, suffix)
-                    obligations[frame] = None if frame in obligations else (clause, modal.group())
+                suffix = key[modal.end():]
+                negative = bool(modal[2]) or suffix.startswith(" not ")
+                if not modal[2] and negative:
+                    suffix = suffix[4:]
+                if suffix.startswith(" ") and suffix != " not" and re.search(r"\w", suffix):
+                    frame = (key[:modal.start()], suffix)
+                    entry = (clause, modal[1], negative)
+                    obligations[frame] = None if frame in obligations else entry
             prohibition = key.startswith("do not ")
             key, count = _AUX_NOT_RE.subn(r"\1 ", key)
             if count > 1 or re.search(r"\bnot\b", key):
@@ -2774,7 +2778,7 @@ def _claim_warnings(old: str, new: str) -> tuple:
     duties = []
     for frame, original in old_duties.items():
         edited = new_duties.get(frame)
-        if original and edited and original[1] != edited[1]:
+        if original and edited and original[2] == edited[2] and original[1] != edited[1]:
             duties.append({"before": original[0], "after": edited[0]})
     return warnings, duties
 
