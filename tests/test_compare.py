@@ -881,6 +881,50 @@ class ObligationTests(unittest.TestCase):
                 self.assertFalse(bp.compare(old, new)["obligation_warnings"])
 
 
+class DeadlineTests(unittest.TestCase):
+    def test_reversals(self):
+        for date in ("15 March", "March 15, 2026", "Monday", "2026-03-15", "March", "03/15/2026"):
+            for a, b in [("before", "after"), ("after", "before")]:
+                old = f"Submit {a} {date}"
+                new = f"Submit {b} {date}"
+                with self.subTest(old=old):
+                    result = bp.compare(old + ".", new + ".")
+                    self.assertEqual(result["deadline_warnings"], [{"before": old, "after": new}])
+                    self.assertIn(old + " -> " + new, bp.render_compare(result))
+
+    def test_normalized_clauses(self):
+        old = "On request, submit **before** Friday."
+        new = "On request, submit AF\u200bTER Friday."
+        self.assertEqual(bp.compare(old, new)["deadline_warnings"],
+                         [{"before": "submit **before** Friday", "after": "submit AF\u200bTER Friday"}])
+
+    def test_skip_ambiguous_or_unmatched_dates(self):
+        for old, new in [
+            ("Pay before Monday. Pay after Monday.", "Pay after Monday."),
+            ("Pay before Monday.", "Pay after Monday. Pay after Monday."),
+            ("Pay before March 15, 2025.", "Pay after March 15, 2026."),
+            ("Pay before Monday.", "Pay after Tuesday."),
+            ("Pay before Monday.", "File after Monday."),
+            ("Pay before Monday.", "Pay before Monday."),
+            ("Pay before lunch on Friday.", "Pay after lunch on Friday."),
+            ("Pay before Monday or after Friday.", "Pay after Monday or after Friday."),
+            ("Run `job` before Monday.", "Run `job` after Monday."),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertFalse(bp.compare(old, new)["deadline_warnings"])
+
+    def test_advisory_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.md"
+            path.write_text("Submit before 15 March.", encoding="utf-8")
+            for mode in ("missing", "added"):
+                res = run_cli("compare", str(path), "-", "--json", "--fail-on", mode,
+                              stdin=b"Submit after 15 March.")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(json.loads(res.stdout)["deadline_warnings"],
+                                 [{"before": "Submit before 15 March", "after": "Submit after 15 March"}])
+
+
 class QuantityTests(unittest.TestCase):
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."

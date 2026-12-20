@@ -165,6 +165,8 @@ All three commands accept `--json`. When a scan returns a guide, the JSON includ
 
 Add `--context BRIEF` to `compare` if the edit draws on a second source.
 
+If “Submit before 15 March” becomes “Submit after 15 March”, `compare` shows both clauses. It checks both directions when a date follows “before” or “after” directly and the rest of the clause matches. It skips repeated matches and clauses with more than one “before” or “after”. Check the context, as a clause can omit a condition. JSON lists these pairs under `deadline_warnings` with `before` and `after` fields. The exit code stays the same.
+
 If “You must notify us” becomes “You should notify us”, `compare` shows both clauses. It also flags the reverse change. JSON lists the pairs under `obligation_warnings` with `before` and `after` fields. The exit code stays the same.
 
 This check uses the clause boundaries below. It looks for one “must” or “should” with text after it. The rest of the clause must match, including any negation. It skips repeated matches and can miss paraphrases. Check the context to decide whether the edit changes a duty.
