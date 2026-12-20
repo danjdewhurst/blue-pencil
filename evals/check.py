@@ -450,9 +450,19 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
 
     # Length limits apply in every mode: a review that also rewrites the text
     # is too long.
-    words_in = bp.style_metrics(bp.prepare(source).prose)["words"] or 1
-    words_out = bp.style_metrics(bp.prepare(output).prose)["words"]
-    ratio = words_out / words_in
+    cmp = None
+    if c["mode"] == "review":
+        words_in = bp.style_metrics(bp.prepare(source).prose)["words"]
+        words_out = bp.style_metrics(bp.prepare(output).prose)["words"]
+    elif c.get("no_new_facts") or c.get("no_quantity_warnings") or "max_drift_flags" in c:
+        # The brief is part of the source: a name or date it gives is not invented.
+        cmp, scan = bp.compare_with_scan(source, output, context=c.get("brief", ""))
+        words_in, words_out = cmp["words"]["before"], cmp["words"]["after"]
+    else:
+        scan = bp.scan(output)
+        words_in = bp.style_metrics(bp.prepare(source).prose)["words"]
+        words_out = scan["metrics"]["words"]
+    ratio = words_out / (words_in or 1)
     if "max_words_ratio" in c and ratio > c["max_words_ratio"]:
         fails.append("word ratio %.2f is above %.2f" % (ratio, c["max_words_ratio"]))
     if "min_words_ratio" in c and ratio < c["min_words_ratio"]:
@@ -490,7 +500,6 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         for literal in c.get("preserve", []):
             if output.count(literal) != source.count(literal):
                 fails.append("changed text or occurrence count for %r" % literal)
-        scan = bp.scan(output)
         if "max_repeated_openers" in c:
             runs = scan["metrics"]["repeated_openers"]
             if len(runs) > c["max_repeated_openers"]:
@@ -503,9 +512,7 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         if "max_clusters" in c and len(scan["clusters"]) > c["max_clusters"]:
             fails.append("scan finds %d cluster(s): %s" % (len(scan["clusters"]), [cl["ids"] for cl in scan["clusters"]]))
 
-        if c.get("no_new_facts") or c.get("no_quantity_warnings") or "max_drift_flags" in c:
-            # The brief is part of the source: a name or date it gives is not invented.
-            cmp = bp.compare(source, output, context=c.get("brief", ""))
+        if cmp is not None:
             if c.get("no_quantity_warnings") and cmp["quantity_warnings"]:
                 fails.append("quantity warnings: %s" % cmp["quantity_warnings"])
             if c.get("no_new_facts"):

@@ -58,7 +58,9 @@ python3 scripts/test.py
 python3 evals/check.py --all evals/examples
 ```
 
-The quick command runs test modules in parallel. It uses 1/20 of the usual input sizes for the speed tests and checks paragraph hits instead of the timing ratio. It can miss slowdowns. To check performance, run `python3 -m unittest discover -s tests`. This runs the full inputs in sequence. If you pass options such as `-k test_closed_pipe` to `scripts/test.py`, it delegates to that same unittest command.
+The quick command runs test modules in parallel. It uses 1/20 of the usual input sizes for the speed tests and checks paragraph hits instead of the timing ratio. It can miss slowdowns. For full inputs, run `python3 scripts/test.py -v`. The speed tests run alone after the other modules finish. CI sets `BLUE_PENCIL_STRESS` to `0` for small inputs or `1` for full inputs. Filters such as `-k test_closed_pipe` still go straight to unittest.
+
+Calibration uses up to eight processes. Use `python3 scripts/calibrate.py --jobs 1` for a serial run.
 
 Each PR runs full stress tests on Ubuntu with Python 3.9 and 3.13. Ubuntu 3.10 and Windows 3.13 use the smaller samples. The release workflow tests all five combinations at full size, including Windows 3.10, which needs a separate Python download. It also tests the tagged commit at full size.
 

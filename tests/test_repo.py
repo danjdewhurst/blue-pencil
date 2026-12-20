@@ -632,7 +632,7 @@ class TestRelease(unittest.TestCase):
             {
                 "name": "Unit and repo tests",
                 "env": {"BLUE_PENCIL_STRESS": "${{ (inputs.full || (matrix.os != 'windows-latest' && matrix.python-version != '3.10')) && '1' || '0' }}"},
-                "run": "python -m unittest discover -s tests -v",
+                "run": "python scripts/test.py -v",
             },
             {"name": "Reference rewrites pass their checks", "run": "python evals/check.py --all evals/examples"},
             {"name": "Script runs as a CLI", "run": "python skills/blue-pencil/scripts/bluepencil.py scan README.md --fail-on artefacts"},
@@ -677,7 +677,7 @@ class TestRelease(unittest.TestCase):
         self.assertEqual(checkout["with"], {"ref": tag, "persist-credentials": False})
         env = {"GH_TOKEN": "${{ github.token }}", "TAG": tag}
         self.assertEqual(steps, [
-            {"name": "Test the tagged commit", "run": "python3 -m unittest discover -s tests\npython3 evals/check.py --all evals/examples\n"},
+            {"name": "Test the tagged commit", "run": "python3 scripts/test.py -v\npython3 evals/check.py --all evals/examples\n"},
             {"name": "Build the skill zip", "run": "git archive --format=zip --prefix=blue-pencil/ -o blue-pencil-skill.zip HEAD:skills/blue-pencil\nsha256sum blue-pencil-skill.zip > blue-pencil-skill.zip.sha256\n"},
             {"name": "Attach it to the release", "env": env, "run": 'gh release upload "$TAG" blue-pencil-skill.zip blue-pencil-skill.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"'},
             {"name": "Publish the release", "env": env, "run": 'gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"'},

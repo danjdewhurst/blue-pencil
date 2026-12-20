@@ -1223,6 +1223,11 @@ def _skip_pattern(rule_id: str, m: re.Match, prose: str, menu_lines: dict) -> bo
 
 def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     prep = prepare(text, keep_quotes=keep_quotes)
+    return _scan(prep, style_metrics(prep.prose), plain)
+
+
+def _scan(prep: Prepared, metrics: dict, plain: bool = False) -> dict:
+    metrics = metrics.copy()
     findings = []
 
     # Block quotes are someone else's words, so they are skipped unless
@@ -1265,7 +1270,6 @@ def scan(text: str, keep_quotes: bool = False, plain: bool = False) -> dict:
     # and lists of three count only when a paragraph has two or more. Lists of
     # three are a rhythm pattern (R1), so a short text does not count them.
     # Each list is sorted by offset, so bisect finds a paragraph's share of it.
-    metrics = style_metrics(prep.prose)
     long_enough = metrics["words"] >= SHORT_TEXT_WORDS
     clusters = []
     hits = sorted((f for f in findings if f.kind == "pattern"), key=lambda f: f.offset)
@@ -1466,6 +1470,10 @@ def _run_needed(word) -> int:
 
 
 def style_metrics(prose: str) -> dict:
+    return _style(prose)[0]
+
+
+def _style(prose: str) -> tuple[dict, list, str]:
     sents = sentences(prose)
     lens = [len(words(s)) for s in sents]
     body = " ".join(sents)
@@ -1482,7 +1490,7 @@ def style_metrics(prose: str) -> dict:
     # "-- Dan" sign-off on its own line counts for neither rule.
     varied = len(re.findall(r"[;()?!–]|:(?!//)", body)) + em
     mean = statistics.mean(lens) if lens else 0.0
-    return {
+    metrics = {
         "words": wc,
         "sentences": len(lens),
         "paragraphs": len(para_words),
@@ -1500,15 +1508,16 @@ def style_metrics(prose: str) -> dict:
         "emoji": len(_EMOJI_RE.findall(prose)),
         "repeated_openers": _repeated_openers(prose),
     }
+    return metrics, sents, body
 
 
 def profile(text: str) -> dict:
-    prose = prepare(text).prose
-    m = style_metrics(prose)
+    return _profile(*_style(prepare(text).prose))
+
+
+def _profile(m: dict, sents: list, body: str) -> dict:
     wc = m["words"] or 1
     sc = m["sentences"] or 1
-    sents = sentences(prose)
-    body = " ".join(sents)
     m.update(
         {
             "contractions_per_100w": _per(len(_CONTRACTION_RE.findall(body)), wc),
@@ -2860,7 +2869,19 @@ def compare(old: str, new: str, context: str = "") -> dict:
     context is extra source material, such as the user's brief: facts in it
     are not counted as new, but it does not affect the voice measures.
     """
-    p_old, p_new = profile(old), profile(new)
+    return compare_with_scan(old, new, context)[0]
+
+
+def _scan_and_profile(text: str) -> tuple[dict, dict]:
+    prep = prepare(text)
+    metrics, sents, body = _style(prep.prose)
+    return _scan(prep, metrics), _profile(metrics, sents, body)
+
+
+def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict]:
+    """Return the comparison and the rewrite scan for callers that need both."""
+    s_old, p_old = _scan_and_profile(old)
+    s_new, p_new = _scan_and_profile(new)
     drift = []
     for key, direction in DRIFT_KEYS:
         a, b = p_old.get(key) or 0, p_new.get(key) or 0
@@ -2883,7 +2904,6 @@ def compare(old: str, new: str, context: str = "") -> dict:
     new_raw = _fact_text(new)
     missing = _diff_anchors(a_old, a_new, new_raw)
     added = _diff_anchors(a_new, a_ctx, old_raw)
-    s_old, s_new = scan(old), scan(new)
     negations, obligations, deadlines = _claim_warnings(old, new)
     return {
         "words": {
@@ -2902,7 +2922,7 @@ def compare(old: str, new: str, context: str = "") -> dict:
         "patterns": {"before": len(s_old["patterns"]), "after": len(s_new["patterns"])},
         "artefacts_after": s_new["artefacts"],
         "patterns_after": s_new["patterns"],
-    }
+    }, s_new
 
 
 # ---------------------------------------------------------------------------

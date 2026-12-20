@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import argparse
 import collections
+import os
 import re
 import sys
 import urllib.request
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,6 +36,7 @@ BOOKS = {
 }
 URL = "https://www.gutenberg.org/cache/epub/{id}/pg{id}.txt"
 CHUNK_WORDS = 400
+MAX_JOBS = 8
 
 
 def fetch(book_id: int, cache: Path) -> str:
@@ -63,10 +66,22 @@ def pct(values: list, q: float) -> float:
     return values[int(q * (len(values) - 1))] if values else 0.0
 
 
+def scans(texts: list[str], jobs: int):
+    # Avoid process startup for tiny samples. map preserves example and tie order.
+    if jobs == 1 or len(texts) <= 2:
+        yield from map(bp.scan, texts)
+        return
+    with ProcessPoolExecutor(max_workers=min(jobs, len(texts))) as pool:
+        yield from pool.map(bp.scan, texts)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--cache", default=str(Path.home() / ".cache" / "blue-pencil"), help="where to keep the downloaded books")
     ap.add_argument("--show", type=int, default=3, help="example hits to print per pattern")
+    ap.add_argument("--jobs", type=int, choices=range(1, MAX_JOBS + 1),
+                    default=min(MAX_JOBS, os.cpu_count() or 1),
+                    help="scan processes (default: up to 8 CPUs, 1 for serial)")
     args = ap.parse_args()
 
     hits = collections.Counter()
@@ -74,23 +89,24 @@ def main() -> int:
     notes = collections.Counter()
     cv, dashes, tricolons = [], [], []
     n_chunks = words = cluster_chunks = 0
-    for book_id, title in BOOKS.items():
-        for chunk in chunks(fetch(book_id, Path(args.cache))):
-            res = bp.scan(chunk)
-            m = res["metrics"]
-            n_chunks += 1
-            words += m["words"]
-            cluster_chunks += bool(res["clusters"])
-            for f in res["artefacts"] + res["patterns"]:
-                hits[f["id"]] += 1
-                if len(examples[f["id"]]) < args.show:
-                    examples[f["id"]].append("%s: %s" % (title.split(",")[0], f["text"]))
-            for note in res["notes"]:
-                notes[note.split(":")[0]] += 1
-            if m["sentence_cv"] is not None:
-                cv.append(m["sentence_cv"])
-            dashes.append(m["em_dashes_per_1000"])
-            tricolons.append(1000 * m["tricolons"] / max(m["words"], 1))
+    corpus = [(title, chunk) for book_id, title in BOOKS.items()
+              for chunk in chunks(fetch(book_id, Path(args.cache)))]
+    results = scans([chunk for _, chunk in corpus], args.jobs)
+    for res, (title, _) in zip(results, corpus):
+        m = res["metrics"]
+        n_chunks += 1
+        words += m["words"]
+        cluster_chunks += bool(res["clusters"])
+        for f in res["artefacts"] + res["patterns"]:
+            hits[f["id"]] += 1
+            if len(examples[f["id"]]) < args.show:
+                examples[f["id"]].append("%s: %s" % (title.split(",")[0], f["text"]))
+        for note in res["notes"]:
+            notes[note.split(":")[0]] += 1
+        if m["sentence_cv"] is not None:
+            cv.append(m["sentence_cv"])
+        dashes.append(m["em_dashes_per_1000"])
+        tricolons.append(1000 * m["tricolons"] / max(m["words"], 1))
 
     print("Corpus: %d chunks, %d words, from %s" % (n_chunks, words, "; ".join(BOOKS.values())))
     print("Pattern hits: %.2f per 1,000 words. Chunks with a cluster: %d (%.1f%%)" % (1000 * sum(hits.values()) / max(words, 1), cluster_chunks, 100 * cluster_chunks / max(n_chunks, 1)))
