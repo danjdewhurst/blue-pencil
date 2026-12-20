@@ -996,11 +996,39 @@ class ConditionTests(unittest.TestCase):
             ("If paid.", "IF paid."),
             ("Only if.", "Only unless."),
             ("`If paid`", "`Unless paid`"),
-            ("We ship if you do pay. We ship unless you do not pay.", "We ship unless you do pay."),
-            ("Pay if due before Monday. Pay unless due after Monday.", "Pay unless due before Monday."),
+            ("You qualify if you earn $1,000.", "You qualify unless you earn $1,500."),
+            ("notify_if paid", "notify_unless paid"),
         ):
             with self.subTest(old=old):
                 self.assertFalse(bp.compare(old, new)["condition_warnings"])
+
+    def test_boundaries(self):
+        for prefix, marker in (("Use plan A. ", ""), ("Ask Acme Inc. ", ""), ("", "_"), ("", "__")):
+            for a, b in (("If", "Unless"), ("Unless", "If")):
+                old = marker + a + " you earn $1,000"
+                new = marker + b + " you earn $1,000"
+                end = ", apply." + marker
+                result = bp.compare(prefix + old + end, prefix + new + end)
+                self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
+
+    def test_competing_changes(self):
+        for kind, original, edited in (
+            ("negation", "We ship unless you do not pay", "We ship unless you do pay"),
+            ("obligation", "You must pay unless exempt", "You should pay unless exempt"),
+            ("deadline", "Pay unless due after Monday", "Pay unless due before Monday"),
+        ):
+            other = edited.replace("unless", "if")
+            source = other + ". " + original
+            for old, new, a, b in ((source, edited, original, edited), (edited, source, edited, original)):
+                result = bp.compare(old, new)
+                self.assertFalse(result["condition_warnings"])
+                self.assertEqual(result[kind + "_warnings"], [{"before": a, "after": b}])
+
+    def test_invisible_tags_in_text(self):
+        tag = chr(0xE0061)
+        report = bp.render_compare(bp.compare("If you pay" + tag, "Unless you pay"))
+        self.assertNotIn(tag, report)
+        self.assertIn(r"If you pay\U000e0061 -> Unless you pay", report)
 
     def test_advisory_cli(self):
         with tempfile.TemporaryDirectory() as tmp:

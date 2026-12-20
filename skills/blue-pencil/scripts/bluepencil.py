@@ -878,7 +878,7 @@ _ABBREV_ENDS = {"st", "etc", "inc", "ltd", "co", "jr", "sr", "al"}
 _ABBREV_NUMBER = {"no"}
 _ABBREV = _ABBREV_ALWAYS | _ABBREV_ENDS | _ABBREV_NUMBER
 _SENT_OPENERS = set(
-    """a an the this that these those it its i we he she they you there then but and so or yet if when while
+    """a an the this that these those it its i we he she they you there then but and so or yet if unless when while
     after before as in on at for with by from to of our my his her their your what why how who which where
     some many most all each every no not now later still also however here today next first finally
     eventually instead meanwhile soon once since until because although though""".split()
@@ -2734,6 +2734,10 @@ def _claim_parts(line: str):
     start = 0
     for sep in re.finditer(r"[;,|]| (?:and|but|while) ", line, re.IGNORECASE):
         if sep[0] == ",":
+            # Keep grouped numbers and decimal commas intact.
+            i = sep.start()
+            if i and line[i - 1].isdigit() and line[i + 1:i + 2].isdigit():
+                continue
             # Ignore emphasis for the boundary check but retain the source spans.
             left = line[max(start, sep.start() - 64):sep.start()].strip("*_ ")
             right = line[sep.end():sep.end() + 64].strip("*_ ")
@@ -2786,11 +2790,15 @@ def _claim_indexes(text: str) -> tuple:
                 continue
             normalized = _claim_text(clause)
             key = normalized.casefold()
-            condition = _CONDITION_RE.search(key)
-            if condition and not _CONDITION_RE.search(key, condition.end()):
-                suffix = key[condition.end():]
+            # A comma can split an emphasised sentence before its closing marker.
+            condition_key = key
+            if key.startswith("_") and line.rstrip(".!?").endswith("_"):
+                condition_key = key.lstrip("_")
+            condition = _CONDITION_RE.search(condition_key)
+            if condition and not _CONDITION_RE.search(condition_key, condition.end()):
+                suffix = condition_key[condition.end():]
                 if suffix.startswith(" ") and re.search(r"\w", suffix):
-                    frame = (key[:condition.start()], suffix)
+                    frame = (condition_key[:condition.start()], suffix)
                     conditions[frame] = None if frame in conditions else (clause, condition[0])
             if "before" in key or "after" in key:
                 _index_deadline(clause, normalized, deadlines)
@@ -3071,7 +3079,13 @@ def render_profile(m: dict, path: str) -> str:
 
 
 def _compare_line(line: str) -> str:
-    """Keep control sequences and direction overrides out of terminal output."""
+    """Escape controls, direction overrides and hidden tags in terminal output."""
+    def visible_tags(match):
+        if _is_subdivision_flag(line, match.start(), match.end()):
+            return match[0]
+        return ascii(match[0])[1:-1]
+
+    line = re.sub(r"[\U000e0000-\U000e007f]+", visible_tags, line)
     return "".join(ascii(c)[1:-1] if unicodedata.category(c) == "Cc" or c in BIDI_CONTROLS else c
                    for c in line)
 
