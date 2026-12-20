@@ -2706,6 +2706,7 @@ _AUX_NOT_RE = re.compile(
 )
 
 
+_LEADING_DO_NOT_RE = re.compile(r"^(?:(?:i|we|you|they) )?do not ")
 _OBLIGATION_RE = re.compile(r"\b(must|should)(n't)?\b")
 _DIRECTION_RE = re.compile(r"\b(before|after)\b", re.IGNORECASE)
 
@@ -2758,6 +2759,7 @@ def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
 def _claim_indexes(text: str) -> tuple:
     """Index clauses by affirmative form, obligation and deadline. A repeated key is ambiguous."""
     index = {}
+    plain_forms = {}
     obligations = {}
     deadlines: dict = {}
     # Skip clauses with masked subjects, but allow prose beside comments.
@@ -2788,39 +2790,45 @@ def _claim_indexes(text: str) -> tuple:
                     frame = (key[:modal.start()], suffix)
                     entry = (clause, modal[1], negative)
                     obligations[frame] = None if frame in obligations else entry
-            prohibition = key.startswith("do not ")
+            leading = _LEADING_DO_NOT_RE.match(key)
             key, count = _AUX_NOT_RE.subn(r"\1 ", key)
             if count > 1 or re.search(r"\bnot\b", key):
                 continue
-            index[key] = None if key in index else (clause, bool(count), prohibition)
-    return index, obligations, deadlines
+            # Count competing negatives before the exact index collapses duplicates.
+            if leading:
+                plain = key.replace("do ", "", 1)
+                plain_forms[plain] = None if plain in plain_forms else key
+            index[key] = None if key in index else (clause, bool(count))
+    return index, plain_forms, obligations, deadlines
 
 
 def _negation_warnings(old: str, new: str) -> list:
     return _claim_warnings(old, new)[0]
 
 
+def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
+    """Pair unique plain affirmatives only when neither clause has an exact match."""
+    matches = {}
+    for plain, key in forms.items():
+        if not key or not negative.get(key) or key in positive or plain in negative:
+            continue
+        candidate = positive.get(plain)
+        if candidate and not candidate[1]:
+            matches[plain] = key
+    return matches
+
+
 def _claim_warnings(old: str, new: str) -> tuple:
-    before, old_duties, old_dates = _claim_indexes(old)
-    after, new_duties, new_dates = _claim_indexes(new)
+    before, old_forms, old_duties, old_dates = _claim_indexes(old)
+    after, new_forms, new_duties, new_dates = _claim_indexes(new)
     warnings = []
+    removed = _plain_matches(old_forms, before, after)
+    alternates = {key: plain for plain, key in removed.items()}
+    alternates.update(_plain_matches(new_forms, after, before))
     for key, original in before.items():
         if not original:
             continue
-        edited = after.get(key)
-        # Prefer exact matches (including ambiguous ones). Only pair a
-        # prohibition with a bare command if neither survived on its own.
-        if key not in after:
-            if original[2]:
-                alternate = key.removeprefix("do ")
-                if alternate not in before:
-                    edited = after.get(alternate)
-            elif not original[1]:
-                alternate = "do " + key
-                if alternate not in before:
-                    candidate = after.get(alternate)
-                    if candidate and candidate[2]:
-                        edited = candidate
+        edited = after.get(alternates.get(key, key))
         if edited and original[1] != edited[1]:
             warnings.append({"before": original[0], "after": edited[0]})
     # A negation elsewhere in the clause may explain the same edit.
