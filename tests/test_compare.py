@@ -1003,12 +1003,21 @@ class ConditionTests(unittest.TestCase):
                 self.assertFalse(bp.compare(old, new)["condition_warnings"])
 
     def test_boundaries(self):
-        for prefix, marker in (("Use plan A. ", ""), ("Ask Acme Inc. ", ""), ("", "_"), ("", "__")):
+        for prefix, marker in (("Use plan A. ", ""), ("Ask Acme Inc. ", ""), ("Use plan A. ", "_"), ("", "__")):
             for a, b in (("If", "Unless"), ("Unless", "If")):
                 old = marker + a + " you earn $1,000"
                 new = marker + b + " you earn $1,000"
                 end = ", apply." + marker
                 result = bp.compare(prefix + old + end, prefix + new + end)
+                self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
+
+    def test_emphasis_after_abbreviations(self):
+        for prefix, a, b in (
+            ("Ask Acme Inc. ", "**If** you pay", "Unless you pay"),
+            ("Use plan A. ", "_If you earn $1,000_", "_Unless you earn $1,000_"),
+        ):
+            for old, new in ((a, b), (b, a)):
+                result = bp.compare(prefix + old + ", apply.", prefix + new + ", apply.")
                 self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
 
     def test_competing_changes(self):

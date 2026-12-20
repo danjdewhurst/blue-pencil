@@ -964,7 +964,13 @@ def _split_unit(unit: str) -> list:
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
         if nxt:
             key = last.lower().rstrip(".")
-            nxt_word = _NEXT_WORD_RE.match(nxt).group(1).lower()
+            opener = nxt
+            if nxt.startswith(("_", "*")):
+                plain = nxt.lstrip(nxt[0])
+                marker = nxt[:len(nxt) - len(plain)]
+                if len(marker) <= 3 and marker in plain:
+                    opener = plain.replace(marker, "", 1)
+            nxt_word = _NEXT_WORD_RE.match(opener).group(1).lower()
             initial = len(last) == 1 and "A" <= last <= "Z"
             if (
                 key in _ABBREV_ALWAYS
@@ -2782,6 +2788,7 @@ def _claim_indexes(text: str) -> tuple:
     prose = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", prose)
     for sentence in sentences(prose):
         line = " ".join(sentence.split())
+        sentence_end = line.rstrip(".!?")
         for part in _claim_parts(line):
             if "\ufffc" in part or "~~" in part:
                 continue
@@ -2792,8 +2799,11 @@ def _claim_indexes(text: str) -> tuple:
             key = normalized.casefold()
             # A comma can split an emphasised sentence before its closing marker.
             condition_key = key
-            if key.startswith("_") and line.rstrip(".!?").endswith("_"):
-                condition_key = key.lstrip("_")
+            if key.startswith("_"):
+                plain = key.lstrip("_")
+                marker = key[:len(key) - len(plain)]
+                if len(marker) <= 3 and (plain.endswith(marker) or sentence_end.endswith(marker)):
+                    condition_key = plain.removesuffix(marker)
             condition = _CONDITION_RE.search(condition_key)
             if condition and not _CONDITION_RE.search(condition_key, condition.end()):
                 suffix = condition_key[condition.end():]
