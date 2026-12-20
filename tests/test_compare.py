@@ -789,6 +789,8 @@ class NegationTests(unittest.TestCase):
             ("We do not share. We share.", "We share."),
             ("We do not share.", "We share. We do not share."),
             ("We do not share. We don't share.", "We share."),
+            ("Don't you agree? You don't agree.", "You agree."),
+            ("Don't you agree? Don't you agree? You don't agree.", "You agree."),
             ("We do not only share.", "We only share."),
             ("We do not share.", "They share."),
             ("We do not share files.", "We share photos."),

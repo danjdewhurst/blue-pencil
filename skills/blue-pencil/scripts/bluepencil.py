@@ -2759,6 +2759,7 @@ def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
 def _claim_indexes(text: str) -> tuple:
     """Index clauses by affirmative form, obligation and deadline. A repeated key is ambiguous."""
     index = {}
+    plain_forms = {}
     obligations = {}
     deadlines: dict = {}
     # Skip clauses with masked subjects, but allow prose beside comments.
@@ -2793,35 +2794,37 @@ def _claim_indexes(text: str) -> tuple:
             key, count = _AUX_NOT_RE.subn(r"\1 ", key)
             if count > 1 or re.search(r"\bnot\b", key):
                 continue
-            # Keep "do" for exact matches, but also remember the plain affirmative.
-            plain = key.replace("do ", "", 1) if leading else None
-            index[key] = None if key in index else (clause, bool(count), plain)
-    return index, obligations, deadlines
+            # Count competing negatives before the exact index collapses duplicates.
+            if leading:
+                plain = key.replace("do ", "", 1)
+                plain_forms[plain] = None if plain in plain_forms else key
+            index[key] = None if key in index else (clause, bool(count))
+    return index, plain_forms, obligations, deadlines
 
 
 def _negation_warnings(old: str, new: str) -> list:
     return _claim_warnings(old, new)[0]
 
 
-def _plain_matches(negative: dict, positive: dict) -> dict:
-    """Pair unmatched 'do not' clauses with unique plain affirmatives."""
+def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
+    """Pair unique plain affirmatives only when neither clause has an exact match."""
     matches = {}
-    for key, entry in negative.items():
-        if not entry or not entry[2] or key in positive:
+    for plain, key in forms.items():
+        if not key or not negative.get(key) or key in positive or plain in negative:
             continue
-        plain = entry[2]
         candidate = positive.get(plain)
-        if plain not in negative and candidate and not candidate[1]:
-            matches[plain] = None if plain in matches else key
-    return {plain: key for plain, key in matches.items() if key}
+        if candidate and not candidate[1]:
+            matches[plain] = key
+    return matches
 
 
 def _claim_warnings(old: str, new: str) -> tuple:
-    before, old_duties, old_dates = _claim_indexes(old)
-    after, new_duties, new_dates = _claim_indexes(new)
+    before, old_forms, old_duties, old_dates = _claim_indexes(old)
+    after, new_forms, new_duties, new_dates = _claim_indexes(new)
     warnings = []
-    alternates = {key: plain for plain, key in _plain_matches(before, after).items()}
-    alternates.update(_plain_matches(after, before))
+    removed = _plain_matches(old_forms, before, after)
+    alternates = {key: plain for plain, key in removed.items()}
+    alternates.update(_plain_matches(new_forms, after, before))
     for key, original in before.items():
         if not original:
             continue
