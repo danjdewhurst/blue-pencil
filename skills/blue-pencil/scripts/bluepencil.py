@@ -2718,35 +2718,41 @@ def _claim_text(clause: str) -> str:
     return text
 
 
-# Keep dates such as "Monday, March 2, 2026" together, even with emphasis.
-_DEADLINE_BREAK = re.compile(
-    r",(?! *[*_]{0,3}(?:\d{4}(?:\b|_)|\d{1,2}(?:/|" + _ORD + r" +" + _MONTHS + r")|"
-    + _MONTHS + r" +\d))|[;|]| (?:and|but|while) ",
-    re.IGNORECASE,
-)
+def _claim_parts(line: str):
+    """Keep weekday, calendar date and year together in every claim index."""
+    start = 0
+    for sep in re.finditer(r"[;,|]| (?:and|but|while) ", line, re.IGNORECASE):
+        if sep[0] == ",":
+            # Ignore emphasis for the boundary check but retain the source spans.
+            left = line[max(start, sep.start() - 64):sep.start()].strip("*_ ")
+            right = line[sep.end():sep.end() + 64].strip("*_ ")
+            left = re.sub(r"[*_]", "", left)
+            right = re.sub(r"[*_]", "", right)
+            if re.search(r"\b" + _DAYS + r"$", left, re.IGNORECASE) and _DATE_RE_ANY_CASE.match(right):
+                continue
+            if re.match(r"\d{4}\b", right) and re.search(
+                    r"\b(?:" + _MONTHS + r" +\d{1,2}" + _ORD + r"|\d{1,2}" + _ORD + r" +" + _MONTHS + r")$",
+                    left, re.IGNORECASE):
+                continue
+        yield line[start:sep.start()]
+        start = sep.end()
+    yield line[start:]
 
 
-def _index_deadlines(line: str, deadlines: dict) -> None:
-    if line.isascii() and not re.search("before|after", line, re.IGNORECASE):
+def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
+    # Markdown can also enclose a punctuated date or a whole date phrase.
+    text = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})([^\W_](?:[^\W_]|[ ,/-])*)\1(?!\w)", r"\2", text)
+    direction = _DIRECTION_RE.search(text)
+    if not direction or _DIRECTION_RE.search(text, direction.end()):
         return
-    for part in _DEADLINE_BREAK.split(line):
-        if "\ufffc" in part or "~~" in part:
-            continue
-        clause = part.strip().rstrip(".!?")
-        text = _claim_text(clause)
-        # Markdown can also enclose a punctuated date or a whole date phrase.
-        text = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})([^\W_](?:[^\W_]|[ ,/-])*)\1(?!\w)", r"\2", text)
-        direction = _DIRECTION_RE.search(text)
-        if not direction or _DIRECTION_RE.search(text, direction.end()):
-            continue
-        suffix = text[direction.end():]
-        date = _DATE_RE_ANY_CASE.match(text, direction.end() + 1)
-        if not suffix.startswith(" ") or not date:
-            continue
-        if date[7] and not date[8] and not _bare_month_is_date(text, date.start(), date.end()):
-            continue
-        frame = (text[:direction.start()].casefold(), suffix.casefold())
-        deadlines[frame] = None if frame in deadlines else (clause, direction[1].lower())
+    suffix = text[direction.end():]
+    date = _DATE_RE_ANY_CASE.match(text, direction.end() + 1)
+    if not suffix.startswith(" ") or not date:
+        return
+    if date[7] and not date[8] and not _bare_month_is_date(text, date.start(), date.end()):
+        return
+    frame = (text[:direction.start()].casefold(), suffix.casefold())
+    deadlines[frame] = None if frame in deadlines else (clause, direction[1].lower())
 
 
 def _claim_indexes(text: str) -> tuple:
@@ -2759,14 +2765,16 @@ def _claim_indexes(text: str) -> tuple:
     prose = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", prose)
     for sentence in sentences(prose):
         line = " ".join(sentence.split())
-        _index_deadlines(line, deadlines)
-        for part in re.split(r"[;,|]| (?:and|but|while) ", line, flags=re.I):
+        for part in _claim_parts(line):
             if "\ufffc" in part or "~~" in part:
                 continue
             clause = part.strip().rstrip(".!?")
             if not clause:
                 continue
-            key = _claim_text(clause).casefold()
+            normalized = _claim_text(clause)
+            key = normalized.casefold()
+            if "before" in key or "after" in key:
+                _index_deadline(clause, normalized, deadlines)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
             # Group both polarities together to reject competing matches,
             # but require equal polarity when comparing the two clauses.
@@ -2831,10 +2839,7 @@ def _claim_warnings(old: str, new: str) -> tuple:
     deadlines = []
     for frame, original in old_dates.items():
         edited = new_dates.get(frame)
-        if not original or not edited:
-            continue
-        # Negation and obligation pairs end at the first comma, even in a date.
-        if original[0].partition(",")[0].rstrip() in used_before or edited[0].partition(",")[0].rstrip() in used_after:
+        if not original or not edited or original[0] in used_before or edited[0] in used_after:
             continue
         if original[1] != edited[1]:
             deadlines.append({"before": original[0], "after": edited[0]})

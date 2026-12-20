@@ -909,6 +909,14 @@ class DeadlineTests(unittest.TestCase):
         self.assertEqual(bp.compare(old, new)["deadline_warnings"],
                          [{"before": "Pay before Monday, March 2, 2026", "after": "Pay after Monday, March 2, 2026"}])
 
+    def test_different_dates_do_not_compete(self):
+        old = "Pay before Monday, March 2, 2026. Do not pay after Monday, March 9, 2026."
+        new = "Pay after Monday, March 2, 2026."
+        result = bp.compare(old, new)
+        self.assertFalse(result["negation_warnings"])
+        self.assertEqual(result["deadline_warnings"],
+                         [{"before": "Pay before Monday, March 2, 2026", "after": new[:-1]}])
+
     def test_competing_changes(self):
         for old, new, kind in [
             ("Pay before May 5, 2026. Do not pay after May 5, 2026.", "Pay after May 5, 2026.", "negation"),
@@ -923,6 +931,7 @@ class DeadlineTests(unittest.TestCase):
     def test_skip_ambiguous_or_unmatched_dates(self):
         for old, new in [
             ("Pay before Monday. Pay _before_ Monday.", "Pay after Monday."),
+            ("Pay before Monday, March **2**, 2026.", "Pay after Monday, March **9**, 2026."),
             ("Pay before Monday, March 2, 2026.", "Pay after Monday, March 9, 2026."),
             ("Pay before March 15, **2025**.", "Pay after March 15, **2026**."),
             ("Pay before Monday. Pay after Monday.", "Pay after Monday."),
