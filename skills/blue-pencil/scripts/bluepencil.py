@@ -2707,27 +2707,74 @@ _AUX_NOT_RE = re.compile(
 
 
 _OBLIGATION_RE = re.compile(r"\b(must|should)(n't)?\b")
+_DIRECTION_RE = re.compile(r"\b(before|after)\b", re.IGNORECASE)
+
+
+def _claim_text(clause: str) -> str:
+    visible = "".join(c for c in clause if unicodedata.category(c) != "Cf")
+    text = unicodedata.normalize("NFC", _norm_quotes(visible))
+    text = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?(?: \w+(?:'\w+)?)*)\1(?!\w)",
+                  r"\2", text)
+    return text
+
+
+def _claim_parts(line: str):
+    """Keep weekday, calendar date and year together in every claim index."""
+    start = 0
+    for sep in re.finditer(r"[;,|]| (?:and|but|while) ", line, re.IGNORECASE):
+        if sep[0] == ",":
+            # Ignore emphasis for the boundary check but retain the source spans.
+            left = line[max(start, sep.start() - 64):sep.start()].strip("*_ ")
+            right = line[sep.end():sep.end() + 64].strip("*_ ")
+            left = re.sub(r"[*_]", "", left)
+            right = re.sub(r"[*_]", "", right)
+            if re.search(r"\b" + _DAYS + r"$", left, re.IGNORECASE) and _DATE_RE_ANY_CASE.match(right):
+                continue
+            if re.match(r"\d{4}\b", right) and re.search(
+                    r"\b(?:" + _MONTHS + r" +\d{1,2}" + _ORD + r"|\d{1,2}" + _ORD + r" +" + _MONTHS + r")$",
+                    left, re.IGNORECASE):
+                continue
+        yield line[start:sep.start()]
+        start = sep.end()
+    yield line[start:]
+
+
+def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
+    # Markdown can also enclose a punctuated date or a whole date phrase.
+    text = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})([^\W_](?:[^\W_]|[ ,/-])*)\1(?!\w)", r"\2", text)
+    direction = _DIRECTION_RE.search(text)
+    if not direction or _DIRECTION_RE.search(text, direction.end()):
+        return
+    suffix = text[direction.end():]
+    date = _DATE_RE_ANY_CASE.match(text, direction.end() + 1)
+    if not suffix.startswith(" ") or not date:
+        return
+    if date[7] and not date[8] and not _bare_month_is_date(text, date.start(), date.end()):
+        return
+    frame = (text[:direction.start()].casefold(), suffix.casefold())
+    deadlines[frame] = None if frame in deadlines else (clause, direction[1].lower())
 
 
 def _claim_indexes(text: str) -> tuple:
-    """Index clauses by affirmative form and by text around must or should. A repeated key is ambiguous."""
+    """Index clauses by affirmative form, obligation and deadline. A repeated key is ambiguous."""
     index = {}
     obligations = {}
+    deadlines: dict = {}
     # Skip clauses with masked subjects, but allow prose beside comments.
     prose = prepare(text, keep_quotes=True, mark_inline=True).prose
     prose = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", prose)
     for sentence in sentences(prose):
         line = " ".join(sentence.split())
-        for part in re.split(r"[;,|]| (?:and|but|while) ", line, flags=re.I):
+        for part in _claim_parts(line):
             if "\ufffc" in part or "~~" in part:
                 continue
             clause = part.strip().rstrip(".!?")
             if not clause:
                 continue
-            visible = "".join(c for c in clause if unicodedata.category(c) != "Cf")
-            key = unicodedata.normalize("NFC", _norm_quotes(visible)).casefold()
-            key = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?(?: \w+(?:'\w+)?)*)\1(?!\w)",
-                         r"\2", key)
+            normalized = _claim_text(clause)
+            key = normalized.casefold()
+            if "before" in key or "after" in key:
+                _index_deadline(clause, normalized, deadlines)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
             # Group both polarities together to reject competing matches,
             # but require equal polarity when comparing the two clauses.
@@ -2746,7 +2793,7 @@ def _claim_indexes(text: str) -> tuple:
             if count > 1 or re.search(r"\bnot\b", key):
                 continue
             index[key] = None if key in index else (clause, bool(count), prohibition)
-    return index, obligations
+    return index, obligations, deadlines
 
 
 def _negation_warnings(old: str, new: str) -> list:
@@ -2754,8 +2801,8 @@ def _negation_warnings(old: str, new: str) -> list:
 
 
 def _claim_warnings(old: str, new: str) -> tuple:
-    before, old_duties = _claim_indexes(old)
-    after, new_duties = _claim_indexes(new)
+    before, old_duties, old_dates = _claim_indexes(old)
+    after, new_duties, new_dates = _claim_indexes(new)
     warnings = []
     for key, original in before.items():
         if not original:
@@ -2786,7 +2833,17 @@ def _claim_warnings(old: str, new: str) -> tuple:
             continue
         if original[2] == edited[2] and original[1] != edited[1]:
             duties.append({"before": original[0], "after": edited[0]})
-    return warnings, duties
+    # Reserve clauses that already explain another change.
+    used_before.update(change["before"] for change in duties)
+    used_after.update(change["after"] for change in duties)
+    deadlines = []
+    for frame, original in old_dates.items():
+        edited = new_dates.get(frame)
+        if not original or not edited or original[0] in used_before or edited[0] in used_after:
+            continue
+        if original[1] != edited[1]:
+            deadlines.append({"before": original[0], "after": edited[0]})
+    return warnings, duties, deadlines
 
 
 def compare(old: str, new: str, context: str = "") -> dict:
@@ -2819,7 +2876,7 @@ def compare(old: str, new: str, context: str = "") -> dict:
     missing = _diff_anchors(a_old, a_new, new_raw)
     added = _diff_anchors(a_new, a_ctx, old_raw)
     s_old, s_new = scan(old), scan(new)
-    negations, obligations = _claim_warnings(old, new)
+    negations, obligations, deadlines = _claim_warnings(old, new)
     return {
         "words": {
             "before": p_old["words"],
@@ -2830,6 +2887,7 @@ def compare(old: str, new: str, context: str = "") -> dict:
         "quantity_warnings": _quantity_warnings(old, new),
         "negation_warnings": negations,
         "obligation_warnings": obligations,
+        "deadline_warnings": deadlines,
         "missing": missing,
         "added": added,
         "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
@@ -2998,7 +3056,7 @@ def render_compare(res: dict) -> str:
         out.append("Check these quantities against the source:")
         out.extend("  " + warning for warning in res["quantity_warnings"])
         out.append("")
-    for kind in ("negation", "obligation"):
+    for kind in ("negation", "obligation", "deadline"):
         changes = res[kind + "_warnings"]
         if not changes:
             continue
