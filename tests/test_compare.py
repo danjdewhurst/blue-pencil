@@ -977,6 +977,43 @@ class DeadlineTests(unittest.TestCase):
                                  [{"before": "Submit before 15 March", "after": "Submit after 15 March"}])
 
 
+class ConditionTests(unittest.TestCase):
+    def test_reversals(self):
+        for a, b in (("You qualify if you pay", "You qualify unless you pay"),
+                     ("**If** you pay", "Unless you pay")):
+            for old, new in ((a, b), (b, a)):
+                with self.subTest(old=old):
+                    result = bp.compare(old + ", we ship.", new + ", we ship.")
+                    self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
+                    self.assertIn(old + " -> " + new, bp.render_compare(result))
+
+    def test_exclusions(self):
+        for old, new in (
+            ("If paid. If paid.", "Unless paid."),
+            ("If paid.", "Unless paid. If paid."),
+            ("If paid if due.", "Unless paid if due."),
+            ("If paid.", "Unless due."),
+            ("If paid.", "IF paid."),
+            ("Only if.", "Only unless."),
+            ("`If paid`", "`Unless paid`"),
+            ("We ship if you do pay. We ship unless you do not pay.", "We ship unless you do pay."),
+            ("Pay if due before Monday. Pay unless due after Monday.", "Pay unless due before Monday."),
+        ):
+            with self.subTest(old=old):
+                self.assertFalse(bp.compare(old, new)["condition_warnings"])
+
+    def test_advisory_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.md"
+            path.write_text("You qualify if you pay.", encoding="utf-8")
+            for mode in ("missing", "added"):
+                res = run_cli("compare", str(path), "-", "--json", "--fail-on", mode,
+                              stdin=b"You qualify unless you pay.")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(json.loads(res.stdout)["condition_warnings"],
+                                 [{"before": "You qualify if you pay", "after": "You qualify unless you pay"}])
+
+
 class QuantityTests(unittest.TestCase):
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."

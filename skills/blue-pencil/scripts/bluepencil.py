@@ -2716,6 +2716,7 @@ _AUX_NOT_RE = re.compile(
 
 
 _LEADING_DO_NOT_RE = re.compile(r"^(?:(?:i|we|you|they) )?do not ")
+_CONDITION_RE = re.compile(r"\b(?:if|unless)\b")
 _OBLIGATION_RE = re.compile(r"\b(must|should)(n't)?\b")
 _DIRECTION_RE = re.compile(r"\b(before|after)\b", re.IGNORECASE)
 
@@ -2766,11 +2767,12 @@ def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
 
 
 def _claim_indexes(text: str) -> tuple:
-    """Index clauses by affirmative form, obligation and deadline. A repeated key is ambiguous."""
+    """Index clauses by affirmative form, obligation, deadline and condition. A repeated key is ambiguous."""
     index = {}
     plain_forms = {}
     obligations = {}
     deadlines: dict = {}
+    conditions = {}
     # Skip clauses with masked subjects, but allow prose beside comments.
     prose = prepare(text, keep_quotes=True, mark_inline=True).prose
     prose = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", prose)
@@ -2784,6 +2786,12 @@ def _claim_indexes(text: str) -> tuple:
                 continue
             normalized = _claim_text(clause)
             key = normalized.casefold()
+            condition = _CONDITION_RE.search(key)
+            if condition and not _CONDITION_RE.search(key, condition.end()):
+                suffix = key[condition.end():]
+                if suffix.startswith(" ") and re.search(r"\w", suffix):
+                    frame = (key[:condition.start()], suffix)
+                    conditions[frame] = None if frame in conditions else (clause, condition[0])
             if "before" in key or "after" in key:
                 _index_deadline(clause, normalized, deadlines)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
@@ -2808,7 +2816,7 @@ def _claim_indexes(text: str) -> tuple:
                 plain = key.replace("do ", "", 1)
                 plain_forms[plain] = None if plain in plain_forms else key
             index[key] = None if key in index else (clause, bool(count))
-    return index, plain_forms, obligations, deadlines
+    return index, plain_forms, obligations, deadlines, conditions
 
 
 def _negation_warnings(old: str, new: str) -> list:
@@ -2828,8 +2836,8 @@ def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
 
 
 def _claim_warnings(old: str, new: str) -> tuple:
-    before, old_forms, old_duties, old_dates = _claim_indexes(old)
-    after, new_forms, new_duties, new_dates = _claim_indexes(new)
+    before, old_forms, old_duties, old_dates, old_conditions = _claim_indexes(old)
+    after, new_forms, new_duties, new_dates, new_conditions = _claim_indexes(new)
     warnings = []
     removed = _plain_matches(old_forms, before, after)
     alternates = {key: plain for plain, key in removed.items()}
@@ -2850,17 +2858,23 @@ def _claim_warnings(old: str, new: str) -> tuple:
             continue
         if original[2] == edited[2] and original[1] != edited[1]:
             duties.append({"before": original[0], "after": edited[0]})
-    # Reserve clauses that already explain another change.
-    used_before.update(change["before"] for change in duties)
-    used_after.update(change["after"] for change in duties)
-    deadlines = []
-    for frame, original in old_dates.items():
-        edited = new_dates.get(frame)
-        if not original or not edited or original[0] in used_before or edited[0] in used_after:
-            continue
-        if original[1] != edited[1]:
-            deadlines.append({"before": original[0], "after": edited[0]})
-    return warnings, duties, deadlines
+
+    def reversals(old_index, new_index, previous):
+        # Reserve clauses that already explain another change.
+        used_before.update(change["before"] for change in previous)
+        used_after.update(change["after"] for change in previous)
+        changes = []
+        for frame, original in old_index.items():
+            edited = new_index.get(frame)
+            if not original or not edited or original[0] in used_before or edited[0] in used_after:
+                continue
+            if original[1] != edited[1]:
+                changes.append({"before": original[0], "after": edited[0]})
+        return changes
+
+    deadlines = reversals(old_dates, new_dates, duties)
+    conditions = reversals(old_conditions, new_conditions, deadlines)
+    return warnings, duties, deadlines, conditions
 
 
 def compare(old: str, new: str, context: str = "") -> dict:
@@ -2904,7 +2918,7 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
     new_raw = _fact_text(new)
     missing = _diff_anchors(a_old, a_new, new_raw)
     added = _diff_anchors(a_new, a_ctx, old_raw)
-    negations, obligations, deadlines = _claim_warnings(old, new)
+    negations, obligations, deadlines, conditions = _claim_warnings(old, new)
     return {
         "words": {
             "before": p_old["words"],
@@ -2916,6 +2930,7 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
         "negation_warnings": negations,
         "obligation_warnings": obligations,
         "deadline_warnings": deadlines,
+        "condition_warnings": conditions,
         "missing": missing,
         "added": added,
         "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
@@ -3084,7 +3099,7 @@ def render_compare(res: dict) -> str:
         out.append("Check these quantities against the source:")
         out.extend("  " + warning for warning in res["quantity_warnings"])
         out.append("")
-    for kind in ("negation", "obligation", "deadline"):
+    for kind in ("negation", "obligation", "deadline", "condition"):
         changes = res[kind + "_warnings"]
         if not changes:
             continue
