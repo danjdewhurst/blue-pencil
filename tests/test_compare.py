@@ -898,8 +898,33 @@ class DeadlineTests(unittest.TestCase):
         self.assertEqual(bp.compare(old, new)["deadline_warnings"],
                          [{"before": "submit **before** Friday", "after": "submit AF\u200bTER Friday"}])
 
+    def test_emphasis_and_complete_dates(self):
+        for date in ("**2026-03-15**", "__03/15/2026__", "**March 15, 2026**", "Monday, March 2, 2026"):
+            old = f"Pay _before_ {date}"
+            new = f"Pay __after__ {date}"
+            with self.subTest(date=date):
+                self.assertEqual(bp.compare(old, new)["deadline_warnings"], [{"before": old, "after": new}])
+        old = "Pay before Monday, March 2, 2026. Pay before Monday, March 9, 2026."
+        new = old.replace("before", "after", 1)
+        self.assertEqual(bp.compare(old, new)["deadline_warnings"],
+                         [{"before": "Pay before Monday, March 2, 2026", "after": "Pay after Monday, March 2, 2026"}])
+
+    def test_competing_changes(self):
+        for old, new, kind in [
+            ("Pay before May 5, 2026. Do not pay after May 5, 2026.", "Pay after May 5, 2026.", "negation"),
+            ("For A, pay before Monday. For B, do not pay after Monday.", "For B, pay after Monday.", "negation"),
+            ("You must pay before Monday. You should pay after Monday.", "You must pay after Monday.", "obligation"),
+        ]:
+            for source, edit in [(old, new), (new, old)]:
+                result = bp.compare(source, edit)
+                self.assertTrue(result[kind + "_warnings"])
+                self.assertFalse(result["deadline_warnings"])
+
     def test_skip_ambiguous_or_unmatched_dates(self):
         for old, new in [
+            ("Pay before Monday. Pay _before_ Monday.", "Pay after Monday."),
+            ("Pay before Monday, March 2, 2026.", "Pay after Monday, March 9, 2026."),
+            ("Pay before March 15, **2025**.", "Pay after March 15, **2026**."),
             ("Pay before Monday. Pay after Monday.", "Pay after Monday."),
             ("Pay before Monday.", "Pay after Monday. Pay after Monday."),
             ("Pay before March 15, 2025.", "Pay after March 15, 2026."),

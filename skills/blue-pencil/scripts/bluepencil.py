@@ -2718,15 +2718,24 @@ def _claim_text(clause: str) -> str:
     return text
 
 
+# Keep dates such as "Monday, March 2, 2026" together, even with emphasis.
+_DEADLINE_BREAK = re.compile(
+    r",(?! *[*_]{0,3}(?:\d{4}(?:\b|_)|\d{1,2}(?:/|" + _ORD + r" +" + _MONTHS + r")|"
+    + _MONTHS + r" +\d))|[;|]| (?:and|but|while) ",
+    re.IGNORECASE,
+)
+
+
 def _index_deadlines(line: str, deadlines: dict) -> None:
-    if line.isascii() and not _DIRECTION_RE.search(line):
+    if line.isascii() and not re.search("before|after", line, re.IGNORECASE):
         return
-    # Keep the year in "March 15, 2026" so different years cannot pair.
-    for part in re.split(r",(?! +\d{4}\b)|[;|]| (?:and|but|while) ", line, flags=re.IGNORECASE):
+    for part in _DEADLINE_BREAK.split(line):
         if "\ufffc" in part or "~~" in part:
             continue
         clause = part.strip().rstrip(".!?")
         text = _claim_text(clause)
+        # Markdown can also enclose a punctuated date or a whole date phrase.
+        text = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})([^\W_](?:[^\W_]|[ ,/-])*)\1(?!\w)", r"\2", text)
         direction = _DIRECTION_RE.search(text)
         if not direction or _DIRECTION_RE.search(text, direction.end()):
             continue
@@ -2816,10 +2825,18 @@ def _claim_warnings(old: str, new: str) -> tuple:
             continue
         if original[2] == edited[2] and original[1] != edited[1]:
             duties.append({"before": original[0], "after": edited[0]})
+    # Reserve clauses that already explain another change.
+    used_before.update(change["before"] for change in duties)
+    used_after.update(change["after"] for change in duties)
     deadlines = []
     for frame, original in old_dates.items():
         edited = new_dates.get(frame)
-        if original and edited and original[1] != edited[1]:
+        if not original or not edited:
+            continue
+        # Negation and obligation pairs end at the first comma, even in a date.
+        if original[0].partition(",")[0].rstrip() in used_before or edited[0].partition(",")[0].rstrip() in used_after:
+            continue
+        if original[1] != edited[1]:
             deadlines.append({"before": original[0], "after": edited[0]})
     return warnings, duties, deadlines
 
