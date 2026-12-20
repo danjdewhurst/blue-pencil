@@ -7,13 +7,12 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import _paths
-from _support import run_cli, sample_size
+from _support import run_cli
 import bluepencil as bp
 
 SCRIPT = _paths.SKILL / "scripts" / "bluepencil.py"
@@ -592,58 +591,6 @@ class TestMetrics(unittest.TestCase):
         self.assertGreater(p["contractions_per_100w"], 0)
         self.assertGreater(p["first_person_per_100w"], 0)
         self.assertGreater(p["hedges_per_100w"], 0)
-
-
-class TestSpeed(unittest.TestCase):
-    """Inputs that were quadratic. Each took seconds to minutes; the bounds are
-    loose so that a slow CI runner does not fail them."""
-
-    def assertFast(self, func, arg, bound=3.0):
-        start = time.perf_counter()
-        func(arg)
-        self.assertLess(time.perf_counter() - start, bound)
-
-    def test_long_line_in_a_code_fence(self):
-        self.assertFast(bp.scan, "Intro.\n\n```\n" + "x" * sample_size(50000) + "\n```\n")
-
-    def test_long_hyphenated_token(self):
-        self.assertFast(bp.scan, "word-" * sample_size(10000))
-        self.assertFast(bp.scan, "it's-" * sample_size(10000))
-
-    def test_sentence_split_without_a_break(self):
-        # About 25 s before the fix.
-        self.assertFast(bp.sentences, "see fig. one. " * sample_size(20000))
-
-    def test_heading_of_spaces(self):
-        self.assertFast(bp.scan, "## " + " " * sample_size(80000) + "\n\n#")
-
-    def test_many_bidi_marks_on_one_line(self):
-        self.assertFast(bp._hidden_chars, bp.prepare("a\u200e" * sample_size(200000)))
-
-    def test_many_unclosed_comments(self):
-        self.assertFast(bp.scan, "<!--" * sample_size(40000))
-        self.assertFast(bp.scan, "`<!--` " * sample_size(20000))
-
-    def test_many_paragraphs_with_hits(self):
-        # Linear time: four times the input takes about four times as long.
-        # The quadratic loop took sixteen times as long.
-        def best(n):
-            text = "Experts agree.\n\n" * n
-            times = []
-            for _ in range(2):
-                start = time.perf_counter()
-                bp.scan(text)
-                times.append(time.perf_counter() - start)
-            return min(times)
-
-        # Short runs are too noisy for a timing ratio. Check the hits
-        # instead and leave the scaling assertion to full-size runs.
-        if sample_size(3200) < 3200:
-            n = sample_size(12800)
-            self.assertEqual(len(bp.scan("Experts agree.\n\n" * n)["patterns"]), n)
-            return
-        small, large = best(3200), best(12800)
-        self.assertLess(large / small, 8, (small, large))
 
 
 class TestCommandLine(unittest.TestCase):

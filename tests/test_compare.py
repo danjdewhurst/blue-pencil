@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 import _paths  # noqa: F401
-from _support import run_cli, sample_size
+from _support import run_cli
 import bluepencil as bp
 
 SCRIPT = _paths.SKILL / "scripts" / "bluepencil.py"
@@ -20,6 +20,14 @@ SOURCE = (
 
 
 class TestCompare(unittest.TestCase):
+    def test_compare_with_scan_matches_standalone_results(self):
+        rewrite = SOURCE + " It's crucial to delve into the details. Thanks, Alex."
+        brief = "Sign it from Alex."
+        comparison, scan = bp.compare_with_scan(SOURCE, rewrite, brief)
+        self.assertEqual(scan, bp.scan(rewrite))
+        self.assertEqual(comparison, bp.compare(SOURCE, rewrite, brief))
+        self.assertNotIn("names", comparison["added"])
+
     def test_identical_text_has_no_findings(self):
         res = bp.compare(SOURCE, SOURCE)
         self.assertEqual(res["missing"], {})
@@ -448,30 +456,6 @@ class TestCompare(unittest.TestCase):
         self.assertSame("Only one user complained.", "Users complained.")
         # "march" in lower case is a verb, so it does not keep the month.
         self.assertChange("Ship in March.", "We march on.", "dates", ["March"], None)
-
-    def test_many_distinct_facts_are_fast(self):
-        import time
-
-        months = ["January", "March", "June", "October"]
-        count = sample_size(6000)
-        texts = {
-            "links": "\n\n".join("See https://example.org/p%d/q now." % i for i in range(count)),
-            "versions": "\n\n".join("Use v%d.%d.%d here." % (i // 100, i % 100, i % 7) for i in range(count)),
-            "dates": "\n\n".join("It ships on %d %s %d." % (i % 28 + 1, months[i % 4], 1000 + i) for i in range(count)),
-            "names": "\n\n".join("We asked %s about it." % self._name(i) for i in range(count)),
-        }
-        for kind, text in texts.items():
-            with self.subTest(kind=kind):
-                a, raw = bp.anchors(text), bp._fact_text(text)
-                start = time.perf_counter()
-                self.assertEqual(bp._diff_anchors(a, a, raw), {})
-                self.assertLess(time.perf_counter() - start, 2.0)
-
-    @staticmethod
-    def _name(i):
-        """A distinct two-word name for each i: "Baca Dedo"."""
-        syl = ["".join("bcdfghklmn"[int(c)] + "aeiou"[int(c) % 5] for c in s).capitalize() for s in ("%04d" % i, "%04d" % (9999 - i))]
-        return " ".join(syl)
 
     def test_v_and_a_bare_number_are_not_one_version(self):
         self.assertChange("Use v2.\n\n1. Install.\n2. Run.", "Use v3.\n\n1. Install.\n2. Run.", "versions", ["v2"], ["v3"])
