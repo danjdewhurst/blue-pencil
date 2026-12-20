@@ -38,11 +38,17 @@ def main():
     if sys.argv[1:] not in ([], ["-v"], ["--verbose"]):
         return subprocess.call([*DISCOVER, *sys.argv[1:]], cwd=ROOT)
 
-    modules = sorted((ROOT / "tests").glob("test*.py"))
+    stress = os.environ.get("BLUE_PENCIL_STRESS", "1" if sys.argv[1:] else "0")
+    tests = ROOT / "tests"
+    # Filename filters cannot reliably partition nested test packages.
+    if any(tests.glob("*/__init__.py")) or any(tests.glob("*/**/test*.py")):
+        return subprocess.call([*DISCOVER, *sys.argv[1:]], cwd=ROOT,
+                               env=dict(os.environ, BLUE_PENCIL_STRESS=stress))
+
+    modules = sorted(tests.glob("test*.py"))
     if not modules:
         sys.exit("No test modules found")
-    stress = os.environ.get("BLUE_PENCIL_STRESS", "1" if sys.argv[1:] else "0")
-    speed = ROOT / "tests" / "test_speed.py"
+    speed = tests / "test_speed.py"
     if stress != "0":
         modules.remove(speed)
 

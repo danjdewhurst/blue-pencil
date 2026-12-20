@@ -26,6 +26,9 @@ class TestCompare(unittest.TestCase):
         comparison, scan = bp.compare_with_scan(SOURCE, rewrite, brief)
         self.assertEqual(scan, bp.scan(rewrite))
         self.assertEqual(comparison, bp.compare(SOURCE, rewrite, brief))
+        self.assertEqual(comparison["words"], {"before": 28, "after": 37, "ratio": 1.32})
+        drift = {d["metric"]: d for d in comparison["drift"]}
+        self.assertEqual(drift["contractions_per_100w"]["after"], 2.7)
         self.assertNotIn("names", comparison["added"])
 
     def test_identical_text_has_no_findings(self):
