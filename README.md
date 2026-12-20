@@ -180,7 +180,7 @@ The check looks for an added or lost “not” after an auxiliary verb in otherw
 
 The check includes block quotes and recognises emphasis such as “**not**”. It ignores case and normalises whitespace. It skips “not only”, “not just”, “not merely” and “not even”. It can miss headings, repeated clauses, inline code, links and paraphrases. It misses “We can’t” to “We can” because no word follows the verb.
 
-For direct instructions, the check also catches “Do not share” or “Don’t share” becoming “Share”, and the reverse. The rest of the clause must match. It still misses “We don’t store logs” becoming “We store logs”.
+For direct instructions, the check also catches “Do not share” or “Don’t share” becoming “Share”, and the reverse. It also flags “We don’t store logs” changing to “We store logs” and the reverse. This second check matches “do not” or “don’t” immediately after “I”, “we”, “you” or “they” at the start of a clause. The rest of the clause must match. It misses “Users don’t pay” changing to “Users pay”.
 
 </details>
 

@@ -2706,6 +2706,7 @@ _AUX_NOT_RE = re.compile(
 )
 
 
+_LEADING_DO_NOT_RE = re.compile(r"^(?:(?:i|we|you|they) )?do not ")
 _OBLIGATION_RE = re.compile(r"\b(must|should)(n't)?\b")
 _DIRECTION_RE = re.compile(r"\b(before|after)\b", re.IGNORECASE)
 
@@ -2788,11 +2789,13 @@ def _claim_indexes(text: str) -> tuple:
                     frame = (key[:modal.start()], suffix)
                     entry = (clause, modal[1], negative)
                     obligations[frame] = None if frame in obligations else entry
-            prohibition = key.startswith("do not ")
+            leading = _LEADING_DO_NOT_RE.match(key)
             key, count = _AUX_NOT_RE.subn(r"\1 ", key)
             if count > 1 or re.search(r"\bnot\b", key):
                 continue
-            index[key] = None if key in index else (clause, bool(count), prohibition)
+            # Keep "do" for exact matches, but also remember the plain affirmative.
+            plain = key.replace("do ", "", 1) if leading else None
+            index[key] = None if key in index else (clause, bool(count), plain)
     return index, obligations, deadlines
 
 
@@ -2800,27 +2803,29 @@ def _negation_warnings(old: str, new: str) -> list:
     return _claim_warnings(old, new)[0]
 
 
+def _plain_matches(negative: dict, positive: dict) -> dict:
+    """Pair unmatched 'do not' clauses with unique plain affirmatives."""
+    matches = {}
+    for key, entry in negative.items():
+        if not entry or not entry[2] or key in positive:
+            continue
+        plain = entry[2]
+        candidate = positive.get(plain)
+        if plain not in negative and candidate and not candidate[1]:
+            matches[plain] = None if plain in matches else key
+    return {plain: key for plain, key in matches.items() if key}
+
+
 def _claim_warnings(old: str, new: str) -> tuple:
     before, old_duties, old_dates = _claim_indexes(old)
     after, new_duties, new_dates = _claim_indexes(new)
     warnings = []
+    alternates = {key: plain for plain, key in _plain_matches(before, after).items()}
+    alternates.update(_plain_matches(after, before))
     for key, original in before.items():
         if not original:
             continue
-        edited = after.get(key)
-        # Prefer exact matches (including ambiguous ones). Only pair a
-        # prohibition with a bare command if neither survived on its own.
-        if key not in after:
-            if original[2]:
-                alternate = key.removeprefix("do ")
-                if alternate not in before:
-                    edited = after.get(alternate)
-            elif not original[1]:
-                alternate = "do " + key
-                if alternate not in before:
-                    candidate = after.get(alternate)
-                    if candidate and candidate[2]:
-                        edited = candidate
+        edited = after.get(alternates.get(key, key))
         if edited and original[1] != edited[1]:
             warnings.append({"before": original[0], "after": edited[0]})
     # A negation elsewhere in the clause may explain the same edit.

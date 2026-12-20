@@ -712,7 +712,7 @@ class NegationTests(unittest.TestCase):
             ("We don't just sell.", "We do just sell."),
             ("We can't export. We cannot export.", "We can export."),
             ("We can't say we won't renew.", "We can say we will renew."),
-            ("We don't store logs.", "We store logs."),
+            ("We don't store logs.", "We do not store logs."),
             ("We ain't ready.", "We are ready."),
         ):
             with self.subTest(old=old):
@@ -769,7 +769,36 @@ class NegationTests(unittest.TestCase):
             with self.subTest(separator=separator):
                 self.assertTrue(bp._negation_warnings("We wait" + separator + "we cannot ship.",
                                                       "We can ship."))
-        self.assertFalse(bp._negation_warnings("We do not share.", "We share."))
+
+    def test_plain_affirmative(self):
+        for negative, positive in (
+            ("We do not share", "We share"),
+            ("We don’t store logs", "We store logs"),
+            ("I don't agree", "I agree"),
+            ("YOU do **not** pay", "You pay"),
+            ("They do not do this", "They do this"),
+        ):
+            for old, new in ((negative, positive), (positive, negative)):
+                with self.subTest(old=old, new=new):
+                    self.assertEqual(bp.compare(old + ".", new + ".")["negation_warnings"],
+                                     [{"before": old, "after": new}])
+
+    def test_plain_affirmative_exclusions(self):
+        for old, new in (
+            ("We do not share.", "We share. We share."),
+            ("We do not share. We share.", "We share."),
+            ("We do not share.", "We share. We do not share."),
+            ("We do not share. We don't share.", "We share."),
+            ("We do not only share.", "We only share."),
+            ("We do not share.", "They share."),
+            ("We do not share files.", "We share photos."),
+            ("We do check if they cannot pay.", "We check if they can pay."),
+            ("We do share.", "We share."),
+            ("Users do not pay.", "Users pay."),
+        ):
+            with self.subTest(old=old, new=new):
+                self.assertFalse(bp._negation_warnings(old, new))
+                self.assertFalse(bp._negation_warnings(new, old))
 
     def test_imperative_negation(self):
         for negative, positive in (
