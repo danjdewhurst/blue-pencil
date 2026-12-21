@@ -841,6 +841,12 @@ class TestRunner(unittest.TestCase):
         self.assertIn("no output.md", traces["plan-prices"]["error"])
         self.assertNotIn("error", traces["launch-email"])
 
+    def test_an_odd_block_does_not_hide_a_later_one(self):
+        trace = {"tools": [], "skill_used": False, "script_used": False}
+        block = {"type": "tool_use", "name": "Skill", "input": {"skill": "blue-pencil"}}
+        self.run.claude_event({"type": "assistant", "message": {"content": ["x", block]}}, trace, "")
+        self.assertTrue(trace["skill_used"])
+
     def test_a_stopped_batch_leaves_no_stale_traces(self):
         (self.out / "traces.json").write_text("stale", encoding="utf-8")
         with mock.patch.object(self.run, "run_one", side_effect=KeyboardInterrupt), \

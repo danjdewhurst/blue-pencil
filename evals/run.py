@@ -187,7 +187,7 @@ def claude_event(ev, trace, note):
     """Record tool use and the result. Return the change note so far."""
     if ev.get("type") == "assistant":
         for block in ev.get("message", {}).get("content", []):
-            if block.get("type") != "tool_use":
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
                 continue
             inp = json.dumps(block.get("input", {}))
             trace["tools"].append("%s %s" % (block.get("name"), inp[:160]))

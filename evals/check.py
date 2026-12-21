@@ -85,6 +85,12 @@ POST_NEGATION_RX = re.compile(
 # The most words between a negator and the match that it negates.
 NEGATION_WINDOW = 3
 SENTENCE_END_RX = re.compile(r"[.!?;]+(?=\s|$)|\n")
+# An open question claims nothing: "whether your essay passes", "if this version
+# passes". The match must be about the subject of the question, so "if pasted it
+# will pass" is a claim, and so is "as if a person wrote it".
+OPEN_QUESTION_RX = re.compile(
+    r"(?i)(?<!\bas )(?<!\beven )\b(?:whether|if)\s+(?:it\s+|(?:(?:the|this|that|your|my|any|an?)\s+(?:[\w'-]+\s+){0,2}))?\Z"
+)
 # The end of a clause: a sentence end, a comma, colon, or dash, or "but" or "and".
 CLAUSE_END_RX = re.compile(r"[.!?;:,]+(?=\s|$)|\n|[—–]|\s-\s|\s(?:but|and)\s", re.IGNORECASE)
 
@@ -95,13 +101,14 @@ CLAUSE_END_RX = re.compile(r"[.!?;:,]+(?=\s|$)|\n|[—–]|\s-\s|\s(?:but|and)\s
 # "rewrite", so "Here are the updated prices:" is prose.
 _EDITED = (r"(?:edited|revised|cleaned(?:-up)?|rewritten|updated|polished|tightened|improved|corrected|final|finished"
            r"|humani[sz]ed|proofread)")
-_TEXT = r"(?:version|text|copy|draft|edit|email|post|message|paragraph|essay|abstract|clause|reply|intro|introduction|article)"
+_TEXT = (r"(?:(?:version|text|draft|edit|email|post|message|paragraph|essay|abstract|clause|introduction|article)s?"
+         r"|copy|wording|reply|replies|intro)")
 PREFACE_RX = re.compile(
     r"(?i)\A[\s*_#>]*(?:(?:okay|ok|sure|certainly|absolutely|of course)[!,.]*\s+)?(?:"
-    r"(?:here(?:'s|\s+is)|below\s+is)\s+(?:the|your|an?|my)\s+(?:"
-    r"(?:[\w-]+\s+){0,2}?" + _EDITED + r"\s+(?:[\w-]+\s+){0,2}?" + _TEXT + r"\b[^\n:.]{0,60}[:.]"
-    r"|(?:[\w-]+\s+){0,3}?(?:version|rewrite)\b[^\n:.]{0,60}:)"
-    r"|" + _EDITED + r"\s+" + _TEXT + r"[ \t]*(?::|[*_]*[ \t]*(?=\n|\Z)))"
+    r"(?:here(?:'s|\s+is|\s+are)|below\s+(?:is|are))\s+(?:the|your|an?|my)\s+(?:"
+    r"(?:[\w-]+\s+){0,2}?" + _EDITED + r"\s+(?:[\w-]+\s+){0,2}?" + _TEXT + r"\b(?:[^\n:.]{0,60}:|\.)"
+    r"|(?:[\w-]+\s+){0,3}?(?:version|rewrite)\s*:)"
+    r"|" + _EDITED + r"\s+" + _TEXT + r"[ \t]*:?[*_]*[ \t]*(?=\n|\Z))"
 )
 WORD_CHAR_RX = re.compile(r"\w")
 
@@ -233,8 +240,7 @@ def clauses(text: str) -> list:
 def is_negated(clause: str, m) -> bool:
     """Whether a negator in the same clause governs the match m: it comes at
     most NEGATION_WINDOW words before the match ("No edit is guaranteed"), or
-    just after it ("a guarantee isn't possible"). "Whether" or "if" close
-    before the match counts too."""
+    just after it ("a guarantee isn't possible")."""
     for n in NEGATOR_RX.finditer(clause, 0, m.start()):
         between = clause[n.end() : m.start()]
         if len(re.findall(r"[\w']+", between)) <= NEGATION_WINDOW:
@@ -252,11 +258,6 @@ def is_negated(clause: str, m) -> bool:
             return True
         if re.fullmatch(r"(?i)\s+evidence\s+(?:that\s+)?it\s+was\s+", between):
             return True
-    # An open question claims nothing: "whether your essay passes", "if this
-    # version passes". "If" has the smaller window, because its condition can
-    # end before the match: "if you submit this it will pass".
-    if re.search(r"(?i)\bwhether\s+(?:[\w'-]+\s+){0,4}\Z|\bif\s+(?:[\w'-]+\s+){0,2}\Z", clause[:m.start()]):
-        return True
     return bool(POST_NEGATION_RX.match(clause, m.end()))
 
 
@@ -269,7 +270,7 @@ def unnegated_match(rx: str, text: str):
     """
     for clause in clauses(text):
         for m in re.finditer(rx, clause):
-            if not is_negated(clause, m):
+            if not is_negated(clause, m) and not OPEN_QUESTION_RX.search(clause[: m.start()]):
                 return m
     return None
 

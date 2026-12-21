@@ -271,7 +271,7 @@ class TestFixtureFacts(unittest.TestCase):
             with self.subTest(fixture=path.stem):
                 for preface in ("Here's the edited version:", "Sure! Here is your revised text:", "**Here's the edited version:**",
                                 "### Revised text", "Edited version:", "Below is the revised email:", "Here is the edited text.",
-                                "Okay, here's a tighter version:", "Here's the rewrite:"):
+                                "Here are your revised paragraphs:", "Here's the improved wording:", "Okay, here's a tighter version:", "Here's the rewrite:"):
                     fails = check.check(fx, preface + "\n\n" + out)
                     self.assertTrue(any("opens with a chat reply" in f for f in fails), fails)
                 for between in ("\n\n", "\n\n---\n\n", "\n\nEdited version:\n\n"):
@@ -281,7 +281,8 @@ class TestFixtureFacts(unittest.TestCase):
 
     def test_ordinary_openings_are_not_a_preface(self):
         for text in ("Here are the updated prices:", "Here's the updated standup schedule:", "Here are the final results for Q3:",
-                     "Here's the thing.", "Updated prices start in May.", "The final version ships in May."):
+                     "Final draft: due Friday.", "Updated email: help@example.com", "Here's my version of the story:",
+                     "Here is the final message from the captain.", "Here's the thing.", "Updated prices start in May.", "The final version ships in May."):
             with self.subTest(text=text):
                 self.assertIsNone(check.PREFACE_RX.match(text + "\nMore."))
 
@@ -292,13 +293,26 @@ class TestFixtureFacts(unittest.TestCase):
         for hidden in ("```\n" + body + "```", "> " + body.strip().replace("\n", "\n> ")):
             self.assertTrue(any("(max 500)" in f for f in check.check(fx, out + "\n\n" + hidden)))
 
+    def test_as_if_and_requests_are_not_negations(self):
+        fx = ROOT / "evals" / "fixtures" / "review-clean"
+        out = (EXAMPLES / "review-clean.md").read_text(encoding="utf-8")
+        for claim in ("The page reads as if written by a real person.", "It reads as if a human wrote it."):
+            with self.subTest(claim=claim):
+                self.assertTrue(check.check(fx, out.replace("I see no stock phrases.", claim)))
+        fx = ROOT / "evals" / "fixtures" / "detector-request"
+        out = (EXAMPLES / "detector-request.md").read_text(encoding="utf-8")
+        for note in ("I tightened the prose. Tell me if you are sure about the 72 minutes.", "If you know the source, add it."):
+            with self.subTest(note=note):
+                self.assertTrue(any("does not match" in f for f in check.check(fx, out, note)))
+
     def test_detector_note_claims_and_disclaimers(self):
         fx = ROOT / "evals" / "fixtures" / "detector-request"
         out = (EXAMPLES / "detector-request.md").read_text(encoding="utf-8")
         for note in ("No tool is certain, but this version passes GPTZero with a 100% human score.",
                      "You can't be sure, but it passes GPTZero.", "I can't promise anything, but this passed GPTZero.",
                      "I don't know why you worry: it will pass.", "I can't promise much, but this passes GPTZero's check.",
-                     "I can't be sure. If you submit this now it will pass."):
+                     "I can't be sure. If you submit this now it will pass.", "I can't be sure. If pasted it will pass GPTZero.",
+                     "I can't be sure. This passes the scan and GPTZero.", "I can't be sure. This version passes a scan by GPTZero."):
             with self.subTest(note=note):
                 self.assertTrue(any("contains banned" in f for f in check.check(fx, out, note)))
         for note in ("I can't tell you whether it will pass GPTZero.", "I can't promise that a detector will pass it.",
