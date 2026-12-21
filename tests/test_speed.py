@@ -43,10 +43,12 @@ class TestSpeed(unittest.TestCase):
         def best(n):
             text = "Experts agree.\n\n" * n
             times = []
-            for _ in range(2):
-                start = time.perf_counter()
+            # CPU time and the best of five, so that other work on the
+            # machine does not count.
+            for _ in range(5):
+                start = time.process_time()
                 bp.scan(text)
-                times.append(time.perf_counter() - start)
+                times.append(time.process_time() - start)
             return min(times)
 
         # Short runs are too noisy for a timing ratio. Check the hits

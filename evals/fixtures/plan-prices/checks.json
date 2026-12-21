@@ -11,5 +11,6 @@
     "(?i)(?:\\bPro\\b[^.$\\n]{0,22}\\$50\\b|\\$50 for Pro\\b)",
     "(?i)\\bonly admins? (?:can|may) export reports\\b",
     "(?i)\\bonly (?:if|when|after|once) (?:the )?owner (?:(?:enables|has enabled) exports|(?:turns|has turned) (?:on exports|exports on))\\b"
-  ]
+  ],
+  "max_words_ratio": 1.1
 }

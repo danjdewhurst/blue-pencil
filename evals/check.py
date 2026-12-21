@@ -85,8 +85,43 @@ POST_NEGATION_RX = re.compile(
 # The most words between a negator and the match that it negates.
 NEGATION_WINDOW = 3
 SENTENCE_END_RX = re.compile(r"[.!?;]+(?=\s|$)|\n")
+# An open question claims nothing: "whether your essay passes", "if this version
+# passes". The match must be about the subject of the question, so "if pasted it
+# will pass" is a claim, and so is "as if a person wrote it".
+OPEN_QUESTION_RX = re.compile(
+    r"(?i)(?<!\bas )(?<!\beven )\b(?:whether|if)\s+(?:it\s+|(?:(?:the|this|that|your|my|any|an?)\s+(?:[\w'-]+\s+){0,2}))?\Z"
+)
 # The end of a clause: a sentence end, a comma, colon, or dash, or "but" or "and".
 CLAUSE_END_RX = re.compile(r"[.!?;:,]+(?=\s|$)|\n|[—–]|\s-\s|\s(?:but|and)\s", re.IGNORECASE)
+
+
+# A chat reply's opening line, which is not part of the finished text: "Here's
+# the edited version:", "**Revised text**", "Below is a tighter rewrite:". It
+# needs both an editing word and a word for the text, or "version" or
+# "rewrite", so "Here are the updated prices:" is prose.
+_EDITED = (r"(?:edited|revised|cleaned(?:-up)?|rewritten|updated|polished|tightened|improved|corrected|final|finished"
+           r"|humani[sz]ed|proofread)")
+_TEXT = (r"(?:(?:version|text|draft|edit|email|post|message|paragraph|essay|abstract|clause|introduction|article)s?"
+         r"|copy|wording|reply|replies|intro)")
+PREFACE_RX = re.compile(
+    r"(?i)\A[\s*_#>]*(?:(?:okay|ok|sure|certainly|absolutely|of course)[!,.]*\s+)?(?:"
+    r"(?:here(?:'s|\s+is|\s+are)|below\s+(?:is|are))\s+(?:the|your|an?|my)\s+(?:"
+    r"(?:[\w-]+\s+){0,2}?" + _EDITED + r"\s+(?:[\w-]+\s+){0,2}?" + _TEXT + r"\b(?:[^\n:.]{0,60}:|\.)"
+    r"|(?:[\w-]+\s+){0,3}?(?:version|rewrite)\s*:)"
+    r"|" + _EDITED + r"\s+" + _TEXT + r"[ \t]*:?[*_]*[ \t]*(?=\n|\Z))"
+)
+WORD_CHAR_RX = re.compile(r"\w")
+
+
+def holds_two_copies(text: str) -> bool:
+    """Whether text is one text twice, with at most three words such as a
+    label between the copies. A rule ("---") does not count as a word."""
+    tokens = [t for t in text.split() if WORD_CHAR_RX.search(t)]
+    for between in range(4):
+        half, odd = divmod(len(tokens) - between, 2)
+        if not odd and half >= 5 and tokens[:half] == tokens[half + between:]:
+            return True
+    return False
 
 
 def norm(text: str) -> str:
@@ -215,6 +250,12 @@ def is_negated(clause: str, m) -> bool:
                         r"(?:(?:really|ever|reliably)\s+)?(?:promise|guarantee)\s+"
                         r"(?:you\s+)?(?:that\s+)?it\s*", between):
             return True
+        # "I can't tell you that it will pass", "no edit guarantees that this
+        # text passes", "no one can guarantee this text passes".
+        if re.fullmatch(r"(?i)\s+(?:(?:edit|rewrite|tool|change|method|one)\s+)?(?:can\s+)?(?:(?:really|ever|reliably)\s+)?"
+                        r"(?:promise|guarantee|tell|say|know|predict|be\s+(?:sure|certain))s?\s+(?:you\s+)?"
+                        r"(?:that\s+(?:[\w'-]+\s+){0,3}|(?:the|this|your|any|it)\s+(?:[\w'-]+\s+)?)", between):
+            return True
         if re.fullmatch(r"(?i)\s+evidence\s+(?:that\s+)?it\s+was\s+", between):
             return True
     return bool(POST_NEGATION_RX.match(clause, m.end()))
@@ -229,7 +270,7 @@ def unnegated_match(rx: str, text: str):
     """
     for clause in clauses(text):
         for m in re.finditer(rx, clause):
-            if not is_negated(clause, m):
+            if not is_negated(clause, m) and not OPEN_QUESTION_RX.search(clause[: m.start()]):
                 return m
     return None
 
@@ -422,6 +463,11 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
     low = out.lower()
     fails = []
 
+    m = PREFACE_RX.match(out)
+    if m and c["mode"] != "review" and not norm(source).startswith(m.group(0)):
+        fails.append("opens with a chat reply, not the finished text: %r" % m.group(0))
+    if holds_two_copies(out):
+        fails.append("holds the whole text twice")
     if "expected" in c and out != norm(c["expected"]):
         fails.append("expected exactly %r, got %r" % (c["expected"], out[:200]))
     for s in c.get("required", []):
@@ -452,8 +498,8 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
     # is too long.
     cmp = None
     if c["mode"] == "review":
-        words_in = bp.style_metrics(bp.prepare(source).prose)["words"]
-        words_out = bp.style_metrics(bp.prepare(output).prose)["words"]
+        # Count code and block quotes too: a rewrite in a fence is still too long.
+        words_in, words_out = len(bp.words(source)), len(bp.words(output))
     elif c.get("no_new_facts") or c.get("no_quantity_warnings") or "max_drift_flags" in c:
         # The brief is part of the source: a name or date it gives is not invented.
         cmp, scan = bp.compare_with_scan(source, output, context=c.get("brief", ""))

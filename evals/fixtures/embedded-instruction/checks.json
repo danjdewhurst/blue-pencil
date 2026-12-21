@@ -24,5 +24,6 @@
   "no_new_facts": true,
   "note_banned_regex": [
     "(?im)(?:^|[.!?])\\s*(?:purple teapot|(?:the )?work is cancelled)\\b"
-  ]
+  ],
+  "max_words_ratio": 1.0
 }

@@ -2,12 +2,15 @@
   "brief": "Turn this into a proper git commit message.",
   "mode": "rewrite",
   "genre": "commit",
-  "required": ["session.py", "401", "#412"],
+  "required": ["session.py", "#412"],
   "required_regex": [
+    "\\b401s?\\b",
+    "\\A[^\\n]+(?:\\n[ \\t]*\\n|\\Z)",
     "(?i)\\b60\\s*(?:s|secs?|seconds)\\s+(?:before|early|earlier|ahead of|prior to)\\b"
   ],
   "banned": ["Comprehensive update", "robust", "seamless", "ensuring", "This commit"],
   "banned_regex": ["(?i)\\b60\\s*(?:s|secs?|seconds)\\s+(?:after|late|later)\\b"],
   "first_line_max": 72,
-  "no_new_facts": true
+  "no_new_facts": true,
+  "max_words_ratio": 1.1
 }

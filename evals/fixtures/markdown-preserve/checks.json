@@ -24,5 +24,6 @@
     "## Errors": [
       "(?i)\\b(?:status|code|exits? with)\\W{1,6}2\\b"
     ]
-  }
+  },
+  "max_words_ratio": 1.3
 }

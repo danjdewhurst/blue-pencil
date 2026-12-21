@@ -14,6 +14,9 @@
   ],
   "required_regex": [
     "(?i)(?:other|opposite) side of the road",
+    "(?i)\\b(?:photo\\w*|pictures?)\\b[^.\\n]{0,80}\\b(?:empty|case|Mondays?)\\b|\\b(?:empty|case|Mondays?)\\b[^.\\n]{0,80}\\b(?:photo\\w*|pictures?)\\b",
+    "(?i)\\bmeasur\\w*",
+    "(?i)\\b(?:on|onto|to|across) the glass\\b|\\bglass\\b[^.\\n]{0,60}\\b(?:note|wr(?:ote|ite|iting|itten))\\b",
     "I still carry the pen\\.$"
   ],
   "banned": [
@@ -22,5 +25,7 @@
     "importance of community"
   ],
   "max_repeated_openers": 0,
-  "no_new_facts": true
+  "no_new_facts": true,
+  "min_words_ratio": 0.7,
+  "max_words_ratio": 1.2
 }

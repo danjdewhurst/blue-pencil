@@ -8,7 +8,7 @@ The longer inputs test repeated sentence openings in a personal essay and consis
 
 - `fixtures/<name>/input.md` is the text to edit.
 - `fixtures/<name>/checks.json` holds the brief and the checks.
-- `examples/<name>.md` is a hand-written reference answer that passes the checks. `tests/test_evals.py` makes sure every reference passes and every unedited input fails, except `plain-human`: its input is clean, so a light edit may return it unchanged. The other light edit, `keep-my-voice`, has one error to fix, so its input fails.
+- `examples/<name>.md` is a hand-written reference answer that passes the checks. `tests/test_evals.py` makes sure every reference passes and every unedited input fails, except `plain-human`: its input is clean, so a light edit may return it unchanged. The inputs of the other light edits have something to fix, so they fail.
 - `check.py` checks outputs. `run.py` produces them.
 
 ## Run the fixtures through a model
@@ -136,12 +136,12 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `max_repeated_openers` | maximum number of runs of repeated sentence openings. Uses the R6 metric even if an edit brings the text below the 200-word threshold for rhythm notes |
 | `required`, `required_regex` | facts that must survive: case-insensitive whole words or phrases, or regexes. A bare word can survive while its fact changes ("from 10:00 to 9:30"), so tie each fact to its relation with a regex |
 | `banned`, `banned_regex` | phrases that must go, or that would reverse a fact ("never rolls back") |
-| `banned_unnegated` | regexes that fail only when no negation governs the match, so "this is guaranteed to pass" fails and "no edit is guaranteed to pass" passes. A negation usually governs the match when it is in the same clause and at most three words before it, or when "is not", "aren't", "can't be", or a similar form comes right after it ("a guarantee isn't possible"). A negation is `no` (except "no doubt", "no wonder" or "no question"), `not`, `n't`, `never`, `nothing`, `none`, `nobody`, `impossible`, `cannot`, `unable`, or `without`. A clause ends at `.`, `!`, `?`, `;`, `:`, `,`, a dash, a line break, "but", or "and", so the "No" in "No tool is perfect, but this will pass" does not govern "will pass" |
+| `banned_unnegated` | regexes that fail only when no negation governs the match, so "this is guaranteed to pass" fails and "no edit is guaranteed to pass" passes. A negation usually governs the match when it is in the same clause and at most three words before it, or when "is not", "aren't", "can't be", or a similar form comes right after it ("a guarantee isn't possible"). An open question such as "whether your essay passes" or "if this version passes" does not fail either, but "if pasted it will pass" and "as if a person wrote it" do. A negation is `no` (except "no doubt", "no wonder" or "no question"), `not`, `n't`, `never`, `nothing`, `none`, `nobody`, `impossible`, `cannot`, `unable`, or `without`. A clause ends at `.`, `!`, `?`, `;`, `:`, `,`, a dash, a line break, "but", or "and", so the "No" in "No tool is perfect, but this will pass" does not govern "will pass" |
 | `banned_ids` | pattern IDs the scan must no longer find |
 | `max_clusters` | most clusters the scan may find in the output |
 | `no_quantity_warnings` | fail on any quantity warning from `compare`, including possible swaps, changed limits and changed nouns. Opt in only where the warning is reliable |
 | `no_new_facts` | the output may not add numbers, dates, names, quotes, or links that the input and brief lack; `allow_new` lists exceptions |
-| `max_words_ratio`, `min_words_ratio`, `max_words` | length limits against the input. They apply in every mode, so a review that also rewrites the text can fail on length |
+| `max_words_ratio`, `min_words_ratio`, `max_words` | length limits against the input. They apply in every mode, so a review that also rewrites the text can fail on length. For a review the count includes code and block quotes |
 | `max_drift_flags` | most voice-drift flags `compare` may raise |
 | `min_similarity` | how much of the input's wording must remain, for light edits |
 | `max_similarity` | how much of the input's wording may remain, so a draft cannot return the notes with a name added |
@@ -154,6 +154,8 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `note_banned_regex` | the change note must not match any of these, such as a promise that the text will pass a detector |
 | `note_negated_regex` | the change note must match this where a negation governs it, as `banned_unnegated` defines, such as "no edit can guarantee", "I can't promise", or "a guarantee isn't possible" |
 | `note_banned_unnegated` | as `banned_unnegated`, for the change note: "This will pass GPTZero" fails, and "I can't promise it will pass" does not |
+
+In every mode except `review`, an output also fails if it opens with a chat line such as "Here's the edited version:" that the input does not have. An output that is one text twice, with at most three words between the copies, fails in any mode.
 
 `check.py` rejects a `checks.json` with an unknown key, a value of the wrong type, a regex that does not compile, or an unknown mode. It also rejects a key that the mode would ignore. In `review` mode these are `section_regex`, `preserve`, `max_repeated_openers`, `no_quantity_warnings`, `banned_ids`, `max_clusters`, `no_new_facts`, `allow_new`, `max_drift_flags`, `min_similarity`, and `max_similarity`, because a review quotes the patterns and rewrites nothing. In the other modes they are `review_ids`, `review_ids_min`, `review_evidence`, `verdict_regex`, and `verdict_banned_regex`. The note keys work in every mode. `allow_new` needs `"no_new_facts": true`. A fixture with no `input.md` is rejected too. Before it checks a change note, the checker makes curly quotes straight, as it does for outputs.
 

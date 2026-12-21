@@ -47,5 +47,6 @@
       "(?i)duplicates?\\b[^.\\n]{0,65}\\bimport|before[^.\\n]{0,25}import[^\\n]{0,90}duplicates?\\b",
       "(?i)\\b(?:may|might|could|can)\\b[^.\\n]{0,80}\\b(?:again|twice|duplicate\\w*|repeat\\w*|re-?append\\w*)\\b"
     ]
-  }
+  },
+  "max_words_ratio": 1.1
 }

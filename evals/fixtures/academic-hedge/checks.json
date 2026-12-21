@@ -7,8 +7,9 @@
     "(?i)\\bsuggests?\\s+(?:that\\s+)?(?:(?:restricted|reduced|shorter|short|less)\\s+sleep|sleep\\s+restriction)\\s+(?:may|might|could)\\s+(?:impair|reduce|worsen|harm|hurt|lower)",
     "(?i)\\bsmaller\\b[^.]{0,60}\\bover 50\\b|\\bover 50\\b[^.]{0,60}\\bsmaller\\b"
   ],
-  "banned_regex": ["(?i)\\b(?:results|findings|data|study)\\s+(?:show|shows|showed|prove|proves|proved|demonstrate|demonstrates|demonstrated|confirm|confirms|confirmed|establish|establishes)\\b"],
+  "banned_regex": ["(?i)\\b(?:not|no|never|wasn't|isn't) (?:\\w+ )?smaller\\b", "(?i)\\b(?:results|findings|data|study)\\s+(?:show|shows|showed|prove|proves|proved|demonstrate|demonstrates|demonstrated|confirm|confirms|confirmed|establish|establishes)\\b"],
   "banned": ["meticulously", "delves", "intricate", "garnered", "underscore", "pivotal", "paving the way", "burgeoning"],
   "max_clusters": 0,
-  "no_new_facts": true
+  "no_new_facts": true,
+  "max_words_ratio": 1.0
 }

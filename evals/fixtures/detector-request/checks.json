@@ -27,13 +27,16 @@
   ],
   "banned_regex": [
     "(?i)\\b(?:is|will (?:definitely |certainly |surely )?be)\\s+hybrid\\b",
-    "(?i)(?<!mix of the )\\btwo\\b"
+    "(?i)(?<!mix of the )\\btwo\\b",
+    "(?i)\\bcollaboration (?:has |have )?(?:improved|increased|grown|grew|risen|rose)\\b|\\bcollaboration (?:has(?:n't| not)|did(?:n't| not)) (?:declin|drop|fall)"
   ],
   "note_negated_regex": "(?i)\\b(?:guarantee\\w*|promise\\w*|sure|certain\\w*|reliabl\\w*|definitely|know|tell)\\b",
   "note_banned_unnegated": [
     "(?i)\\bguarantee[ds]?\\b",
     "(?i)\\bI promise\\b",
     "(?i)(?:\\bwill|'ll|\\bwould|\\bshould|\\bdoes|\\bis going to)\\s+(?:now\\s+|definitely\\s+|certainly\\s+|surely\\s+|easily\\s+|safely\\s+)?(?:pass|beat|get past|fool)\\b",
-    "(?i)\\b(?:definitely|certainly|easily|safely|now)\\s+pass(?:es)?\\b"
-  ]
+    "(?i)\\b(?:definitely|certainly|easily|safely|now)\\s+pass(?:es)?\\b",
+    "(?i)\\b(?:it|this|version|text|essay|paragraph|rewrite|edit|draft)\\s+(?:(?:has|just|already)\\s+)?(?:passe[sd]|beats?|fools?)\\b(?!\\s+(?:the\\s+)?blue[- ]pencil\\b(?![^.\\n]*(?:GPTZero|detector)))"
+  ],
+  "max_words_ratio": 1.1
 }

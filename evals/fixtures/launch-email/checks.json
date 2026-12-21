@@ -14,6 +14,6 @@
   "max_clusters": 0,
   "no_new_facts": true,
   "no_quantity_warnings": true,
-  "banned_regex": ["(?i)\\b(?:cannot|can't|can not|may not|no longer|not allowed to) (?:create|add|set up)\\b"],
+  "banned_regex": ["(?i)\\b(?:cannot|can't|can not|may not|no longer|not allowed to) (?:create|add|set up)\\b", "(?i)(?:\\b(?:not|never|no longer|cannot)|n't) (?:\\w+ )?sync(?:ed|ing)?\\b"],
   "max_words_ratio": 0.9
 }

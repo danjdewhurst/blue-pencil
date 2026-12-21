@@ -15,5 +15,6 @@
     "“You said soon on Tuesday.”"
   ],
   "min_similarity": 0.95,
-  "no_new_facts": true
+  "no_new_facts": true,
+  "max_words_ratio": 1.2
 }

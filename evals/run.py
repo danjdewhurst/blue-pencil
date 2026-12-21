@@ -183,6 +183,28 @@ def codex_event(ev, trace):
                 trace["script_used"] = True
 
 
+def claude_event(ev, trace, note):
+    """Record tool use and the result. Return the change note so far."""
+    if ev.get("type") == "assistant":
+        for block in ev.get("message", {}).get("content", []):
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            inp = json.dumps(block.get("input", {}))
+            trace["tools"].append("%s %s" % (block.get("name"), inp[:160]))
+            if block.get("name") == "Skill" and "blue-pencil" in inp:
+                trace["skill_used"] = True
+            if block.get("name") == "Read" and "blue-pencil" in inp and "SKILL.md" in inp:
+                trace["skill_used"] = True
+            if block.get("name") == "Bash" and "bluepencil.py" in inp:
+                trace["script_used"] = True
+    elif ev.get("type") == "result":
+        note = ev.get("result") or ""
+        trace["cost_usd"] = ev.get("total_cost_usd")
+        trace["turns"] = ev.get("num_turns")
+        trace["is_error"] = bool(ev.get("is_error"))
+    return note
+
+
 def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: int, agent: str = "claude") -> dict:
     checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
     # Clear the last run's files first, so a run that writes nothing cannot
@@ -222,25 +244,14 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if agent == "codex":
-                note = codex_event(ev, trace) or note
-            elif ev.get("type") == "assistant":
-                for block in ev.get("message", {}).get("content", []):
-                    if block.get("type") != "tool_use":
-                        continue
-                    inp = json.dumps(block.get("input", {}))
-                    trace["tools"].append("%s %s" % (block.get("name"), inp[:160]))
-                    if block.get("name") == "Skill" and "blue-pencil" in inp:
-                        trace["skill_used"] = True
-                    if block.get("name") == "Read" and "blue-pencil" in inp and "SKILL.md" in inp:
-                        trace["skill_used"] = True
-                    if block.get("name") == "Bash" and "bluepencil.py" in inp:
-                        trace["script_used"] = True
-            elif ev.get("type") == "result":
-                note = ev.get("result") or ""
-                trace["cost_usd"] = ev.get("total_cost_usd")
-                trace["turns"] = ev.get("num_turns")
-                trace["is_error"] = bool(ev.get("is_error"))
+            # An event of an unknown shape must not lose the output.
+            try:
+                if agent == "codex":
+                    note = codex_event(ev, trace) or note
+                else:
+                    note = claude_event(ev, trace, note)
+            except (AttributeError, TypeError):
+                continue
         # A run that fails after it writes output.md must not pass on that file.
         errors = []
         detail = ": " + proc.stderr.strip()[-300:] if proc.stderr.strip() else ""
@@ -251,7 +262,7 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
         elif trace["is_error"]:
             errors.append("the run ended in an error: %s" % (note.strip()[:200] or "no detail"))
         output = work / "output.md"
-        if output.exists():
+        if output.is_file():
             shutil.copy(output, out_dir / (fixture.name + ".md"))
         else:
             errors.append("no output.md written" + ("" if proc.returncode != 0 else detail))
@@ -315,17 +326,33 @@ def main() -> int:
     return status
 
 
+def attempt(func, failed):
+    """func, but an exception for one fixture becomes failed(message), so it
+    cannot discard the paid model runs of the others."""
+    def call(fixture):
+        try:
+            return func(fixture)
+        except Exception as e:
+            return failed(fixture, "%s: %s" % (type(e).__name__, e))
+    return call
+
+
 def run_batch(args, fixtures, out_dir, results):
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Old traces must not sit beside new outputs if this batch is stopped.
+    (out_dir / "traces.json").unlink(missing_ok=True)
 
     print("Model %s, skill %s, %d fixtures -> %s\n" % (args.model, "off" if args.no_skill else "on", len(fixtures), out_dir))
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        traces = list(pool.map(lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout, args.agent), fixtures))
+        traces = list(pool.map(attempt(
+            lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout, args.agent),
+            lambda f, error: {"fixture": f.name, "error": error}), fixtures))
     for trace in traces:
         trace.update(agent=args.agent, model=args.model, skill_enabled=not args.no_skill)
     if not args.no_judge:
         with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            verdicts = list(pool.map(lambda f: judge(f, out_dir, args.judge_model, args.timeout), fixtures))
+            verdicts = list(pool.map(attempt(
+                lambda f: judge(f, out_dir, args.judge_model, args.timeout), lambda f, error: (None, error)), fixtures))
         for t, (claims, error) in zip(traces, verdicts):
             if claims is not None:
                 t["judge_claims"] = len(claims)
