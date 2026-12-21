@@ -144,7 +144,7 @@ Clusters (3+ different patterns in one paragraph):
 | --- | --- |
 | `scan FILE` | Artefacts such as leaked citations or unfilled placeholders, pattern IDs, clusters and rhythm notes. |
 | `scan FILE --guide MODE GENRE` | The same scan plus the mode rules and an optional genre card. For example, `scan input.md --guide light email` returns the email card, artefacts, filler and what to keep. |
-| `compare SOURCE EDIT` | Changes to numbers, dates, names, quotes, code and links. Check for shifts in voice too, such as lost hedges or fewer contractions. |
+| `compare SOURCE EDIT` | Changes to numbers, dates, names, quotes, code, links and email addresses. Check for shifts in voice too, such as lost hedges or fewer contractions. |
 | `profile FILE` | Sentence lengths, contractions, pronouns, hedges and punctuation in a sample of the writer’s work. |
 
 See [the skill](./skills/blue-pencil/SKILL.md#check) for mode and genre names. Use `chat` for PR replies and `pr` for descriptions. The `legal` card also covers medical, financial and policy text. If no card fits, use `none`, as in `scan speech.md --guide rewrite none`. For proofreading, use `scan FILE` alone. With `--guide proofread GENRE`, the script ignores the genre and returns the scan alone.
@@ -173,6 +173,8 @@ If “You must notify us” becomes “You should notify us”, `compare` shows 
 
 This check uses the clause boundaries below. It looks for one “must” or “should” with text after it. The rest of the clause must match, including any negation. It skips repeated matches and can miss paraphrases. Check the context to decide whether the edit changes a duty.
 
+If “Sarah approved the budget” becomes “Tom approved the budget”, `compare` shows both sentences. A capital letter at the start of a sentence does not show whether a word is a name, so `compare` does not list such a word as a missing or new name. The rest of the sentence must match. The warning can also show a changed subject such as “Users” to “Admins”, or a reworded instruction. The check skips repeated matches, common opening words, common instructions such as “Restart Docker” and sentences whose second word is a pronoun or article, such as “Click the button”. If the rest of the sentence changes too, look for the name yourself. JSON lists the pairs under `subject_warnings` with `before` and `after` fields. The exit code stays the same.
+
 <details>
 <summary>How to read negation warnings</summary>
 
@@ -189,14 +191,14 @@ For direct instructions, the check also catches “Do not share” or “Don’t
 <details>
 <summary>How to read quantity warnings</summary>
 
-`compare` also flags possible swaps such as "Team costs $20. Pro costs $50." becoming "Team costs $50. Pro costs $20." It looks for two otherwise unchanged clauses with one numeric value each. It also checks for different explicit limits on the same value, such as "up to 20" becoming "at least 20". When the surrounding clause matches, it can also flag a limit that disappeared. These warnings appear in `quantity_warnings` in JSON. They are advisory. It can miss paraphrases, subjects in separate clauses, number words, exchanges across three or more subjects, and table rows with multiple values. Repeated values can refer to different things. Check the meaning against the source.
+`compare` also flags possible swaps such as "Team costs $20. Pro costs $50." becoming "Team costs $50. Pro costs $20." It looks for two otherwise unchanged clauses with one numeric value each. It also checks for different explicit limits on the same value, such as "up to 20" becoming "at least 20". When the surrounding clause matches, it can also flag a limit that disappeared. It also flags a change in what a number counts, such as "7 days" becoming "7 business days" or "30 days" becoming "30 users", when the rest of the clause matches. These warnings appear in `quantity_warnings` in JSON. They are advisory. It can miss paraphrases, subjects in separate clauses, number words, exchanges across three or more subjects, and table rows with multiple values. Repeated values can refer to different things. Check the meaning against the source.
 
 </details>
 
 <details>
 <summary>CI, exit codes and Markdown exclusions</summary>
 
-`scan --fail-on artefacts` exits 1 when it finds an artefact. It exits 2 if it cannot read a file. Phrase patterns and most artefacts are skipped in code blocks, inline code, link URLs, and block quotes, so a README that quotes a bad example there does not fail. Link text is prose and is scanned. Hidden characters and chat-tool tracking parameters are found everywhere, quotes and code included, because they hide in pasted text and URLs.
+`scan --fail-on artefacts` exits 1 when it finds an artefact. It exits 2 if it cannot read a file. Phrase patterns and most artefacts are skipped in code blocks, inline code, link URLs, block quotes, front matter and HTML comments, so a README that quotes a bad example there does not fail. Link text is prose and is scanned. Hidden characters and chat-tool tracking parameters are found everywhere, quotes and code included, because they hide in pasted text and URLs.
 
 </details>
 

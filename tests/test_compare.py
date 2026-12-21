@@ -253,6 +253,61 @@ class TestCompare(unittest.TestCase):
         self.assertChange("Read https://example.org/docs.", "Read https://example.org/docs2.", "links",
                           ["https://example.org/docs"], ["https://example.org/docs2"])
 
+    def test_relative_links_and_addresses(self):
+        for old, new, a, b in [
+            ("See [it](./docs/a.md).", "See [it](./docs/b.md).", "./docs/a.md", "./docs/b.md"),
+            ("![x](img/a.png)", "![x](img/b.png)", "img/a.png", "img/b.png"),
+            ('See [it](<a b.md> "T").', 'See [it](<a c.md> "T").', "a b.md", "a c.md"),
+            ("See [it][1].\n\n[1]: ./a.md", "See [it][1].\n\n[1]: ./b.md", "./a.md", "./b.md"),
+            ("Email jane@acme.com now.", "Email john@acme.com now.", "jane@acme.com", "john@acme.com"),
+            ("Visit www.acme.com.", "Visit www.other.com.", "www.acme.com", "www.other.com"),
+        ]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "links", [a], [b])
+        self.assertChange("Ask josé@exämple.de.", "Ask jose@example.de.", "links", ["josé@exämple.de"], ["jose@example.de"])
+        self.assertChange("See https://a.org/A.", "See https://a.org/a.", "links", ["https://a.org/A"], ["https://a.org/a"])
+        self.assertChange("See [it](./a.md).", "See it.", "links", ["./a.md"], None)
+        for old, new in [
+            ("Visit www.acme.com.", "Visit https://www.acme.com now."),
+            ("Visit https://www.acme.com.", "Visit www.acme.com now."),
+            ("Email Jane@Acme.com.", "[Email us](mailto:jane@acme.com)."),
+            ("He wrote [sic](as written) there.", "He wrote it there."),
+            ("Email _jane@acme.com_ now.", "Email jane@acme.com now."),
+            ("See _www.acme.com_ now.", "See www.Acme.com now."),
+            ("See https://www.Acme.com/A now.", "See www.acme.com/A now."),
+            ("[Us](A@B.com) here.", "[Us](a@b.com) here."),
+            ("See [it](./guide.md).", "See [it](guide.md)."),
+        ]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+        self.assertSame("See [it](https://x.org/a_(b)).", "See https://x.org/a_(b) now.")
+        self.assertEqual(bp._links("Use react@18.2.0 and icon@2x.png."), set())
+
+    def test_currency_words(self):
+        for old, new in [("It costs $50.", "It costs 50 euros."), ("It costs 50 dollars.", "It costs 50 euros."),
+                         ("It costs fifty dollars.", "It costs fifty pounds."), ("A 5-dollar fee.", "A £5 fee."),
+                         ("It costs one dollar.", "It costs one euro."),
+                         ("We raised 5 million dollars.", "We raised €5m.")]:
+            with self.subTest(old=old):
+                self.assertIn("numbers", bp.compare(old, new)["missing"])
+                self.assertIn("numbers", bp.compare(old, new)["added"])
+        for old, new in [("It costs 5 US dollars.", "It costs $5."), ("We raised 5 million euros.", "We raised €5m."),
+                         ("Use 5 pounds of flour.", "Use 5 lb of flour."), ("It costs ten euros.", "It costs €10."),
+                         ("Add one pound of butter.", "Add a pound of butter.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+
+        self.assertChange("It costs one dollar.", "It costs a euro.", "numbers", ["one dollar"], None)
+        self.assertChange("It costs one dollar.", "It is free.", "numbers", ["one dollar"], None)
+        self.assertSame("Add a pound of butter.", "Add one pound of butter.")
+
+    def test_ordinal_of_month_and_lower_case_weekday(self):
+        self.assertSame("Due on the 5th of March.", "Due on 5 March.")
+        self.assertChange("Due on the 5th of March.", "Due on 6 March.", "dates", ["5th of March"], ["6 March"])
+        self.assertChange("it ships on tuesday.", "it ships on friday.", "dates", ["tuesday"], ["friday"])
+        self.assertChange("we meet on tuesdays.", "we meet on fridays.", "dates", ["tuesdays"], ["fridays"])
+        self.assertSame("it ships on tuesday.", "It ships on Tuesday.")
+
     def test_units_are_part_of_the_number(self):
         for old, new in [("It has 100GB.", "It has 100TB."), ("It takes 5ms.", "It takes 5s."),
                          ("It takes 5 ms.", "It takes 5 s."), ("It took 2 hours.", "It took 2 days.")]:
@@ -1051,6 +1106,41 @@ class ConditionTests(unittest.TestCase):
                                  [{"before": "You qualify if you pay", "after": "You qualify unless you pay"}])
 
 
+class SubjectTests(unittest.TestCase):
+    def test_changed_first_word(self):
+        for old, new in [("Sarah approved the budget.", "Tom approved the budget."),
+                         ("- **Sarah** approved the budget", "- **Tom** approved the budget"),
+                         ("Sarah's budget was late.", "Tom's budget was late."),
+                         ("Build fails on Linux.", "Deployment fails on Linux."),
+                         ("Emily approved the budget.", "Tom approved the budget.")]:
+            with self.subTest(old=old):
+                changes = bp.compare(old, new)
+                self.assertEqual(len(changes["subject_warnings"]), 1)
+                self.assertIn("Check these subject changes", bp.render_compare(changes))
+        self.assertEqual(bp.compare("Sarah approved it.", "Tom approved it.")["subject_warnings"],
+                         [{"before": "Sarah approved it", "after": "Tom approved it"}])
+
+    def test_exclusions(self):
+        for old, new in [
+            ("Click the save button.", "Press the save button."), ("Finally we shipped it.", "Eventually we shipped it."),
+            ("Restart Docker right now.", "Reboot Docker right now."), ("Several users reported it.", "Multiple users reported it."),
+            ("Therefore results improved a lot.", "Thus results improved a lot."),
+            ("The team approved it.", "Our team approved it."), ("sarah approved it.", "Sarah approved it."),
+            ("Quickly restart Docker now.", "Restart Docker now."), ("Sarah approved it.", "Tom rejected it."),
+            ("Sarah approved it. Priya approved it.", "Tom approved it."), ("Sarah ran `a` today.", "Tom ran `a` today."),
+        ]:
+            with self.subTest(old=old):
+                self.assertEqual(bp.compare(old, new)["subject_warnings"], [])
+
+    def test_advisory_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            edited = Path(tmp) / "edit.md"
+            edited.write_text("Tom approved the plan.", encoding="utf-8")
+            result = run_cli("compare", "-", edited, "--json", "--fail-on", "missing", stdin=b"Sarah approved the plan.")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(json.loads(result.stdout)["subject_warnings"]), 1)
+
+
 class QuantityTests(unittest.TestCase):
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."
@@ -1095,6 +1185,37 @@ class QuantityTests(unittest.TestCase):
             warnings = bp.compare(staff + source, staff + edit)["quantity_warnings"]
             self.assertEqual(len(warnings), 1)
             self.assertIn("<= -> >=", warnings[0])
+
+    def test_counted_nouns(self):
+        for old, new, warning in [
+            ("Pay within 7 days.", "Pay within 7 business days.", "7 days -> 7 business days"),
+            ("Pay within 7 working days of the invoice.", "Pay within 7 days of the invoice.", "7 working days -> 7 days"),
+            ("It covers 30 days.", "It covers 30 users.", "30 days -> 30 users"),
+            ("We have 5 million users.", "We have 5 million visits.", "5 million users -> 5 million visits"),
+            ("Pay $20 within 7 days.", "Pay $20 within 7 weekdays.", "7 days -> 7 weekdays"),
+            ("Up to 5 people can join.", "Up to 5 teams can join.", "5 people -> 5 teams"),
+            ("Allow 7 business days.", "Allow 7 business hours.", "7 business days -> 7 business hours"),
+            ("Hire 3 senior engineers now.", "Hire 3 senior designers now.", "3 senior engineers -> 3 senior designers"),
+            ("Every day 5 users sign up.", "Every day 5 teams sign up.", "5 users -> 5 teams"),
+            ("Send Alice 5 users today.", "Send Alice 5 teams today.", "5 users -> 5 teams"),
+            ("Invite 5 people.", "Invite 5 children.", "5 people -> 5 children"),
+            ("Submit 5 forms today.", "Submit 5 photos today.", "5 forms -> 5 photos"),
+        ]:
+            with self.subTest(old=old):
+                self.assertEqual(bp.compare(old, new)["quantity_warnings"], ["counted noun: " + warning])
+        for old, new in [
+            ("Create 20 shared calendars.", "Create 20 calendars."), ("It has 5 calender views.", "It has 5 calendar views."),
+            ("It has 5 user.", "It has 5 users."), ("It took 2 hours.", "It took 2."), ("Step 2 is done.", "Step 2 was done."),
+            ("Chapter 3 explains the setup.", "Chapter 3 describes the setup."), ("Phase 2 starts in May.", "Phase 2 begins in May."),
+            ("Windows 11 needs it.", "Windows 11 requires it."), ("There are 3 famous reasons.", "There are 3 key reasons."),
+            ("There are 3 key reasons.", "There are 3 main reasons."), ("We shipped 3 features.", "We shipped 3 features early."),
+            ("We fixed 12 bugs quickly.", "We fixed 12 bugs fast."),
+            ("In 2024 sales grew.", "In 2024 revenue grew."), ("On 4 March we met.", "On 4 March staff met."),
+            ("Open 9-5 daily.", "Open 9-6 daily."), ("It costs 50 dollars.", "It costs 50 euros."),
+            ("It took 2 hours.", "It took 2 days."), ("5 users left. 5 users left.", "5 teams left."),
+        ]:
+            with self.subTest(old=old):
+                self.assertEqual(bp.compare(old, new)["quantity_warnings"], [])
 
     def test_negated_limits(self):
         for phrase in ("not under", "not below", "not fewer than", "no fewer than", "no less than", "a minimum of"):

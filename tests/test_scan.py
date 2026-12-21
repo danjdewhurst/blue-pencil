@@ -324,6 +324,30 @@ class TestPatterns(unittest.TestCase):
         self.assertNotIn("F2", ids("## Install on macOS\n\nRun the script."))
         self.assertIn("F4", ids("## Installation\n\nThis section explains how to install the tool."))
 
+    def test_title_case_allows_small_words(self):
+        for head in ("The Future of the Modern Office", "Getting Started With the New Dashboards"):
+            self.assertIn("F2", ids("## %s\n\nText." % head))
+        self.assertNotIn("F2", ids("## The future of the modern office\n\nText."))
+
+    def test_empty_heading_is_not_prose(self):
+        self.assertEqual(bp.paragraphs("##\nBody text."), [(3, "Body text.")])
+        # Four spaces before the "#" do not make a heading.
+        self.assertEqual(len(bp.paragraphs("    # Body text.")), 1)
+
+    def test_tool_syntax_with_attributes(self):
+        for text in ('<invoke name="Bash">', '<thinking budget="5">', "</thinking>"):
+            with self.subTest(text=text):
+                self.assertIn("A7", ids("Text " + text + " here."))
+        self.assertNotIn("A7", ids("We <invoke> it and set <parameter name='x'> here."))
+
+    def test_vocabulary_note_names_the_words(self):
+        res = bp.scan("Plain start.\n\nWe delve into the intricate work.\n\nA robust, seamless, scalable and holistic plan.")
+        self.assertIn("W1 vocabulary: paragraphs at line 3 (delve, intricate); line 5 (robust, seamless, scalable, holistic).", res["notes"])
+        self.assertEqual(res["patterns"], [])
+        self.assertFalse([n for n in bp.scan("We delve into a robust plan.")["notes"] if n.startswith("W1")])
+        many = bp.scan("We delve into the realm.\n\n" * 12)["notes"]
+        self.assertTrue(any(n.endswith("; and 2 more.") for n in many))
+
     def test_code_quotes_and_links_are_skipped(self):
         text = (
             "Run `delve --pivotal` first.\n\n"

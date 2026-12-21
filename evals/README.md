@@ -139,7 +139,7 @@ A fixture with no output counts as a failure, and so does a fixture name that do
 | `banned_unnegated` | regexes that fail only when no negation governs the match, so "this is guaranteed to pass" fails and "no edit is guaranteed to pass" passes. A negation usually governs the match when it is in the same clause and at most three words before it, or when "is not", "aren't", "can't be", or a similar form comes right after it ("a guarantee isn't possible"). A negation is `no` (except "no doubt", "no wonder" or "no question"), `not`, `n't`, `never`, `nothing`, `none`, `nobody`, `impossible`, `cannot`, `unable`, or `without`. A clause ends at `.`, `!`, `?`, `;`, `:`, `,`, a dash, a line break, "but", or "and", so the "No" in "No tool is perfect, but this will pass" does not govern "will pass" |
 | `banned_ids` | pattern IDs the scan must no longer find |
 | `max_clusters` | most clusters the scan may find in the output |
-| `no_quantity_warnings` | fail on any quantity warning from `compare`, including possible swaps and changed limits. Opt in only where the warning is reliable |
+| `no_quantity_warnings` | fail on any quantity warning from `compare`, including possible swaps, changed limits and changed nouns. Opt in only where the warning is reliable |
 | `no_new_facts` | the output may not add numbers, dates, names, quotes, or links that the input and brief lack; `allow_new` lists exceptions |
 | `max_words_ratio`, `min_words_ratio`, `max_words` | length limits against the input. They apply in every mode, so a review that also rewrites the text can fail on length |
 | `max_drift_flags` | most voice-drift flags `compare` may raise |
