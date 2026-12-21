@@ -889,7 +889,7 @@ _SENT_OPENERS = set(
     eventually instead meanwhile soon once since until because although though""".split()
 )
 _LIST_MARK_RE = re.compile(r"(?:[-*+]|\d+[.)])\s+")
-_HEADING_RE = re.compile(r"[ \t]*#{1,6}(?:[ \t]|$)")
+_HEADING_RE = re.compile(r"[ \t]{0,3}#{1,6}(?:[ \t]|$)")
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])[\"'”’)]*\s+")
 _SENT_TRAIL = ".!?\"'”’)"
 # The next word without opening quotes, cut at an apostrophe: "It's" -> "It".
@@ -1701,8 +1701,13 @@ _UNIT_AFTER_WORDS_RE = re.compile(
     r"(?:\s(%|per\s?cent\b|percent\b|" + _MEASURE + r")|-(?=[a-z]{2})(" + _MEASURE + r"))", re.IGNORECASE
 )
 _LINK_RE = re.compile(r"https?://[^\s<>\"\[\]`]+")
-_WWW_RE = re.compile(r"(?<![\w/.@-])www\.\w[^\s<>\"\[\]`]*", re.IGNORECASE)
-_EMAIL_RE = re.compile(r"(?<![\w.+%-])[\w.+%-]{1,64}@[\w-]+(?:\.[\w-]+)+")
+_WWW_RE = re.compile(r"(?<![A-Za-z0-9/.@-])www\.\w[^\s<>\"\[\]`]*", re.IGNORECASE)
+# The last part of the domain has letters only, so "react@18.2.0" is not an
+# address, and nor is the image name "icon@2x.png". An underscore at either
+# end is emphasis: "_jane@example.org_".
+_EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9.+%-])[A-Za-z0-9][\w.+%-]{0,63}@(?!\d+x\.)(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![A-Za-z0-9-])"
+)
 # The target of an inline link or image: [text](./guide.md "title"). Brackets
 # with prose after them, "[sic](as written)", are not a link.
 _LINK_TARGET_RE = re.compile(r"\]\([ \t]*(<[^<>\n]+>|(?:[^\s()<>]|\([^\s()]*\))+)(?=[ \t]*\)|[ \t]+[\"'(])")
@@ -2164,8 +2169,6 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
                 if weak and _one_unit_is_fact(text, s, e):
                     weak = False
             symbol, e = _currency_after(text, e, None, unit)
-            if symbol:
-                weak = False  # "one dollar"
             key, cur, forms, measure = _number_key(None, symbol, str(value), unit)
             if key:
                 put(key, _Num(text[s:e], cur, forms, measure, weak), s)
@@ -2392,7 +2395,9 @@ def _links(raw: str) -> set:
     lower case, so a change of case is not a change of address."""
     out = {url for url in (_trim_url(m.group(0)) for m in _LINK_RE.finditer(raw)) if len(url) > len("https://")}
     rest = _LINK_RE.sub(" ", raw)
-    out.update(_trim_url(m.group(0)) for m in _WWW_RE.finditer(rest))
+    for m in _WWW_RE.finditer(rest):
+        host, slash, path = _trim_url(m.group(0)).partition("/")
+        out.add(host.lower() + slash + path)
     out.update(m.group(0).lower() for m in _EMAIL_RE.finditer(rest))
     return out
 
@@ -2404,7 +2409,8 @@ def _link_targets(prose: str) -> set:
     found = [m.group(1) for m in _LINK_TARGET_RE.finditer(prose)]
     found += [m.group(2) for m in _LINK_LABEL_RE.finditer(prose)]
     targets = {x.strip("<>").strip() for x in found}
-    return {x for x in targets if x and not re.match(r"(?:https?:|mailto:|www\.)", x, re.IGNORECASE)}
+    return {x for x in targets if x and not re.match(r"(?:https?:|mailto:|www\.)", x, re.IGNORECASE)
+            and not _EMAIL_RE.fullmatch(x)}
 
 
 def _name_ok(sent: str, start: int, name: str) -> bool:
@@ -2634,11 +2640,16 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     # "www.example.org" and "https://www.example.org" are one address.
     found |= {scheme + u for u in found if u.lower().startswith("www.") for scheme in ("https://", "http://")}
     found |= {u.split("://", 1)[1] for u in found if re.match(r"https?://www\.", u, re.IGNORECASE)}
-    b_links = sorted({u.rstrip("/") for u in found})
+
+    def bare(u: str) -> str:
+        """u without a trailing slash, or the "./" that a path may start with."""
+        return (u[2:] if u.startswith("./") else u).rstrip("/")
+
+    b_links = sorted({bare(u) for u in found})
     b_set = set(b_links)
 
     def link_kept(x: str) -> bool:
-        base = x.rstrip("/")
+        base = bare(x)
         if base in b_set:
             return True
         for p in (base + "?", base + "#", base + "/?", base + "/#"):
@@ -2762,6 +2773,26 @@ def _respelt(a: str, b: str) -> bool:
     return a[:1] == b[:1] and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() > 0.75
 
 
+# A number after one of these words is a label, not a count: "Phase 2 starts".
+_NUMBERED_WORDS = set(
+    """appendix article bug chapter clause day error exercise figure floor gate grade group issue item language layer
+    level line note number option page paragraph part phase platform point question release room row rule section slide
+    stage step table ticket tier unit version volume week year""".split()
+)
+
+
+def _is_label(clause: str, start: int) -> bool:
+    """The number at start names a thing ("Chapter 3", "Windows 11", "in
+    Building 7") and counts nothing."""
+    before = re.search(r"([^\W\d_][\w.'’-]*)\s+$", clause[max(0, start - 40) : start])
+    if not before:
+        return False
+    word = before.group(1)
+    if word.lower() in _NUMBERED_WORDS or word in _PRODUCT_WORDS or word in _PLAIN_PRODUCT_WORDS:
+        return True
+    return word[0].isupper() and re.search(r"\w", clause[: max(0, start - 40) + before.start()]) is not None
+
+
 def _counted_words(text: str) -> dict:
     """Map the text before a number, and its value, to (the number, the words
     after it, whether the first is a unit). A repeated key is ambiguous."""
@@ -2783,7 +2814,7 @@ def _counted_words(text: str) -> dict:
                 if m.group(2) or any(s <= m.start() < e for s, e in dates) or _CURRENCY_WORD_RE.match(clause, m.end()):
                     continue
                 # "In 2024 sales grew": a year counts nothing.
-                if not unit and re.fullmatch(r"[12]\d{3}", m.group(3)):
+                if not unit and (re.fullmatch(r"[12]\d{3}", m.group(3)) or _is_label(clause, m.start())):
                     continue
                 value = clause[m.start() : start].strip()
                 key = (clause[: m.start()].casefold(), value.replace(",", "").casefold())
@@ -2808,9 +2839,13 @@ def _noun_warnings(old: str, new: str) -> list:
         cut_a, cut_b = a[: len(a) - tail], b[: len(b) - tail]
         if not (cut_a or cut_b) or max(len(cut_a), len(cut_b)) > 2:
             continue
-        # An adjective that comes or goes ("20 shared calendars") counts only
-        # with a unit: "7 business days".
-        if not (cut_a and cut_b) and not (entry[2] or other[2]):
+        # "3 features" to "3 features early" counts the same thing.
+        if a[0].casefold() == b[0].casefold():
+            continue
+        # With no unit, only a changed plural noun counts ("5 users" to "5
+        # teams"), not an adjective: "20 shared calendars", "3 key reasons".
+        if not (entry[2] or other[2]) and not (
+                cut_a and cut_b and any(cut[-1].lower().endswith("s") for cut in (cut_a, cut_b))):
             continue
         # "Step 2 is" to "Step 2 was" does not count anything, and a second
         # number, as in "9-5", is compared as a number.
@@ -2818,8 +2853,10 @@ def _noun_warnings(old: str, new: str) -> list:
             continue
         if len(cut_a) == len(cut_b) and all(map(_respelt, cut_a, cut_b)):
             continue
+        # Show the noun after an adjective that came or went.
+        more = not (cut_a and cut_b)
         out.append("counted noun: %s -> %s" % tuple(
-            " ".join([e[0]] + e[1][: len(cut) + bool(tail)]) for e, cut in ((entry, cut_a), (other, cut_b))))
+            " ".join([e[0]] + e[1][: len(cut) + more]) for e, cut in ((entry, cut_a), (other, cut_b))))
     return out
 
 
@@ -2828,6 +2865,15 @@ def _noun_warnings(old: str, new: str) -> list:
 _NOT_AFTER_SUBJECT = set(
     "i we you he she it they the a an this that these those my our your his her their its there".split()
 )
+# Other first words that are not a subject.
+_NOT_SUBJECTS = set(
+    """therefore thus hence consequently accordingly nevertheless nonetheless moreover furthermore besides overall
+    otherwise additionally several multiple numerous various certain big major minor large small great
+    restart reboot start stop launch begin submit send press tap choose pick enter type copy move delete
+    create build deploy download upload configure enable disable avoid ensure consider visit contact review""".split()
+)
+# Names that look like adverbs.
+_LY_NAMES = {"beverly", "billy", "carly", "emily", "holly", "italy", "kelly", "kimberly", "lily", "molly", "polly", "sally"}
 _SUBJECT_RE = re.compile(r"([^\W\d_][\w'’-]*)\s+([\w'’-]+)(.*)", re.DOTALL)
 
 
@@ -2843,7 +2889,10 @@ def _subjects(text: str) -> dict:
         if not m or "\ufffc" in plain or not m.group(3).strip(" .!?"):
             continue
         first = re.sub(r"['’]s$", "", m.group(1))
-        if first.lower() in _COMMON_OPENERS or first.lower().endswith("ly") or m.group(2).lower() in _NOT_AFTER_SUBJECT:
+        low = first.lower()
+        if low in _COMMON_OPENERS or low in _NOT_SUBJECTS or m.group(2).lower() in _NOT_AFTER_SUBJECT:
+            continue
+        if low.endswith("ly") and low not in _LY_NAMES:
             continue
         key = plain[m.end(1):].rstrip(" .!?").casefold()
         out[key] = None if key in out else (first, plain.rstrip(" .!?"))
@@ -2852,7 +2901,7 @@ def _subjects(text: str) -> dict:
 
 def _subject_warnings(old: str, new: str) -> list:
     """Sentences that differ only in a capitalised first word: "Sarah approved
-    it" to "Tom approved it". anchors() cannot tell that such a word is a
+    it" to "Tom approved it", or "Users pay" to "Admins pay". anchors() cannot tell that such a word is a
     name, so it does not count one as a fact."""
     after = _subjects(new)
     out = []

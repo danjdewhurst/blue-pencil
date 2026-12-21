@@ -331,6 +331,8 @@ class TestPatterns(unittest.TestCase):
 
     def test_empty_heading_is_not_prose(self):
         self.assertEqual(bp.paragraphs("##\nBody text."), [(3, "Body text.")])
+        # Four spaces before the "#" do not make a heading.
+        self.assertEqual(len(bp.paragraphs("    # Body text.")), 1)
 
     def test_tool_syntax_with_attributes(self):
         for text in ('<invoke name="Bash">', '<thinking budget="5">', "</thinking>"):
