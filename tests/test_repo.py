@@ -1,5 +1,7 @@
 """Repository checks: the skill, its catalogue, the script, and the manifests stay in step."""
 
+import ast
+import collections
 import json
 import os
 import re
@@ -968,6 +970,17 @@ class TestBrand(unittest.TestCase):
 
 
 class TestCatalogue(unittest.TestCase):
+    def test_script_defines_each_global_once(self):
+        # A second _SMALL_WORDS once replaced the first and broke F2.
+        tree = ast.parse((SKILL / "scripts" / "bluepencil.py").read_text(encoding="utf-8"))
+        names = collections.Counter()
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                names[node.name] += 1
+            elif isinstance(node, ast.Assign):
+                names.update(n.id for target in node.targets for n in ast.walk(target) if isinstance(n, ast.Name))
+        self.assertEqual([n for n, count in names.items() if count > 1], [])
+
     def test_catalogue_preserves_every_id_in_order(self):
         index = SKILL_MD.split("## Pattern index\n", 1)[1].split("\n\n", 1)[0]
         ranges = re.findall(r"([A-Z])1–(\d+) (\w+)", index)

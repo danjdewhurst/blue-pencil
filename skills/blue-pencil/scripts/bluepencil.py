@@ -36,6 +36,7 @@ import argparse
 import bisect
 import collections
 import decimal
+import difflib
 import errno
 import itertools
 import json
@@ -225,7 +226,8 @@ ARTEFACT_RULES = [
     Rule(
         "A7",
         "reasoning or tool syntax as text",
-        r"</?(?:thinking|antml:[a-z_]+|function_calls|tool_use|reasoning)>",
+        r"</?(?:thinking|antml:[a-z_]+|function_calls|tool_use|reasoning)(?:\s[^<>\n]{0,200})?>"
+        r"|<invoke\s+name=[^<>\n]{1,200}>",
         0,
     ),
 ]
@@ -721,6 +723,9 @@ TIER2 = [
     "crucial", "vital", "invaluable", "noteworthy", "profound", "transformative",
 ]
 
+# This many tier-2 words in a paragraph are dense enough for a W1 note.
+TIER2_NOTE = 4
+
 _TIER1_RE = re.compile(r"\b(?:" + "|".join(TIER1) + r")\b", re.IGNORECASE)
 _TIER2_RE = re.compile(r"\b(?:" + "|".join(TIER2) + r")\b", re.IGNORECASE)
 
@@ -1086,14 +1091,14 @@ def _hidden_chars(prep: Prepared) -> list:
     return found
 
 
-_SMALL_WORDS = {"a", "an", "the", "and", "or", "but", "nor", "of", "in", "on", "to", "for", "with", "at", "by", "vs", "via", "from", "into", "as", "is"}
+_TITLE_SMALL_WORDS = {"a", "an", "the", "and", "or", "but", "nor", "of", "in", "on", "to", "for", "with", "at", "by", "vs", "via", "from", "into", "as", "is"}
 
 
 def _title_case_headings(prep: Prepared) -> list:
     found = []
     for m in re.finditer(r"^#{1,6}[ \t]+(.+)$", prep.prose, re.MULTILINE):
         ws = re.findall(r"[A-Za-z][\w'-]*", m.group(1))
-        content = [w for w in ws[1:] if w.lower() not in _SMALL_WORDS]
+        content = [w for w in ws[1:] if w.lower() not in _TITLE_SMALL_WORDS]
         # Three or more capitalised words after the first, none of them
         # acronyms only, reads as title case rather than proper nouns.
         if len(content) >= 3 and all(w[0].isupper() for w in content) and not all(w.isupper() for w in content):
@@ -1149,7 +1154,7 @@ _DASH_RE = re.compile(
 # confirm", "[Date]: 12/03/2025" and "[Your Name]: J.Smith" are not one.
 _LINK_LABEL_RE = re.compile(
     r"^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*"
-    r"(?:<[^>\n]*>|(?:[a-z][a-z0-9+.-]*://|mailto:|www\.|#|\.{0,2}/)\S*"
+    r"(<[^>\n]*>|(?:[a-z][a-z0-9+.-]*://|mailto:|www\.|#|\.{0,2}/)\S*"
     r"|[\w./-]+\.(?:md|markdown|html?|pdf|txt|png|jpe?g|gif|svg|webp)(?:[#?]\S*)?)"
     r"[ \t]*(?:$|[ \t](?:\"[^\"\n]*\"|'[^'\n]*'|\([^)\n]*\))[ \t]*$)",
     re.MULTILINE | re.IGNORECASE,
@@ -1277,10 +1282,11 @@ def _scan(prep: Prepared, metrics: dict, plain: bool = False) -> dict:
     # three are a rhythm pattern (R1), so a short text does not count them.
     # Each list is sorted by offset, so bisect finds a paragraph's share of it.
     long_enough = metrics["words"] >= SHORT_TEXT_WORDS
-    clusters = []
+    clusters, vocabulary = [], []
     hits = sorted((f for f in findings if f.kind == "pattern"), key=lambda f: f.offset)
     hit_starts = [f.offset for f in hits]
     tier1_starts = [m.start() for m in tier1]
+    tier2_starts = [m.start() for m in tier2]
     tricolon_starts = [m.start() for m in tricolons]
     for start, para in paragraphs(prep.prose):
         end = start + len(para)
@@ -1290,6 +1296,12 @@ def _scan(prep: Prepared, metrics: dict, plain: bool = False) -> dict:
         t1 = [m.group(0).lower() for m in tier1[lo:hi]]
         if len(t1) >= 2:
             ids.add("W1")
+        lo, hi = bisect.bisect_left(tier2_starts, start), bisect.bisect_left(tier2_starts, end)
+        t2 = [m.group(0).lower() for m in tier2[lo:hi]]
+        listed = (t1 if len(t1) >= 2 else []) + (t2 if len(t2) >= TIER2_NOTE else [])
+        if listed:
+            line, _ = line_col(prep.raw, start, prep.line_starts)
+            vocabulary.append("line %d (%s)" % (line, ", ".join(dict.fromkeys(listed))))
         if long_enough and bisect.bisect_left(tricolon_starts, end) - bisect.bisect_left(tricolon_starts, start) >= 2:
             ids.add("R1")
         if len(ids) >= CLUSTER_MIN_IDS:
@@ -1307,6 +1319,9 @@ def _scan(prep: Prepared, metrics: dict, plain: bool = False) -> dict:
     artefacts = [f for f in findings if f.kind == "artefact"]
     patterns = [f for f in findings if f.kind == "pattern"]
     notes = _rhythm_notes(prep.prose, metrics)
+    if vocabulary:
+        more = "; and %d more" % (len(vocabulary) - 10) if len(vocabulary) > 10 else ""
+        notes.append("W1 vocabulary: paragraphs at %s%s." % ("; ".join(vocabulary[:10]), more))
     if prep.unclosed_fence:
         notes.insert(
             0,
@@ -1613,10 +1628,10 @@ _YEAR = r"(?:,?\s+(\d{4})\b)?"
 # "4th March" and "March 4" are one date, and so are "March 4, 2026" and "4
 # March 2026". A month with no day ("March", "March 2025") is a date too.
 _DATE_PATTERN = (
-    r"\b(?:(\d{1,2})" + _ORD + r"\s+(" + _MONTHS + r")\b" + _YEAR  # 1 day, 2 month, 3 year
+    r"\b(?:(\d{1,2})(?:" + _ORD + r"\s+|(?:st|nd|rd|th)\s+of\s+)(" + _MONTHS + r")\b" + _YEAR  # 1 day, 2 month, 3 year
     + r"|(" + _MONTHS + r")\s+(\d{1,2})" + _ORD + r"\b" + _YEAR  # 4 month, 5 day, 6 year
     + r"|(" + _MONTHS + r")\b" + _YEAR  # 7 month, 8 year
-    + r"|(" + _DAYS + r")\b"  # 9 weekday
+    + r"|((?i:" + _DAYS + r"s?))\b"  # 9 weekday, in any case: no other word is spelt so
     + r"|Q([1-4])(?:\s+(\d{4}))?\b"  # 10 quarter, 11 year
     + r"|(\d{4})-(\d{1,2})-(\d{1,2})\b"  # 12 year, 13 month, 14 day
     # Slashed dates are kept as written, so a day and month swap shows up.
@@ -1653,6 +1668,10 @@ _TIME_RE = re.compile(
     r"(?<![\w.:])(\d{1,2}):([0-5]\d)(?::([0-5]\d))?(?:\s?(am|pm|a\.m\.|p\.m\.)(?!\w)|(?![\w:]))",
     re.IGNORECASE,
 )
+# "50 euros" is "€50". "Pounds" can also be a weight, but a number with no
+# currency still matches one with a currency, so "5 pounds" keeps "5 lb".
+_CURRENCY_WORD_RE = re.compile(r"(?:\s|-)(?:US\s)?(dollar|euro|pound|yen|rupee)s?\b", re.IGNORECASE)
+_CURRENCY_WORDS = {"dollar": "$", "euro": "€", "pound": "£", "yen": "¥", "rupee": "₹"}
 _SCALE = {"thousand": 3, "k": 3, "million": 6, "m": 6, "billion": 9, "bn": 9, "b": 9, "trillion": 12, "tn": 12}
 _UNIT_ALIAS = {
     "msec": "ms", "msecs": "ms", "millisecond": "ms", "milliseconds": "ms", "μs": "µs",
@@ -1682,6 +1701,11 @@ _UNIT_AFTER_WORDS_RE = re.compile(
     r"(?:\s(%|per\s?cent\b|percent\b|" + _MEASURE + r")|-(?=[a-z]{2})(" + _MEASURE + r"))", re.IGNORECASE
 )
 _LINK_RE = re.compile(r"https?://[^\s<>\"\[\]`]+")
+_WWW_RE = re.compile(r"(?<![\w/.@-])www\.\w[^\s<>\"\[\]`]*", re.IGNORECASE)
+_EMAIL_RE = re.compile(r"(?<![\w.+%-])[\w.+%-]{1,64}@[\w-]+(?:\.[\w-]+)+")
+# The target of an inline link or image: [text](./guide.md "title"). Brackets
+# with prose after them, "[sic](as written)", are not a link.
+_LINK_TARGET_RE = re.compile(r"\]\([ \t]*(<[^<>\n]+>|(?:[^\s()<>]|\([^\s()]*\))+)(?=[ \t]*\)|[ \t]+[\"'(])")
 _CODE_RE = re.compile(r"`([^`\n]+)`")
 _VERSION_RE = re.compile(r"\bv?\d+\.\d+(?:\.\d+)+\b|\bv\d+(?:\.\d+)?\b")
 # A decimal after one of these words is a version, so "Python 3.1" and
@@ -1725,7 +1749,7 @@ _GREETING_TARGETS = {"Team", "All", "Everyone", "Folks", "There", "Sir", "Madam"
 # What may come before the first word of a sentence: quote marks, brackets,
 # emphasis, block quote and heading marks, list markers and task boxes.
 _START_PREFIX_RE = re.compile(r"(?:[\s>\"'(*_~#]|\[[ xX]\]|[-+]\s|\d+[.)]\s)*")
-_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*)$", re.MULTILINE)
+_HEADING_TEXT_RE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*)$", re.MULTILINE)
 _COMMON_CAPS = {
     "I", "The", "A", "An", "This", "That", "It", "We", "You", "They", "He", "She", "If", "In", "On",
     "At", "For", "And", "But", "So", "Or", "To", "Our", "My", "Your", "Its", "Their", "There", "Here",
@@ -2040,6 +2064,17 @@ def _join_num(a: _Num, b: _Num) -> _Num:
     return best._replace(forms=a.forms | b.forms, offer=a.offer | b.offer, parts=parts)
 
 
+def _currency_after(text: str, end: int, symbol, unit) -> tuple:
+    """(symbol, end) for a number that ends at end. With no symbol of its own
+    and no unit but a scale, the number takes a currency word that follows:
+    "50 euros", "5 million dollars"."""
+    if not symbol and (not unit or unit.strip().lower() in _SCALE):
+        m = _CURRENCY_WORD_RE.match(text, end)
+        if m:
+            return _CURRENCY_WORDS[m.group(1).lower()], m.end()
+    return symbol, end
+
+
 def _number_info(text: str, date_spans: tuple = ()) -> dict:
     """Map each number key to a _Num.
 
@@ -2096,15 +2131,16 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
         if sign and prev is not None and _is_range(text, prev, m):
             sign = None
         prev = m
-        versioned = "." in m.group(3) and not m.group(2) and not unit and _versioned(text, m.start())
-        key, cur, forms, measure = _number_key(sign, m.group(2), m.group(3), unit, versioned)
-        plain = m.group(3).isdigit() and not (sign or m.group(2) or unit)
+        symbol, end = _currency_after(text, m.end(), m.group(2), unit)
+        versioned = "." in m.group(3) and not symbol and not unit and _versioned(text, m.start())
+        key, cur, forms, measure = _number_key(sign, symbol, m.group(3), unit, versioned)
+        plain = m.group(3).isdigit() and not (sign or symbol or unit)
         if key and plain and _VERSION_NAMED_RE.search(text, max(0, m.start() - 12), m.start()):
             # "version 2" is "v2", and has its own key, so it neither keeps
             # nor is kept by the "2" of "2 servers".
             key, forms = "v" + m.group(3), frozenset({"v" + m.group(3)})
         if key:
-            shown = m.group(0).strip()
+            shown = text[m.start() : end].strip()
             if m.group(1) and not sign:
                 shown = shown[1:]  # the dash of a range
             put(key, _Num(shown, cur, forms, measure), m.start())
@@ -2127,7 +2163,10 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
                 unit, e = word_unit, u.end()
                 if weak and _one_unit_is_fact(text, s, e):
                     weak = False
-            key, cur, forms, measure = _number_key(None, None, str(value), unit)
+            symbol, e = _currency_after(text, e, None, unit)
+            if symbol:
+                weak = False  # "one dollar"
+            key, cur, forms, measure = _number_key(None, symbol, str(value), unit)
             if key:
                 put(key, _Num(text[s:e], cur, forms, measure, weak), s)
     # "a year" and "an hour" keep "one year" and "one hour", but are not
@@ -2266,7 +2305,7 @@ def _name_runs(sent: str):
 def _headings(prose: str) -> list:
     """The text of each ATX heading, which sentences() leaves out."""
     out = []
-    for m in _HEADING_RE.finditer(prose):
+    for m in _HEADING_TEXT_RE.finditer(prose):
         t = m.group(1).rstrip()
         # A closing run of "#" goes, but not the "#" of "C#".
         if t.endswith("#"):
@@ -2335,26 +2374,37 @@ def _flat(text: str) -> str:
     return " ".join(re.sub(r"\n[ \t]*(?:>[ \t]*)*", " ", text).split())
 
 
+def _trim_url(url: str) -> str:
+    """url without the sentence punctuation, emphasis marks or unbalanced
+    closing bracket that follow it in the text. Brackets that balance are
+    part of the URL: "https://example.org/wiki/Foo_(bar)"."""
+    depth = 0
+    for i, c in enumerate(url):
+        depth += (c == "(") - (c == ")")
+        if depth < 0:  # "[text](https://example.org)."
+            url = url[:i]
+            break
+    return url.rstrip(".,;:!?'\"*_~")
+
+
 def _links(raw: str) -> set:
-    """Each URL, without the sentence punctuation, emphasis marks or
-    unbalanced closing bracket that follow it in the text. Brackets that
-    balance are part of the URL: "https://example.org/wiki/Foo_(bar)"."""
-    out = set()
-    for m in _LINK_RE.finditer(raw):
-        url, depth = m.group(0), 0
-        for i, c in enumerate(url):
-            depth += (c == "(") - (c == ")")
-            if depth < 0:  # "[text](https://example.org)."
-                url = url[:i]
-                break
-        while True:
-            trimmed = url.rstrip(".,;:!?'\"*_~")
-            if trimmed == url:
-                break
-            url = trimmed
-        if len(url) > len("https://"):
-            out.add(url)
+    """Each URL, "www." address and email address. An email address is in
+    lower case, so a change of case is not a change of address."""
+    out = {url for url in (_trim_url(m.group(0)) for m in _LINK_RE.finditer(raw)) if len(url) > len("https://")}
+    rest = _LINK_RE.sub(" ", raw)
+    out.update(_trim_url(m.group(0)) for m in _WWW_RE.finditer(rest))
+    out.update(m.group(0).lower() for m in _EMAIL_RE.finditer(rest))
     return out
+
+
+def _link_targets(prose: str) -> set:
+    """The target of each Markdown link, image or link definition that
+    _links does not read: a path or an anchor. prose has code and URLs
+    blanked."""
+    found = [m.group(1) for m in _LINK_TARGET_RE.finditer(prose)]
+    found += [m.group(2) for m in _LINK_LABEL_RE.finditer(prose)]
+    targets = {x.strip("<>").strip() for x in found}
+    return {x for x in targets if x and not re.match(r"(?:https?:|mailto:|www\.)", x, re.IGNORECASE)}
 
 
 def _name_ok(sent: str, start: int, name: str) -> bool:
@@ -2478,7 +2528,7 @@ def anchors(text: str) -> dict:
         "quotes": sorted(_quotes(prose, raw)),
         "code": sorted({m.group(1) for m in _CODE_RE.finditer(raw)}),
         "code_lines": sorted({l.strip() for l in prep.code_lines if l.strip()}),
-        "links": sorted(_links(raw)),
+        "links": sorted(_links(raw) | _link_targets(prose)),
         "versions": sorted(set(_VERSION_RE.findall(prose))),
     }
 
@@ -2580,7 +2630,11 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     # A trailing slash does not make a different link, and a link is kept by
     # the same link with a query or fragment: removing "?utm_source=" from a
     # link does not add a new one.
-    b_links = sorted({u.rstrip("/") for u in _links(b_raw)})
+    found = _links(b_raw) | set(b["links"])
+    # "www.example.org" and "https://www.example.org" are one address.
+    found |= {scheme + u for u in found if u.lower().startswith("www.") for scheme in ("https://", "http://")}
+    found |= {u.split("://", 1)[1] for u in found if re.match(r"https?://www\.", u, re.IGNORECASE)}
+    b_links = sorted({u.rstrip("/") for u in found})
     b_set = set(b_links)
 
     def link_kept(x: str) -> bool:
@@ -2699,6 +2753,115 @@ def _quantity_warnings(old: str, new: str) -> list:
         if (b, a) in pairs:
             warnings.append("possible swap: %s -> %s" % (original[key][a][0], edited[key][b][1]))
     return warnings
+
+
+def _respelt(a: str, b: str) -> bool:
+    """a and b look like two spellings or forms of one word: "calender" and
+    "calendar", "user" and "users". "paid" and "unpaid" do not."""
+    a, b = a.casefold(), b.casefold()
+    return a[:1] == b[:1] and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() > 0.75
+
+
+def _counted_words(text: str) -> dict:
+    """Map the text before a number, and its value, to (the number, the words
+    after it, whether the first is a unit). A repeated key is ambiguous."""
+    out = {}
+    prose = prepare(text, keep_quotes=True).prose
+    for sentence in sentences(prose):
+        line = re.sub(r"\*+|~~|(?<!\w)_+", "", " ".join(sentence.lstrip("> ").split()))
+        for clause in re.split(r"[,;] | (?:and|but|while) ", line, flags=re.I):
+            numbers = list(_NUMBER_RE.finditer(clause))
+            # A clause full of numbers is a table or a list, and copying its
+            # start once per number would be slow.
+            if not 1 <= len(numbers) <= 4:
+                continue
+            dates = [m.span() for m, _ in _date_matches(clause)]
+            for m in numbers:
+                scale = (m.group(4) or "").strip().lower() in _SCALE
+                unit = bool(m.group(4)) and not scale
+                start = m.end() if scale else m.end(3)
+                if m.group(2) or any(s <= m.start() < e for s, e in dates) or _CURRENCY_WORD_RE.match(clause, m.end()):
+                    continue
+                # "In 2024 sales grew": a year counts nothing.
+                if not unit and re.fullmatch(r"[12]\d{3}", m.group(3)):
+                    continue
+                value = clause[m.start() : start].strip()
+                key = (clause[: m.start()].casefold(), value.replace(",", "").casefold())
+                out[key] = None if key in out else (value, re.findall(r"[^\W_][\w'’]*", clause[start:]), unit)
+    return out
+
+
+def _noun_warnings(old: str, new: str) -> list:
+    """What a number counts changed, in a clause that is otherwise the same:
+    "7 days" to "7 business days", "30 days" to "30 users". A change from
+    one unit to another is a changed number, so it is not repeated here."""
+    after = _counted_words(new)
+    out = []
+    for key, entry in _counted_words(old).items():
+        other = after.get(key)
+        if not entry or not other or (entry[2] and other[2]) or not entry[1] or not other[1]:
+            continue
+        a, b = entry[1], other[1]
+        tail = 0
+        while tail < min(len(a), len(b)) and a[-1 - tail].casefold() == b[-1 - tail].casefold():
+            tail += 1
+        cut_a, cut_b = a[: len(a) - tail], b[: len(b) - tail]
+        if not (cut_a or cut_b) or max(len(cut_a), len(cut_b)) > 2:
+            continue
+        # An adjective that comes or goes ("20 shared calendars") counts only
+        # with a unit: "7 business days".
+        if not (cut_a and cut_b) and not (entry[2] or other[2]):
+            continue
+        # "Step 2 is" to "Step 2 was" does not count anything, and a second
+        # number, as in "9-5", is compared as a number.
+        if any(w.lower() in _COMMON_OPENERS or w[0].isdigit() for w in cut_a + cut_b):
+            continue
+        if len(cut_a) == len(cut_b) and all(map(_respelt, cut_a, cut_b)):
+            continue
+        out.append("counted noun: %s -> %s" % tuple(
+            " ".join([e[0]] + e[1][: len(cut) + bool(tail)]) for e, cut in ((entry, cut_a), (other, cut_b))))
+    return out
+
+
+# A sentence that opens with an adverb or an instruction has one of these
+# next: "Finally we shipped", "Click the button".
+_NOT_AFTER_SUBJECT = set(
+    "i we you he she it they the a an this that these those my our your his her their its there".split()
+)
+_SUBJECT_RE = re.compile(r"([^\W\d_][\w'’-]*)\s+([\w'’-]+)(.*)", re.DOTALL)
+
+
+def _subjects(text: str) -> dict:
+    """Map each sentence without its first word to (that word, the sentence),
+    when the word may be a name. A repeated key is ambiguous."""
+    out = {}
+    prose = prepare(text, keep_quotes=True, mark_inline=True).prose
+    for sentence in sentences(prose):
+        line = " ".join(sentence.split())
+        plain = re.sub(r"\*+|(?<!\w)_+|_+(?!\w)", "", line[_START_PREFIX_RE.match(line).end():])
+        m = _SUBJECT_RE.match(plain)
+        if not m or "\ufffc" in plain or not m.group(3).strip(" .!?"):
+            continue
+        first = re.sub(r"['’]s$", "", m.group(1))
+        if first.lower() in _COMMON_OPENERS or first.lower().endswith("ly") or m.group(2).lower() in _NOT_AFTER_SUBJECT:
+            continue
+        key = plain[m.end(1):].rstrip(" .!?").casefold()
+        out[key] = None if key in out else (first, plain.rstrip(" .!?"))
+    return out
+
+
+def _subject_warnings(old: str, new: str) -> list:
+    """Sentences that differ only in a capitalised first word: "Sarah approved
+    it" to "Tom approved it". anchors() cannot tell that such a word is a
+    name, so it does not count one as a fact."""
+    after = _subjects(new)
+    out = []
+    for key, entry in _subjects(old).items():
+        other = after.get(key)
+        if entry and other and entry[0][0].isupper() and other[0][0].isupper() and not (
+                entry[0].casefold() == other[0].casefold()):
+            out.append({"before": entry[1], "after": other[1]})
+    return out
 
 
 # Expand only unambiguous forms in the comparison key. "Ain't", for
@@ -2944,11 +3107,12 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
             "ratio": round(p_new["words"] / p_old["words"], 2) if p_old["words"] else None,
         },
         "drift": drift,
-        "quantity_warnings": _quantity_warnings(old, new),
+        "quantity_warnings": _quantity_warnings(old, new) + _noun_warnings(old, new),
         "negation_warnings": negations,
         "obligation_warnings": obligations,
         "deadline_warnings": deadlines,
         "condition_warnings": conditions,
+        "subject_warnings": _subject_warnings(old, new),
         "missing": missing,
         "added": added,
         "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
@@ -3123,7 +3287,7 @@ def render_compare(res: dict) -> str:
         out.append("Check these quantities against the source:")
         out.extend("  " + warning for warning in res["quantity_warnings"])
         out.append("")
-    for kind in ("negation", "obligation", "deadline", "condition"):
+    for kind in ("negation", "obligation", "deadline", "condition", "subject"):
         changes = res[kind + "_warnings"]
         if not changes:
             continue
