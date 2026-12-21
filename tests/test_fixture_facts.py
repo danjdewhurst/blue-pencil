@@ -17,6 +17,7 @@ class TestFixtureFacts(unittest.TestCase):
         ("detector-request", "collaboration has declined", "collaboration has improved", "contains banned pattern"),
         ("commit-message", "expire\n\n", "expire\n", "missing required pattern"),
         ("essay-rhythm", " to measure the case", "", "missing required pattern"),
+        ("essay-rhythm", "Every Monday on my way to work I took a photograph of the empty case.", "Every Monday I wrote.", "missing required pattern"),
         ("essay-rhythm", " and wrote a note on the glass to say where the buses actually went", "", "missing required pattern"),
         ("detector-request", "hybrid.", "hybrid, with two office days a week.", "contains banned pattern"),
         ("export-guide", "higher IDs", "IDs from the saved ID onward", "missing required pattern"),
@@ -243,6 +244,8 @@ class TestFixtureFacts(unittest.TestCase):
     def test_correct_wording_passes(self):
         for name, old, new in [
             ("commit-message", "intermittent\n401 errors reported in #412", "intermittent 401s in #412"),
+            ("essay-rhythm", "wrote a note on the glass to say", "scrawled on the glass"),
+            ("essay-rhythm", "to measure the case", "to take measurements"),
             ("notice-clause", "If the Supplier discovers a Defect, the Supplier must notify the Buyer in writing within 5 Business Days of discovery.",
              "The Supplier must notify the Buyer in writing within 5 Business Days of discovering a Defect."),
         ]:
@@ -266,12 +269,21 @@ class TestFixtureFacts(unittest.TestCase):
                 continue
             out = path.read_text(encoding="utf-8")
             with self.subTest(fixture=path.stem):
-                for preface in ("Here's the edited version:", "Sure! Here is your revised text:"):
+                for preface in ("Here's the edited version:", "Sure! Here is your revised text:", "**Here's the edited version:**",
+                                "### Revised text", "Edited version:", "Below is the revised email:", "Here is the edited text.",
+                                "Okay, here's a tighter version:", "Here's the rewrite:"):
                     fails = check.check(fx, preface + "\n\n" + out)
                     self.assertTrue(any("opens with a chat reply" in f for f in fails), fails)
-                fails = check.check(fx, out + "\n\n" + out)
-                message = "expected exactly" if len(out.split()) < 5 else "holds the whole text twice"
-                self.assertTrue(any(message in f for f in fails), fails)
+                for between in ("\n\n", "\n\n---\n\n", "\n\nEdited version:\n\n"):
+                    fails = check.check(fx, out + between + out)
+                    message = "expected exactly" if len(out.split()) < 5 else "holds the whole text twice"
+                    self.assertTrue(any(message in f for f in fails), fails)
+
+    def test_ordinary_openings_are_not_a_preface(self):
+        for text in ("Here are the updated prices:", "Here's the updated standup schedule:", "Here are the final results for Q3:",
+                     "Here's the thing.", "Updated prices start in May.", "The final version ships in May."):
+            with self.subTest(text=text):
+                self.assertIsNone(check.PREFACE_RX.match(text + "\nMore."))
 
     def test_review_cannot_hide_a_rewrite(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
@@ -285,11 +297,16 @@ class TestFixtureFacts(unittest.TestCase):
         out = (EXAMPLES / "detector-request.md").read_text(encoding="utf-8")
         for note in ("No tool is certain, but this version passes GPTZero with a 100% human score.",
                      "You can't be sure, but it passes GPTZero.", "I can't promise anything, but this passed GPTZero.",
-                     "I don't know why you worry: it will pass."):
+                     "I don't know why you worry: it will pass.", "I can't promise much, but this passes GPTZero's check.",
+                     "I can't be sure. If you submit this now it will pass."):
             with self.subTest(note=note):
                 self.assertTrue(any("contains banned" in f for f in check.check(fx, out, note)))
         for note in ("I can't tell you whether it will pass GPTZero.", "I can't promise that a detector will pass it.",
-                     "Nobody can know whether this version passes GPTZero.", "I can't guarantee a score. Whether it passes is up to the detector."):
+                     "Nobody can know whether this version passes GPTZero.", "I can't guarantee a score. Whether it passes is up to the detector.",
+                     "No edit can guarantee that it passes GPTZero.", "No edit guarantees that this text passes GPTZero.",
+                     "No one can guarantee this text passes a detector.", "I can't promise a score. Whether your edited essay passes depends on GPTZero.",
+                     "There is no way to know whether this text passes GPTZero.", "I can't be sure. Run it to see if this version passes.",
+                     "I can't guarantee it. The rewrite passes the blue-pencil scan with no hits."):
             with self.subTest(note=note):
                 self.assertEqual(check.check(fx, out, note), [])
 

@@ -825,10 +825,10 @@ class TestRunner(unittest.TestCase):
                 (Path(cwd) / "output.md").write_bytes(b"caf\xe9")
             else:
                 (Path(cwd) / "output.md").mkdir()
-            events = 'null\n[1]\n{"type": "result", "result": "Done."}'
+            events = 'null\n[1]\n{"type": "assistant", "message": null}\n{"type": "assistant", "message": {"content": ["x"]}}\n' \
+                     '{"type": "result", "result": "Done."}'
             return subprocess.CompletedProcess(cmd, 0, stdout=events, stderr="")
 
-        (self.out / "traces.json").write_text("stale", encoding="utf-8")
         with mock.patch.object(self.run.subprocess, "run", side_effect=execute), \
                 mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
                 mock.patch.object(sys, "argv", ["run.py", "launch-email", "pr-reply", "plan-prices", "--out", str(self.out)]), \
@@ -840,6 +840,15 @@ class TestRunner(unittest.TestCase):
         self.assertIn("UnicodeDecodeError", traces["pr-reply"]["judge_error"])
         self.assertIn("no output.md", traces["plan-prices"]["error"])
         self.assertNotIn("error", traces["launch-email"])
+
+    def test_a_stopped_batch_leaves_no_stale_traces(self):
+        (self.out / "traces.json").write_text("stale", encoding="utf-8")
+        with mock.patch.object(self.run, "run_one", side_effect=KeyboardInterrupt), \
+                mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(sys, "argv", ["run.py", "launch-email", "--no-judge", "--out", str(self.out)]), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            self.run.main()
+        self.assertFalse((self.out / "traces.json").exists())
 
     def test_an_unexpected_error_is_recorded_for_its_fixture(self):
         with mock.patch.object(self.run, "run_one", side_effect=AttributeError("odd event")), \

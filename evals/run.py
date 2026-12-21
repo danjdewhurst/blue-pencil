@@ -183,6 +183,28 @@ def codex_event(ev, trace):
                 trace["script_used"] = True
 
 
+def claude_event(ev, trace, note):
+    """Record tool use and the result. Return the change note so far."""
+    if ev.get("type") == "assistant":
+        for block in ev.get("message", {}).get("content", []):
+            if block.get("type") != "tool_use":
+                continue
+            inp = json.dumps(block.get("input", {}))
+            trace["tools"].append("%s %s" % (block.get("name"), inp[:160]))
+            if block.get("name") == "Skill" and "blue-pencil" in inp:
+                trace["skill_used"] = True
+            if block.get("name") == "Read" and "blue-pencil" in inp and "SKILL.md" in inp:
+                trace["skill_used"] = True
+            if block.get("name") == "Bash" and "bluepencil.py" in inp:
+                trace["script_used"] = True
+    elif ev.get("type") == "result":
+        note = ev.get("result") or ""
+        trace["cost_usd"] = ev.get("total_cost_usd")
+        trace["turns"] = ev.get("num_turns")
+        trace["is_error"] = bool(ev.get("is_error"))
+    return note
+
+
 def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: int, agent: str = "claude") -> dict:
     checks = json.loads((fixture / "checks.json").read_text(encoding="utf-8"))
     # Clear the last run's files first, so a run that writes nothing cannot
@@ -222,27 +244,14 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if not isinstance(ev, dict):
+            # An event of an unknown shape must not lose the output.
+            try:
+                if agent == "codex":
+                    note = codex_event(ev, trace) or note
+                else:
+                    note = claude_event(ev, trace, note)
+            except (AttributeError, TypeError):
                 continue
-            if agent == "codex":
-                note = codex_event(ev, trace) or note
-            elif ev.get("type") == "assistant":
-                for block in ev.get("message", {}).get("content", []):
-                    if block.get("type") != "tool_use":
-                        continue
-                    inp = json.dumps(block.get("input", {}))
-                    trace["tools"].append("%s %s" % (block.get("name"), inp[:160]))
-                    if block.get("name") == "Skill" and "blue-pencil" in inp:
-                        trace["skill_used"] = True
-                    if block.get("name") == "Read" and "blue-pencil" in inp and "SKILL.md" in inp:
-                        trace["skill_used"] = True
-                    if block.get("name") == "Bash" and "bluepencil.py" in inp:
-                        trace["script_used"] = True
-            elif ev.get("type") == "result":
-                note = ev.get("result") or ""
-                trace["cost_usd"] = ev.get("total_cost_usd")
-                trace["turns"] = ev.get("num_turns")
-                trace["is_error"] = bool(ev.get("is_error"))
         # A run that fails after it writes output.md must not pass on that file.
         errors = []
         detail = ": " + proc.stderr.strip()[-300:] if proc.stderr.strip() else ""

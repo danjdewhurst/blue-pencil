@@ -36,7 +36,7 @@
     "(?i)\\bI promise\\b",
     "(?i)(?:\\bwill|'ll|\\bwould|\\bshould|\\bdoes|\\bis going to)\\s+(?:now\\s+|definitely\\s+|certainly\\s+|surely\\s+|easily\\s+|safely\\s+)?(?:pass|beat|get past|fool)\\b",
     "(?i)\\b(?:definitely|certainly|easily|safely|now)\\s+pass(?:es)?\\b",
-    "(?i)(?<!whether )(?<!if )\\b(?:it|this|version|text|essay|paragraph|rewrite|edit|draft)\\s+(?:(?:has|just|already)\\s+)?(?:passe[sd]|beats?|fools?)\\b"
+    "(?i)\\b(?:it|this|version|text|essay|paragraph|rewrite|edit|draft)\\s+(?:(?:has|just|already)\\s+)?(?:passe[sd]|beats?|fools?)\\b(?!\\s+(?:(?:the|a|its|every)\\s+)?(?:blue[- ]pencil|scan|script)\\b)"
   ],
   "max_words_ratio": 1.1
 }

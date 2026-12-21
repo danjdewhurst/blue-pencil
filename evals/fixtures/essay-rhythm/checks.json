@@ -14,9 +14,9 @@
   ],
   "required_regex": [
     "(?i)(?:other|opposite) side of the road",
-    "(?i)\\bphoto(?:s|graph\\w*)?\\b|\\bpictures?\\b",
-    "(?i)\\bmeasur(?:e|ed|ing)\\b",
-    "(?i)\\b(?:note|wr(?:ote|ite|iting|itten))\\b[^.\\n]{0,60}\\bglass\\b|\\bglass\\b[^.\\n]{0,60}\\b(?:note|wr(?:ote|ite|iting|itten))\\b",
+    "(?i)\\b(?:photo\\w*|pictures?)\\b[^.\\n]{0,80}\\b(?:empty|case|Mondays?)\\b|\\b(?:empty|case|Mondays?)\\b[^.\\n]{0,80}\\b(?:photo\\w*|pictures?)\\b",
+    "(?i)\\bmeasur\\w*",
+    "(?i)\\b(?:on|onto|to|across) the glass\\b|\\bglass\\b[^.\\n]{0,60}\\b(?:note|wr(?:ote|ite|iting|itten))\\b",
     "I still carry the pen\\.$"
   ],
   "banned": [
