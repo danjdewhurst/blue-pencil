@@ -1706,7 +1706,7 @@ _WWW_RE = re.compile(r"(?<![A-Za-z0-9/.@-])www\.\w[^\s<>\"\[\]`]*", re.IGNORECAS
 # address, and nor is the image name "icon@2x.png". An underscore at either
 # end is emphasis: "_jane@example.org_".
 _EMAIL_RE = re.compile(
-    r"(?<![A-Za-z0-9.+%-])[A-Za-z0-9][\w.+%-]{0,63}@(?!\d+x\.)(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![A-Za-z0-9-])"
+    r"(?<![^\W_])(?<![.+%-])[^\W_][\w.+%-]{0,63}@(?!\d+x\.)(?:(?:[^\W_]|-)+\.)+[^\W\d_]{2,}(?![^\W_]|-)"
 )
 # The target of an inline link or image: [text](./guide.md "title"). Brackets
 # with prose after them, "[sic](as written)", are not a link.
@@ -1960,6 +1960,8 @@ def _number_key(sign, cur, digits: str, unit, versioned: bool = False) -> tuple:
     key = cur + bare + ("|" + measure if measure else "")
     if measure and bare == "1" and not cur:
         forms.add("a|" + measure)  # "one hour" and "an hour"; see _number_info
+    if cur and bare == "1":
+        forms.add("a|" + cur)  # "one dollar" and "a dollar"
     return key, cur, frozenset(forms), measure
 
 
@@ -2169,6 +2171,8 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
                 if weak and _one_unit_is_fact(text, s, e):
                     weak = False
             symbol, e = _currency_after(text, e, None, unit)
+            if symbol:
+                weak = False  # "one dollar" is a price
             key, cur, forms, measure = _number_key(None, symbol, str(value), unit)
             if key:
                 put(key, _Num(text[s:e], cur, forms, measure, weak), s)
@@ -2180,6 +2184,9 @@ def _number_info(text: str, date_spans: tuple = ()) -> dict:
         if u and u.group(1) and len(u.group(1)) > 1 and "%" not in u.group(1):
             measure = _measure_unit(u.group(1))
             put("a|" + measure, _Num(text[m.start() : u.end()], "", frozenset({"a|" + measure}), measure, True), m.start())
+        symbol, end = _currency_after(text, m.end(), None, None)
+        if symbol:
+            put("a|" + symbol, _Num(text[m.start() : end], symbol, frozenset({"a|" + symbol}), "", True), m.start())
     return out
 
 
@@ -2390,14 +2397,18 @@ def _trim_url(url: str) -> str:
     return url.rstrip(".,;:!?'\"*_~")
 
 
+def _lower_host(url: str) -> str:
+    """url with its scheme and host in lower case, where case means nothing."""
+    host = re.match(r"(?:https?://)?[^/?#]*", url, re.IGNORECASE).group(0)
+    return host.lower() + url[len(host):]
+
+
 def _links(raw: str) -> set:
-    """Each URL, "www." address and email address. An email address is in
-    lower case, so a change of case is not a change of address."""
-    out = {url for url in (_trim_url(m.group(0)) for m in _LINK_RE.finditer(raw)) if len(url) > len("https://")}
+    """Each URL, "www." address and email address. Hosts and email addresses
+    are in lower case, so a change of case there is not a change of address."""
+    out = {_lower_host(url) for url in (_trim_url(m.group(0)) for m in _LINK_RE.finditer(raw)) if len(url) > len("https://")}
     rest = _LINK_RE.sub(" ", raw)
-    for m in _WWW_RE.finditer(rest):
-        host, slash, path = _trim_url(m.group(0)).partition("/")
-        out.add(host.lower() + slash + path)
+    out.update(_lower_host(_trim_url(m.group(0))) for m in _WWW_RE.finditer(rest))
     out.update(m.group(0).lower() for m in _EMAIL_RE.finditer(rest))
     return out
 
@@ -2775,22 +2786,25 @@ def _respelt(a: str, b: str) -> bool:
 
 # A number after one of these words is a label, not a count: "Phase 2 starts".
 _NUMBERED_WORDS = set(
-    """appendix article bug chapter clause day error exercise figure floor gate grade group issue item language layer
+    """appendix article bug chapter clause error exercise figure floor gate grade group issue item layer
     level line note number option page paragraph part phase platform point question release room row rule section slide
-    stage step table ticket tier unit version volume week year""".split()
+    stage step table ticket tier unit version volume""".split()
 )
 
 
 def _is_label(clause: str, start: int) -> bool:
-    """The number at start names a thing ("Chapter 3", "Windows 11", "in
-    Building 7") and counts nothing."""
+    """The number at start names a thing ("Chapter 3", "Windows 11") and
+    counts nothing."""
     before = re.search(r"([^\W\d_][\w.'’-]*)\s+$", clause[max(0, start - 40) : start])
     if not before:
         return False
     word = before.group(1)
-    if word.lower() in _NUMBERED_WORDS or word in _PRODUCT_WORDS or word in _PLAIN_PRODUCT_WORDS:
-        return True
-    return word[0].isupper() and re.search(r"\w", clause[: max(0, start - 40) + before.start()]) is not None
+    return word.lower() in _NUMBERED_WORDS or word in _PRODUCT_WORDS or word in _PLAIN_PRODUCT_WORDS
+
+
+def _is_plural(word: str) -> bool:
+    low = word.lower()
+    return (low.endswith("s") and not low.endswith("ss")) or low in {"people", "children", "men", "women", "staff"}
 
 
 def _counted_words(text: str) -> dict:
@@ -2833,19 +2847,22 @@ def _noun_warnings(old: str, new: str) -> list:
         if not entry or not other or (entry[2] and other[2]) or not entry[1] or not other[1]:
             continue
         a, b = entry[1], other[1]
-        tail = 0
-        while tail < min(len(a), len(b)) and a[-1 - tail].casefold() == b[-1 - tail].casefold():
-            tail += 1
-        cut_a, cut_b = a[: len(a) - tail], b[: len(b) - tail]
-        if not (cut_a or cut_b) or max(len(cut_a), len(cut_b)) > 2:
+        same = [x.casefold() == y.casefold() for x, y in zip(a, b)]
+        head = same.index(False) if False in same else len(same)
+        # "3 features" to "3 features early" counts the same thing, but "7
+        # business days" to "7 business hours" does not.
+        if any(map(_is_plural, a[:head])):
             continue
-        # "3 features" to "3 features early" counts the same thing.
-        if a[0].casefold() == b[0].casefold():
+        tail = 0
+        while tail < min(len(a), len(b)) - head and a[-1 - tail].casefold() == b[-1 - tail].casefold():
+            tail += 1
+        cut_a, cut_b = a[head : len(a) - tail], b[head : len(b) - tail]
+        if not (cut_a or cut_b) or max(len(cut_a), len(cut_b)) > 2:
             continue
         # With no unit, only a changed plural noun counts ("5 users" to "5
         # teams"), not an adjective: "20 shared calendars", "3 key reasons".
         if not (entry[2] or other[2]) and not (
-                cut_a and cut_b and any(cut[-1].lower().endswith("s") for cut in (cut_a, cut_b))):
+                cut_a and cut_b and _is_plural(cut_a[-1]) and _is_plural(cut_b[-1])):
             continue
         # "Step 2 is" to "Step 2 was" does not count anything, and a second
         # number, as in "9-5", is compared as a number.
@@ -2856,7 +2873,7 @@ def _noun_warnings(old: str, new: str) -> list:
         # Show the noun after an adjective that came or went.
         more = not (cut_a and cut_b)
         out.append("counted noun: %s -> %s" % tuple(
-            " ".join([e[0]] + e[1][: len(cut) + more]) for e, cut in ((entry, cut_a), (other, cut_b))))
+            " ".join([e[0]] + e[1][: head + len(cut) + more]) for e, cut in ((entry, cut_a), (other, cut_b))))
     return out
 
 
@@ -2869,8 +2886,8 @@ _NOT_AFTER_SUBJECT = set(
 _NOT_SUBJECTS = set(
     """therefore thus hence consequently accordingly nevertheless nonetheless moreover furthermore besides overall
     otherwise additionally several multiple numerous various certain big major minor large small great
-    restart reboot start stop launch begin submit send press tap choose pick enter type copy move delete
-    create build deploy download upload configure enable disable avoid ensure consider visit contact review""".split()
+    restart reboot start stop launch begin submit send press tap choose pick enter delete
+    create deploy download upload configure enable disable avoid ensure consider visit""".split()
 )
 # Names that look like adverbs.
 _LY_NAMES = {"beverly", "billy", "carly", "emily", "holly", "italy", "kelly", "kimberly", "lily", "molly", "polly", "sally"}

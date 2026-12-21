@@ -264,6 +264,8 @@ class TestCompare(unittest.TestCase):
         ]:
             with self.subTest(old=old):
                 self.assertChange(old, new, "links", [a], [b])
+        self.assertChange("Ask josé@exämple.de.", "Ask jose@example.de.", "links", ["josé@exämple.de"], ["jose@example.de"])
+        self.assertChange("See https://a.org/A.", "See https://a.org/a.", "links", ["https://a.org/A"], ["https://a.org/a"])
         self.assertChange("See [it](./a.md).", "See it.", "links", ["./a.md"], None)
         for old, new in [
             ("Visit www.acme.com.", "Visit https://www.acme.com now."),
@@ -272,6 +274,7 @@ class TestCompare(unittest.TestCase):
             ("He wrote [sic](as written) there.", "He wrote it there."),
             ("Email _jane@acme.com_ now.", "Email jane@acme.com now."),
             ("See _www.acme.com_ now.", "See www.Acme.com now."),
+            ("See https://www.Acme.com/A now.", "See www.acme.com/A now."),
             ("[Us](A@B.com) here.", "[Us](a@b.com) here."),
             ("See [it](./guide.md).", "See [it](guide.md)."),
         ]:
@@ -283,6 +286,7 @@ class TestCompare(unittest.TestCase):
     def test_currency_words(self):
         for old, new in [("It costs $50.", "It costs 50 euros."), ("It costs 50 dollars.", "It costs 50 euros."),
                          ("It costs fifty dollars.", "It costs fifty pounds."), ("A 5-dollar fee.", "A £5 fee."),
+                         ("It costs one dollar.", "It costs one euro."),
                          ("We raised 5 million dollars.", "We raised €5m.")]:
             with self.subTest(old=old):
                 self.assertIn("numbers", bp.compare(old, new)["missing"])
@@ -292,6 +296,10 @@ class TestCompare(unittest.TestCase):
                          ("Add one pound of butter.", "Add a pound of butter.")]:
             with self.subTest(old=old):
                 self.assertSame(old, new)
+
+        self.assertChange("It costs one dollar.", "It costs a euro.", "numbers", ["one dollar"], None)
+        self.assertChange("It costs one dollar.", "It is free.", "numbers", ["one dollar"], None)
+        self.assertSame("Add a pound of butter.", "Add one pound of butter.")
 
     def test_ordinal_of_month_and_lower_case_weekday(self):
         self.assertSame("Due on the 5th of March.", "Due on 5 March.")
@@ -1103,6 +1111,7 @@ class SubjectTests(unittest.TestCase):
         for old, new in [("Sarah approved the budget.", "Tom approved the budget."),
                          ("- **Sarah** approved the budget", "- **Tom** approved the budget"),
                          ("Sarah's budget was late.", "Tom's budget was late."),
+                         ("Build fails on Linux.", "Deployment fails on Linux."),
                          ("Emily approved the budget.", "Tom approved the budget.")]:
             with self.subTest(old=old):
                 changes = bp.compare(old, new)
@@ -1185,6 +1194,11 @@ class QuantityTests(unittest.TestCase):
             ("We have 5 million users.", "We have 5 million visits.", "5 million users -> 5 million visits"),
             ("Pay $20 within 7 days.", "Pay $20 within 7 weekdays.", "7 days -> 7 weekdays"),
             ("Up to 5 people can join.", "Up to 5 teams can join.", "5 people -> 5 teams"),
+            ("Allow 7 business days.", "Allow 7 business hours.", "7 business days -> 7 business hours"),
+            ("Hire 3 senior engineers now.", "Hire 3 senior designers now.", "3 senior engineers -> 3 senior designers"),
+            ("Every day 5 users sign up.", "Every day 5 teams sign up.", "5 users -> 5 teams"),
+            ("Send Alice 5 users today.", "Send Alice 5 teams today.", "5 users -> 5 teams"),
+            ("Invite 5 people.", "Invite 5 children.", "5 people -> 5 children"),
             ("Submit 5 forms today.", "Submit 5 photos today.", "5 forms -> 5 photos"),
         ]:
             with self.subTest(old=old):
@@ -1193,7 +1207,7 @@ class QuantityTests(unittest.TestCase):
             ("Create 20 shared calendars.", "Create 20 calendars."), ("It has 5 calender views.", "It has 5 calendar views."),
             ("It has 5 user.", "It has 5 users."), ("It took 2 hours.", "It took 2."), ("Step 2 is done.", "Step 2 was done."),
             ("Chapter 3 explains the setup.", "Chapter 3 describes the setup."), ("Phase 2 starts in May.", "Phase 2 begins in May."),
-            ("Windows 11 needs it.", "Windows 11 requires it."), ("We use Building 7 stairs.", "We use Building 7 steps."),
+            ("Windows 11 needs it.", "Windows 11 requires it."), ("There are 3 famous reasons.", "There are 3 key reasons."),
             ("There are 3 key reasons.", "There are 3 main reasons."), ("We shipped 3 features.", "We shipped 3 features early."),
             ("We fixed 12 bugs quickly.", "We fixed 12 bugs fast."),
             ("In 2024 sales grew.", "In 2024 revenue grew."), ("On 4 March we met.", "On 4 March staff met."),
