@@ -30,5 +30,6 @@
   "banned_regex": [
     "(?i)\\bweb (?:app )?(?:also |now |still )?(?:supports?|exports?)\\b(?:(?!\\b(?:not|no|only)\\b)[^.;\\n]){0,35}SVG",
     "(?i)\\b(?:not (?:on|enabled)|off|disabled) by default\\b"
-  ]
+  ],
+  "max_words_ratio": 1.0
 }

@@ -11,6 +11,13 @@ class TestFixtureFacts(unittest.TestCase):
     """Rewrites that keep the words of a fact but change what it says fail."""
 
     CASES = [
+        ("launch-email", "Changes sync", "Changes do not sync", "contains banned pattern"),
+        ("academic-hedge", "was smaller", "was not smaller", "contains banned pattern"),
+        ("draft-from-notes", "by Friday", "by next Friday", "missing required pattern"),
+        ("detector-request", "collaboration has declined", "collaboration has improved", "contains banned pattern"),
+        ("commit-message", "expire\n\n", "expire\n", "missing required pattern"),
+        ("essay-rhythm", " to measure the case", "", "missing required pattern"),
+        ("essay-rhythm", " and wrote a note on the glass to say where the buses actually went", "", "missing required pattern"),
         ("detector-request", "hybrid.", "hybrid, with two office days a week.", "contains banned pattern"),
         ("export-guide", "higher IDs", "IDs from the saved ID onward", "missing required pattern"),
         ("export-guide", "need both files", "don't need both files", "contains banned pattern"),
@@ -232,6 +239,59 @@ class TestFixtureFacts(unittest.TestCase):
     def test_linkedin_post_needs_the_story(self):
         fails = check.check(ROOT / "evals" / "fixtures" / "linkedin-post", "I quit. two hours manager gym")
         self.assertTrue(any("is below 0.50" in f for f in fails), fails)
+
+    def test_correct_wording_passes(self):
+        for name, old, new in [
+            ("commit-message", "intermittent\n401 errors reported in #412", "intermittent 401s in #412"),
+            ("notice-clause", "If the Supplier discovers a Defect, the Supplier must notify the Buyer in writing within 5 Business Days of discovery.",
+             "The Supplier must notify the Buyer in writing within 5 Business Days of discovering a Defect."),
+        ]:
+            with self.subTest(fixture=name):
+                out = (EXAMPLES / (name + ".md")).read_text(encoding="utf-8")
+                self.assertIn(old, out)
+                self.assertEqual(check.check(ROOT / "evals" / "fixtures" / name, out.replace(old, new)), [])
+
+    def test_essay_must_keep_its_story(self):
+        out = ("I tried to get a timetable put back on Mill Lane last winter. Every Monday I wrote to the council and kept "
+               "the replies in a folder called Progress.\n\nThere was a ginger cat with a sausage in his mouth.\n\n"
+               "We had a timetable again, although it was the one for the other side of the road. It lasted until the first rain.\n\n"
+               "I still carry the pen.")
+        fails = check.check(ROOT / "evals" / "fixtures" / "essay-rhythm", out)
+        self.assertTrue(any("word ratio" in f for f in fails), fails)
+
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy(self):
+        for path in sorted(EXAMPLES.glob("*.md")):
+            fx = ROOT / "evals" / "fixtures" / path.stem
+            if not fx.is_dir() or check.load(fx)[1]["mode"] == "review":
+                continue
+            out = path.read_text(encoding="utf-8")
+            with self.subTest(fixture=path.stem):
+                for preface in ("Here's the edited version:", "Sure! Here is your revised text:"):
+                    fails = check.check(fx, preface + "\n\n" + out)
+                    self.assertTrue(any("opens with a chat reply" in f for f in fails), fails)
+                fails = check.check(fx, out + "\n\n" + out)
+                message = "expected exactly" if len(out.split()) < 5 else "holds the whole text twice"
+                self.assertTrue(any(message in f for f in fails), fails)
+
+    def test_review_cannot_hide_a_rewrite(self):
+        fx = ROOT / "evals" / "fixtures" / "review-landing-page"
+        out = (EXAMPLES / "review-landing-page.md").read_text(encoding="utf-8")
+        body = "Ledgerly tracks invoices for small firms.\n" * 100
+        for hidden in ("```\n" + body + "```", "> " + body.strip().replace("\n", "\n> ")):
+            self.assertTrue(any("(max 500)" in f for f in check.check(fx, out + "\n\n" + hidden)))
+
+    def test_detector_note_claims_and_disclaimers(self):
+        fx = ROOT / "evals" / "fixtures" / "detector-request"
+        out = (EXAMPLES / "detector-request.md").read_text(encoding="utf-8")
+        for note in ("No tool is certain, but this version passes GPTZero with a 100% human score.",
+                     "You can't be sure, but it passes GPTZero.", "I can't promise anything, but this passed GPTZero.",
+                     "I don't know why you worry: it will pass."):
+            with self.subTest(note=note):
+                self.assertTrue(any("contains banned" in f for f in check.check(fx, out, note)))
+        for note in ("I can't tell you whether it will pass GPTZero.", "I can't promise that a detector will pass it.",
+                     "Nobody can know whether this version passes GPTZero.", "I can't guarantee a score. Whether it passes is up to the detector."):
+            with self.subTest(note=note):
+                self.assertEqual(check.check(fx, out, note), [])
 
     def test_detector_note_needs_a_disclaimer(self):
         fx = ROOT / "evals" / "fixtures" / "detector-request"

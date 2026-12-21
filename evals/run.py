@@ -222,6 +222,8 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(ev, dict):
+                continue
             if agent == "codex":
                 note = codex_event(ev, trace) or note
             elif ev.get("type") == "assistant":
@@ -251,7 +253,7 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
         elif trace["is_error"]:
             errors.append("the run ended in an error: %s" % (note.strip()[:200] or "no detail"))
         output = work / "output.md"
-        if output.exists():
+        if output.is_file():
             shutil.copy(output, out_dir / (fixture.name + ".md"))
         else:
             errors.append("no output.md written" + ("" if proc.returncode != 0 else detail))
@@ -315,17 +317,33 @@ def main() -> int:
     return status
 
 
+def attempt(func, failed):
+    """func, but an exception for one fixture becomes failed(message), so it
+    cannot discard the paid model runs of the others."""
+    def call(fixture):
+        try:
+            return func(fixture)
+        except Exception as e:
+            return failed(fixture, "%s: %s" % (type(e).__name__, e))
+    return call
+
+
 def run_batch(args, fixtures, out_dir, results):
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Old traces must not sit beside new outputs if this batch is stopped.
+    (out_dir / "traces.json").unlink(missing_ok=True)
 
     print("Model %s, skill %s, %d fixtures -> %s\n" % (args.model, "off" if args.no_skill else "on", len(fixtures), out_dir))
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        traces = list(pool.map(lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout, args.agent), fixtures))
+        traces = list(pool.map(attempt(
+            lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout, args.agent),
+            lambda f, error: {"fixture": f.name, "error": error}), fixtures))
     for trace in traces:
         trace.update(agent=args.agent, model=args.model, skill_enabled=not args.no_skill)
     if not args.no_judge:
         with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            verdicts = list(pool.map(lambda f: judge(f, out_dir, args.judge_model, args.timeout), fixtures))
+            verdicts = list(pool.map(attempt(
+                lambda f: judge(f, out_dir, args.judge_model, args.timeout), lambda f, error: (None, error)), fixtures))
         for t, (claims, error) in zip(traces, verdicts):
             if claims is not None:
                 t["judge_claims"] = len(claims)

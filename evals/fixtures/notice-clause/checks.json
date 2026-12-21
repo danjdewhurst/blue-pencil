@@ -10,7 +10,7 @@
     "express delivery"
   ],
   "required_regex": [
-    "\\bSupplier discovers a Defect, (?:the Supplier|it) (?:must|shall) notify the Buyer\\b",
+    "\\bSupplier discovers a Defect, (?:the Supplier|it) (?:must|shall) notify the Buyer\\b|\\bSupplier (?:must|shall) notify the Buyer\\b[^.]*\\b(?:of|after|from) discovering (?:a|the) Defect\\b",
     "within 5 Business Days (?:of|after|from) (?:discovery|discovering|the date of discovery)",
     "Buyer may request a replacement within 30 calendar days (?:of|after|from) (?:receipt of|receiving|it receives) the notice",
     "Supplier (?:(?:must not|shall not|may not|cannot) charge the Buyer for delivery unless|may charge the Buyer for delivery only if) the Buyer requests express delivery"
@@ -18,5 +18,6 @@
   "banned": [
     "in the event that"
   ],
-  "no_new_facts": true
+  "no_new_facts": true,
+  "max_words_ratio": 1.2
 }

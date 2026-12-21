@@ -33,5 +33,6 @@
     "A3",
     "A4"
   ],
-  "no_new_facts": true
+  "no_new_facts": true,
+  "max_words_ratio": 1.0
 }

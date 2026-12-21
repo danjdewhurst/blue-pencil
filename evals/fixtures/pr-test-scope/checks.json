@@ -35,5 +35,6 @@
       "(?i)(?:didn't|haven't|not|skipped|no)\\b[^.\\n]{0,35}browser|browser[^.\\n]{0,35}(?:not run|didn't run|skipped|haven't|unrun|weren't run)|not run:?\\s*[-*+]\\s+browser tests?\\b",
       "(?i)\\bCI\\b[^.\\n]{0,45}\\b(?:queued|pending|in (?:the )?queue|waiting)\\b"
     ]
-  }
+  },
+  "max_words_ratio": 1.3
 }

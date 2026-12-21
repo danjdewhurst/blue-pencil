@@ -812,6 +812,44 @@ class TestRunner(unittest.TestCase):
             self.assertEqual(self.run.main(), 1)
         self.assertIn("FAIL launch-email", buf.getvalue())
 
+    def test_one_bad_output_does_not_stop_the_batch(self):
+        good = (EXAMPLES / "launch-email.md").read_bytes()
+
+        def execute(cmd, cwd=None, **kwargs):
+            if "--tools" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="[]", stderr="")
+            name = Path(cwd).name
+            if "launch-email" in name:
+                (Path(cwd) / "output.md").write_bytes(good)
+            elif "pr-reply" in name:
+                (Path(cwd) / "output.md").write_bytes(b"caf\xe9")
+            else:
+                (Path(cwd) / "output.md").mkdir()
+            events = 'null\n[1]\n{"type": "result", "result": "Done."}'
+            return subprocess.CompletedProcess(cmd, 0, stdout=events, stderr="")
+
+        (self.out / "traces.json").write_text("stale", encoding="utf-8")
+        with mock.patch.object(self.run.subprocess, "run", side_effect=execute), \
+                mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(sys, "argv", ["run.py", "launch-email", "pr-reply", "plan-prices", "--out", str(self.out)]), \
+                contextlib.redirect_stdout(io.StringIO()) as buf:
+            self.assertEqual(self.run.main(), 1)
+        self.assertIn("PASS launch-email", buf.getvalue())
+        self.assertIn("FAIL pr-reply", buf.getvalue())
+        traces = {t["fixture"]: t for t in json.loads((self.out / "traces.json").read_text(encoding="utf-8"))}
+        self.assertIn("UnicodeDecodeError", traces["pr-reply"]["judge_error"])
+        self.assertIn("no output.md", traces["plan-prices"]["error"])
+        self.assertNotIn("error", traces["launch-email"])
+
+    def test_an_unexpected_error_is_recorded_for_its_fixture(self):
+        with mock.patch.object(self.run, "run_one", side_effect=AttributeError("odd event")), \
+                mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(sys, "argv", ["run.py", "launch-email", "--no-judge", "--out", str(self.out)]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.run.main(), 1)
+        traces = json.loads((self.out / "traces.json").read_text(encoding="utf-8"))
+        self.assertEqual(traces[0]["error"], "AttributeError: odd event")
+
     def test_judge_skips_reviews(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
         (self.out / "review-landing-page.md").write_text("Yes", encoding="utf-8")

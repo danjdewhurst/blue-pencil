@@ -89,6 +89,14 @@ SENTENCE_END_RX = re.compile(r"[.!?;]+(?=\s|$)|\n")
 CLAUSE_END_RX = re.compile(r"[.!?;:,]+(?=\s|$)|\n|[—–]|\s-\s|\s(?:but|and)\s", re.IGNORECASE)
 
 
+# A chat reply's opening line, which is not part of the finished text.
+PREFACE_RX = re.compile(
+    r"(?i)\A(?:(?:sure|certainly|absolutely|of course)[!,.]?\s+)?here(?:'s|\s+is|\s+are)\s+(?:the|your|an?|my)\s+(?:[\w-]+\s+){0,3}?"
+    r"(?:edited|revised|cleaned(?:-up)?|rewritten|updated|polished|tightened|improved|corrected|final|finished|humani[sz]ed|proofread)"
+    r"\b[^\n]{0,80}:[*_]*[ \t]*(?=\n|\Z)"
+)
+
+
 def norm(text: str) -> str:
     return bp._norm_quotes(text).strip()
 
@@ -214,6 +222,12 @@ def is_negated(clause: str, m) -> bool:
         if re.fullmatch(r"(?i)\s+(?:(?:edit|rewrite|tool|change|method|one)\s+)?can\s+"
                         r"(?:(?:really|ever|reliably)\s+)?(?:promise|guarantee)\s+"
                         r"(?:you\s+)?(?:that\s+)?it\s*", between):
+            return True
+        # "I can't tell you whether it will pass", "nobody can know if the
+        # new version will pass".
+        if re.fullmatch(r"(?i)\s+(?:can\s+)?(?:(?:really|ever|reliably)\s+)?"
+                        r"(?:promise|guarantee|tell|say|know|predict|be\s+(?:sure|certain))\s+(?:you\s+)?"
+                        r"(?:that|whether|if)\s+(?:[\w'-]+\s+){0,3}", between):
             return True
         if re.fullmatch(r"(?i)\s+evidence\s+(?:that\s+)?it\s+was\s+", between):
             return True
@@ -422,6 +436,13 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
     low = out.lower()
     fails = []
 
+    m = PREFACE_RX.match(out)
+    if m and c["mode"] != "review" and not norm(source).startswith(m.group(0)):
+        fails.append("opens with a chat reply, not the finished text: %r" % m.group(0))
+    tokens = out.split()
+    half = len(tokens) // 2
+    if half >= 5 and tokens[:half] == tokens[half:]:
+        fails.append("holds the whole text twice")
     if "expected" in c and out != norm(c["expected"]):
         fails.append("expected exactly %r, got %r" % (c["expected"], out[:200]))
     for s in c.get("required", []):
@@ -452,8 +473,8 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
     # is too long.
     cmp = None
     if c["mode"] == "review":
-        words_in = bp.style_metrics(bp.prepare(source).prose)["words"]
-        words_out = bp.style_metrics(bp.prepare(output).prose)["words"]
+        # Count code and block quotes too: a rewrite in a fence is still too long.
+        words_in, words_out = len(bp.words(source)), len(bp.words(output))
     elif c.get("no_new_facts") or c.get("no_quantity_warnings") or "max_drift_flags" in c:
         # The brief is part of the source: a name or date it gives is not invented.
         cmp, scan = bp.compare_with_scan(source, output, context=c.get("brief", ""))
