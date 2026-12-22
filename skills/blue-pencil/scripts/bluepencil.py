@@ -2943,6 +2943,7 @@ _NEGATIVE_AUX = {
 # Require a following word as _AUX_NOT_RE does. A quoted word like
 # “can't” alone would otherwise add a stray "not" and suppress the clause.
 _NEGATIVE_AUX_RE = re.compile(r"\b(?:" + "|".join(_NEGATIVE_AUX) + r")(?= \w)")
+_ANY_NEGATIVE_AUX_RE = re.compile(_NEGATIVE_AUX_RE.pattern, re.IGNORECASE)
 _AUX_NOT_RE = re.compile(
     r"\b(am|is|are|was|were|be|been|being|do|does|did|have|has|had|can|could|"
     r"may|might|must|shall|should|will|would) not (?!(?:only|just|merely|even)\b)(?=\w)",
@@ -2954,6 +2955,10 @@ _LEADING_DO_NOT_RE = re.compile(r"^(?:(?:i|we|you|they) )?do not ")
 _CONDITION_RE = re.compile(r"\b(?:if|unless)\b")
 _OBLIGATION_RE = re.compile(r"\b(must|should)(n't)?\b")
 _DIRECTION_RE = re.compile(r"\b(before|after)\b", re.IGNORECASE)
+# "May" and "Will" inside a clause are usually a month and a name, so a capital
+# counts only at the start, as in "May cause drowsiness".
+_CERTAINTY_RE = re.compile(r"\b(may|might|could|will|MAY|MIGHT|COULD|WILL)\b")
+_CERTAINTY_START_RE = re.compile(r"(May|Might|Could|Will)\b")
 
 
 def _claim_text(clause: str) -> str:
@@ -3005,19 +3010,104 @@ def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
     deadlines[frame] = None if frame in deadlines else (clause, direction[1].lower())
 
 
+def _index_certainty(clause: str, text: str, certainty: dict) -> None:
+    def expand(m: re.Match) -> str:
+        # Ignoring case also matches letters such as "ſ" that are not in the table.
+        aux = _NEGATIVE_AUX.get(m.group().lower())
+        return aux + " not" if aux else m.group()
+
+    text = _ANY_NEGATIVE_AUX_RE.sub(expand, text)
+    text = re.sub(r"(?<=\w)'ll\b", " will", text, flags=re.IGNORECASE)
+    modal = _CERTAINTY_RE.search(text)
+    capital = not modal
+    modal = modal or _CERTAINTY_START_RE.match(text)
+    if not modal or _CERTAINTY_RE.search(text, modal.end()):
+        return
+    prefix, suffix = text[:modal.start()].casefold(), text[modal.end():].casefold()
+    negative = bool(re.match(r" not (?!(?:only|just|merely|even)\b)", suffix))
+    if negative:
+        suffix = suffix[4:]
+    # A digit follows a month, as in "MAY 2026".
+    if not re.match(r" [^\W\d]", suffix):
+        return
+    frame = (prefix, suffix)
+    entry = (clause, modal[1].lower() != "will", negative, capital)
+    certainty[frame] = None if frame in certainty else entry
+
+
+def _plain_statements(frame: tuple, negative: bool) -> list:
+    """The plain forms of a "may" clause: "it may fail" gives "it fails" and "it fail"."""
+    prefix, suffix = frame
+    verb = re.match(r" (\w+(?:-\w+)*)", suffix)
+    word, rest = verb[1], suffix[verb.end():]
+
+    def short(*endings: str) -> list:
+        """The subject with a contracted verb, as in "it's"."""
+        return [prefix[:-1] + end for end in endings] if re.search(r"\w $", prefix) else []
+
+    if word == "be":
+        forms = [prefix + form for form in ("am", "is", "are")] + short("'m", "'s", "'re")
+        return [form + (" not" if negative else "") + rest for form in forms]
+    if word == "have" and re.match(r" \w", rest):
+        # "May have caused" can become "caused" or "has caused".
+        extra = " not" if negative else ""
+        out = [prefix + form + extra + rest for form in ("has", "have")]
+        out += [form + extra + rest for form in short("'s", "'ve")]
+        if rest.startswith(" been"):
+            out += [prefix + form + extra + rest[5:] for form in ("was", "were")]
+        elif not negative and re.match(r" \w+ed\b", rest):
+            out.append(prefix + rest[1:])
+        if not negative:
+            return out
+    else:
+        out = []
+    if negative:
+        return out + [prefix + form + " not " + word + rest for form in ("do", "does")]
+    if word.endswith(("s", "x", "z", "ch", "sh", "o")):
+        third = word + "es"
+    elif re.search(r"[^aeiou]y$", word):
+        third = word[:-1] + "ies"
+    else:
+        third = word + "s"
+    return [prefix + form + rest for form in (word, third)]
+
+
+def _plain_certainty(possible: dict, source: dict, other: dict, target: dict) -> list:
+    """Pair unique "may" clauses with the plain statement that replaces them."""
+    pairs = []
+    for frame, entry in possible.items():
+        if not entry or not entry[1] or frame in other:
+            continue
+        forms = _plain_statements(frame, entry[2])
+        if entry[3]:
+            # "May revenue fell" to "Revenue fell" drops a month.
+            forms = [form for form in forms if form != frame[1][1:]]
+        # A plain statement of either polarity competes with the pair.
+        opposite = _plain_statements(frame, not entry[2])
+        if any(form in source for form in forms + opposite) or any(form in target for form in opposite):
+            continue
+        found = [form for form in forms if form in target]
+        if len(found) == 1 and target[found[0]]:
+            pairs.append((entry[0], target[found[0]]))
+    return pairs
+
+
 def _claim_indexes(text: str) -> tuple:
-    """Index clauses by affirmative form, obligation, deadline and condition. A repeated key is ambiguous."""
+    """Index clauses by each kind of claim that an edit can change. A repeated key is ambiguous."""
     index = {}
     plain_forms = {}
     obligations = {}
     deadlines: dict = {}
     conditions = {}
+    certainty: dict = {}
+    statements = {}
     # Skip clauses with masked subjects, but allow prose beside comments.
     prose = prepare(text, keep_quotes=True, mark_inline=True).prose
     prose = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", prose)
     for sentence in sentences(prose):
         line = " ".join(sentence.split())
         sentence_end = line.rstrip(".!?")
+        question = line.rstrip(" *_)]\"'”’!.").endswith("?")
         for part in _claim_parts(line):
             if "\ufffc" in part or "~~" in part:
                 continue
@@ -3041,7 +3131,12 @@ def _claim_indexes(text: str) -> tuple:
                     conditions[frame] = None if frame in conditions else (clause, condition[0])
             if "before" in key or "after" in key:
                 _index_deadline(clause, normalized, deadlines)
+            # A quoted question can sit inside a statement: "Will it ship?" she asked.
+            if not question and "?" not in clause:
+                _index_certainty(clause, normalized, certainty)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
+            if not question and "?" not in clause:
+                statements[key] = None if key in statements else clause
             # Group both polarities together to reject competing matches,
             # but require equal polarity when comparing the two clauses.
             modal = _OBLIGATION_RE.search(key)
@@ -3063,7 +3158,7 @@ def _claim_indexes(text: str) -> tuple:
                 plain = key.replace("do ", "", 1)
                 plain_forms[plain] = None if plain in plain_forms else key
             index[key] = None if key in index else (clause, bool(count))
-    return index, plain_forms, obligations, deadlines, conditions
+    return index, plain_forms, obligations, deadlines, conditions, certainty, statements
 
 
 def _negation_warnings(old: str, new: str) -> list:
@@ -3083,8 +3178,8 @@ def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
 
 
 def _claim_warnings(old: str, new: str) -> tuple:
-    before, old_forms, old_duties, old_dates, old_conditions = _claim_indexes(old)
-    after, new_forms, new_duties, new_dates, new_conditions = _claim_indexes(new)
+    before, old_forms, old_duties, old_dates, old_conditions, old_certainty, old_plain = _claim_indexes(old)
+    after, new_forms, new_duties, new_dates, new_conditions, new_certainty, new_plain = _claim_indexes(new)
     warnings = []
     removed = _plain_matches(old_forms, before, after)
     alternates = {key: plain for plain, key in removed.items()}
@@ -3121,7 +3216,17 @@ def _claim_warnings(old: str, new: str) -> tuple:
 
     deadlines = reversals(old_dates, new_dates, duties)
     conditions = reversals(old_conditions, new_conditions, deadlines)
-    return warnings, duties, deadlines, conditions
+    used_before.update(change["before"] for change in conditions)
+    used_after.update(change["after"] for change in conditions)
+    pairs = []
+    for frame, original in old_certainty.items():
+        edited = new_certainty.get(frame)
+        if original and edited and original[1] != edited[1] and original[2] == edited[2]:
+            pairs.append((original[0], edited[0]))
+    pairs += _plain_certainty(old_certainty, old_plain, new_certainty, new_plain)
+    pairs += [(a, b) for b, a in _plain_certainty(new_certainty, new_plain, old_certainty, old_plain)]
+    certainty = [{"before": a, "after": b} for a, b in pairs if a not in used_before and b not in used_after]
+    return warnings, duties, deadlines, conditions, certainty
 
 
 def compare(old: str, new: str, context: str = "") -> dict:
@@ -3165,7 +3270,7 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
     new_raw = _fact_text(new)
     missing = _diff_anchors(a_old, a_new, new_raw)
     added = _diff_anchors(a_new, a_ctx, old_raw)
-    negations, obligations, deadlines, conditions = _claim_warnings(old, new)
+    negations, obligations, deadlines, conditions, certainty = _claim_warnings(old, new)
     return {
         "words": {
             "before": p_old["words"],
@@ -3178,6 +3283,7 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
         "obligation_warnings": obligations,
         "deadline_warnings": deadlines,
         "condition_warnings": conditions,
+        "certainty_warnings": certainty,
         "subject_warnings": _subject_warnings(old, new),
         "missing": missing,
         "added": added,
@@ -3353,7 +3459,7 @@ def render_compare(res: dict) -> str:
         out.append("Check these quantities against the source:")
         out.extend("  " + warning for warning in res["quantity_warnings"])
         out.append("")
-    for kind in ("negation", "obligation", "deadline", "condition", "subject"):
+    for kind in ("negation", "obligation", "deadline", "condition", "certainty", "subject"):
         changes = res[kind + "_warnings"]
         if not changes:
             continue
