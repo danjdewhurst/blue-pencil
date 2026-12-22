@@ -1106,6 +1106,69 @@ class ConditionTests(unittest.TestCase):
                                  [{"before": "You qualify if you pay", "after": "You qualify unless you pay"}])
 
 
+class CertaintyTests(unittest.TestCase):
+    def test_changes(self):
+        for possible, certain in [
+            ("The bug may cause data loss", "The bug will cause data loss"),
+            ("The bug may cause data loss", "The bug causes data loss"),
+            ("Exports might fail", "Exports fail"),
+            ("This could affect exports", "This will affect exports"),
+            ("It **may** fail", "It’ll fail"),
+            ("The API MAY retry", "The API retries"),
+            ("The key may not work", "The key won’t work"),
+            ("The key may not work", "The key doesn’t work"),
+            ("Exports mightn't finish", "Exports do not finish"),
+            ("The build may be broken", "The build is broken"),
+            ("Logs may not be complete", "Logs aren't complete"),
+            ("The job may have access", "The job has access"),
+            ("The patch may have caused the outage", "The patch caused the outage"),
+            ("The patch may have caused the outage", "The patch has caused the outage"),
+            ("The key may have been exposed", "The key was exposed"),
+            ("The update may ship in May", "The update will ship in May"),
+            ("The update may ship in May", "The update ships in May"),
+        ]:
+            for old, new in [(possible, certain), (certain, possible)]:
+                with self.subTest(old=old, new=new):
+                    result = bp.compare(old + ".", new + ".")
+                    self.assertEqual(result["certainty_warnings"], [{"before": old, "after": new}])
+                    self.assertIn(old + " -> " + new, bp.render_compare(result))
+
+    def test_skip_ambiguous_or_unrelated_changes(self):
+        for old, new in [
+            ("It may fail.", "It might fail."),
+            ("It will fail.", "It fails."),
+            ("It may fail.", "It may fail."),
+            ("It may fail. It fails.", "It fails."),
+            ("It may fail. It does not fail.", "It fails."),
+            ("It may fail. It might fail.", "It will fail."),
+            ("It may fail.", "It fails. It fails."),
+            ("It may fail.", "It may fail. It fails."),
+            ("It may fail.", "They will fail."),
+            ("It may fail.", "It will fail today."),
+            ("It may not fail.", "It will fail."),
+            ("It may fail if they could log in.", "It will fail if they could log in."),
+            ("May we export?", "Will we export?"),
+            ("In May we ship.", "In we ship."),
+            ("It may call `free()`.", "It will call `init()`."),
+            ("You may.", "You will."),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertFalse(bp.compare(old, new)["certainty_warnings"])
+                self.assertFalse(bp.compare(new, old)["certainty_warnings"])
+
+    def test_advisory_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.md"
+            path.write_text("It may fail.", encoding="utf-8")
+            for kind in ("missing", "added"):
+                res = run_cli("compare", str(path), "-", "--json", "--fail-on", kind, stdin=b"It will fail.")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(json.loads(res.stdout)["certainty_warnings"],
+                                 [{"before": "It may fail", "after": "It will fail"}])
+            text = run_cli("compare", str(path), "-", stdin=b"It will fail.")
+            self.assertIn(b"Check these certainty changes against the source:", text.stdout)
+
+
 class SubjectTests(unittest.TestCase):
     def test_changed_first_word(self):
         for old, new in [("Sarah approved the budget.", "Tom approved the budget."),

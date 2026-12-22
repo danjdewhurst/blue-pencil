@@ -173,6 +173,8 @@ If “You must notify us” becomes “You should notify us”, `compare` shows 
 
 This check uses the clause boundaries below. It looks for one “must” or “should” with text after it. The rest of the clause must match, including any negation. It skips repeated matches and can miss paraphrases. Check the context to decide whether the edit changes a duty.
 
+If “The bug may cause data loss” becomes “The bug will cause data loss” or “The bug causes data loss”, `compare` shows both clauses. It checks “may”, “might” and “could”, and it also flags the reverse change. The rest of the clause must match, including any negation. The check skips repeated matches, questions and clauses with more than one of these words or “will”. It can miss irregular past forms, such as “may have broken” to “broke”, and verbs after an adverb. “You may cancel” gives permission, so check the context. JSON lists the pairs under `certainty_warnings` with `before` and `after` fields. The exit code stays the same.
+
 If “Sarah approved the budget” becomes “Tom approved the budget”, `compare` shows both sentences. A capital letter at the start of a sentence does not show whether a word is a name, so `compare` does not list such a word as a missing or new name. The rest of the sentence must match. The warning can also show a changed subject such as “Users” to “Admins”, or a reworded instruction. The check skips repeated matches, common opening words, common instructions such as “Restart Docker” and sentences whose second word is a pronoun or article, such as “Click the button”. If the rest of the sentence changes too, look for the name yourself. JSON lists the pairs under `subject_warnings` with `before` and `after` fields. The exit code stays the same.
 
 <details>
