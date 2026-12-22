@@ -1143,7 +1143,7 @@ class CertaintyTests(unittest.TestCase):
     def test_verb_after_a_clause_break(self):
         for template in ("The bug corrupts files and %s data loss.", "The bug is rare but %s data loss.",
                          "The bug, in rare cases, %s data loss."):
-            for certain in ("will cause", "causes"):
+            for certain in ("will cause", "causes", "cause"):
                 with self.subTest(template=template, certain=certain):
                     old, new = template % "may cause", template % certain
                     self.assertEqual(bp.compare(old, new)["certainty_warnings"],
@@ -1156,6 +1156,11 @@ class CertaintyTests(unittest.TestCase):
             ("If so, could we export?", "If so, will we export?"),
             ("**When may it ship?**", "**When will it ship?**"),
             ("It may fail.", "It fails?"),
+            ('"When might it ship?" she asked.', '"When will it ship?" she asked.'),
+            ("May revenue fell by 5%.", "Revenue fell by 5%."),
+            ("In 2025, May revenue fell.", "In 2025, revenue fell."),
+            ("It iſn't ready.", "It is ready."),
+            ("İSN'T ready.", "Is ready."),
             ("It may fail.", "It fails. It does not fail."),
             ("It may fail.", "It won't fail."),
             ("SHIPS IN MAY 2026.", "SHIPS IN 2026."),

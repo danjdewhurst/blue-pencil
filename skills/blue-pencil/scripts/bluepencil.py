@@ -3011,9 +3011,16 @@ def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
 
 
 def _index_certainty(clause: str, text: str, certainty: dict) -> None:
-    text = _ANY_NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group().lower()] + " not", text)
+    def expand(m: re.Match) -> str:
+        # Ignoring case also matches letters such as "ſ" that are not in the table.
+        aux = _NEGATIVE_AUX.get(m.group().lower())
+        return aux + " not" if aux else m.group()
+
+    text = _ANY_NEGATIVE_AUX_RE.sub(expand, text)
     text = re.sub(r"(?<=\w)'ll\b", " will", text, flags=re.IGNORECASE)
-    modal = _CERTAINTY_RE.search(text) or _CERTAINTY_START_RE.match(text)
+    modal = _CERTAINTY_RE.search(text)
+    capital = not modal
+    modal = modal or _CERTAINTY_START_RE.match(text)
     if not modal or _CERTAINTY_RE.search(text, modal.end()):
         return
     prefix, suffix = text[:modal.start()].casefold(), text[modal.end():].casefold()
@@ -3024,7 +3031,7 @@ def _index_certainty(clause: str, text: str, certainty: dict) -> None:
     if not re.match(r" [^\W\d]", suffix):
         return
     frame = (prefix, suffix)
-    entry = (clause, modal[1].lower() != "will", negative)
+    entry = (clause, modal[1].lower() != "will", negative, capital)
     certainty[frame] = None if frame in certainty else entry
 
 
@@ -3072,6 +3079,9 @@ def _plain_certainty(possible: dict, source: dict, other: dict, target: dict) ->
         if not entry or not entry[1] or frame in other:
             continue
         forms = _plain_statements(frame, entry[2])
+        if entry[3]:
+            # "May revenue fell" to "Revenue fell" drops a month.
+            forms = [form for form in forms if form != frame[1][1:]]
         # A plain statement of either polarity competes with the pair.
         opposite = _plain_statements(frame, not entry[2])
         if any(form in source for form in forms + opposite) or any(form in target for form in opposite):
@@ -3121,10 +3131,11 @@ def _claim_indexes(text: str) -> tuple:
                     conditions[frame] = None if frame in conditions else (clause, condition[0])
             if "before" in key or "after" in key:
                 _index_deadline(clause, normalized, deadlines)
-            if not question:
+            # A quoted question can sit inside a statement: "Will it ship?" she asked.
+            if not question and "?" not in clause:
                 _index_certainty(clause, normalized, certainty)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
-            if not question:
+            if not question and "?" not in clause:
                 statements[key] = None if key in statements else clause
             # Group both polarities together to reject competing matches,
             # but require equal polarity when comparing the two clauses.
