@@ -1126,6 +1126,13 @@ class CertaintyTests(unittest.TestCase):
             ("The key may have been exposed", "The key was exposed"),
             ("The update may ship in May", "The update will ship in May"),
             ("The update may ship in May", "The update ships in May"),
+            ("It may fail if you don't pay", "It fails if you don't pay"),
+            ("It may fail if you don't pay", "It will fail if you do not pay"),
+            ("It may be broken", "It's broken"),
+            ("They may not be offline", "They’re not offline"),
+            ("The job may re-run", "The job re-runs"),
+            ("May cause drowsiness", "Will cause drowsiness"),
+            ("May cause drowsiness", "Causes drowsiness"),
         ]:
             for old, new in [(possible, certain), (certain, possible)]:
                 with self.subTest(old=old, new=new):
@@ -1133,8 +1140,25 @@ class CertaintyTests(unittest.TestCase):
                     self.assertEqual(result["certainty_warnings"], [{"before": old, "after": new}])
                     self.assertIn(old + " -> " + new, bp.render_compare(result))
 
+    def test_verb_after_a_clause_break(self):
+        for template in ("The bug corrupts files and %s data loss.", "The bug is rare but %s data loss.",
+                         "The bug, in rare cases, %s data loss."):
+            for certain in ("will cause", "causes"):
+                with self.subTest(template=template, certain=certain):
+                    old, new = template % "may cause", template % certain
+                    self.assertEqual(bp.compare(old, new)["certainty_warnings"],
+                                     [{"before": "may cause data loss", "after": certain + " data loss"}])
+
     def test_skip_ambiguous_or_unrelated_changes(self):
         for old, new in [
+            ("When might exports fail?", "When will exports fail?"),
+            ("What could cause this?", "What causes this?"),
+            ("If so, could we export?", "If so, will we export?"),
+            ("**When may it ship?**", "**When will it ship?**"),
+            ("It may fail.", "It fails?"),
+            ("It may fail.", "It fails. It does not fail."),
+            ("It may fail.", "It won't fail."),
+            ("SHIPS IN MAY 2026.", "SHIPS IN 2026."),
             ("It may fail.", "It might fail."),
             ("It will fail.", "It fails."),
             ("It may fail.", "It may fail."),

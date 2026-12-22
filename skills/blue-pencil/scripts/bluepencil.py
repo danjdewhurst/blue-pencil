@@ -2943,6 +2943,7 @@ _NEGATIVE_AUX = {
 # Require a following word as _AUX_NOT_RE does. A quoted word like
 # “can't” alone would otherwise add a stray "not" and suppress the clause.
 _NEGATIVE_AUX_RE = re.compile(r"\b(?:" + "|".join(_NEGATIVE_AUX) + r")(?= \w)")
+_ANY_NEGATIVE_AUX_RE = re.compile(_NEGATIVE_AUX_RE.pattern, re.IGNORECASE)
 _AUX_NOT_RE = re.compile(
     r"\b(am|is|are|was|were|be|been|being|do|does|did|have|has|had|can|could|"
     r"may|might|must|shall|should|will|would) not (?!(?:only|just|merely|even)\b)(?=\w)",
@@ -2954,8 +2955,10 @@ _LEADING_DO_NOT_RE = re.compile(r"^(?:(?:i|we|you|they) )?do not ")
 _CONDITION_RE = re.compile(r"\b(?:if|unless)\b")
 _OBLIGATION_RE = re.compile(r"\b(must|should)(n't)?\b")
 _DIRECTION_RE = re.compile(r"\b(before|after)\b", re.IGNORECASE)
-# "May" and "Will" inside a clause are usually a month and a name.
-_CERTAINTY_RE = re.compile(r"\b(may|might|could|will|MAY|MIGHT|COULD|WILL)(n't|N'T)?\b")
+# "May" and "Will" inside a clause are usually a month and a name, so a capital
+# counts only at the start, as in "May cause drowsiness".
+_CERTAINTY_RE = re.compile(r"\b(may|might|could|will|MAY|MIGHT|COULD|WILL)\b")
+_CERTAINTY_START_RE = re.compile(r"(May|Might|Could|Will)\b")
 
 
 def _claim_text(clause: str) -> str:
@@ -3008,17 +3011,17 @@ def _index_deadline(clause: str, text: str, deadlines: dict) -> None:
 
 
 def _index_certainty(clause: str, text: str, certainty: dict) -> None:
-    text = re.sub(r"\bwon't\b", "will not", text, flags=re.IGNORECASE)
+    text = _ANY_NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group().lower()] + " not", text)
     text = re.sub(r"(?<=\w)'ll\b", " will", text, flags=re.IGNORECASE)
-    modal = _CERTAINTY_RE.search(text)
+    modal = _CERTAINTY_RE.search(text) or _CERTAINTY_START_RE.match(text)
     if not modal or _CERTAINTY_RE.search(text, modal.end()):
         return
     prefix, suffix = text[:modal.start()].casefold(), text[modal.end():].casefold()
-    negative = bool(modal[2])
-    if not negative and re.match(r" not (?!(?:only|just|merely|even)\b)", suffix):
-        negative, suffix = True, suffix[4:]
-    # A question has no subject before the modal.
-    if not re.search(r"\w", prefix) or not re.match(r" \w", suffix):
+    negative = bool(re.match(r" not (?!(?:only|just|merely|even)\b)", suffix))
+    if negative:
+        suffix = suffix[4:]
+    # A digit follows a month, as in "MAY 2026".
+    if not re.match(r" [^\W\d]", suffix):
         return
     frame = (prefix, suffix)
     entry = (clause, modal[1].lower() != "will", negative)
@@ -3028,15 +3031,21 @@ def _index_certainty(clause: str, text: str, certainty: dict) -> None:
 def _plain_statements(frame: tuple, negative: bool) -> list:
     """The plain forms of a "may" clause: "it may fail" gives "it fails" and "it fail"."""
     prefix, suffix = frame
-    verb = re.match(r" (\w+)", suffix)
+    verb = re.match(r" (\w+(?:-\w+)*)", suffix)
     word, rest = verb[1], suffix[verb.end():]
+
+    def short(*endings: str) -> list:
+        """The subject with a contracted verb, as in "it's"."""
+        return [prefix[:-1] + end for end in endings] if re.search(r"\w $", prefix) else []
+
     if word == "be":
-        forms = ["am", "is", "are"]
-        return [prefix + form + (" not" if negative else "") + rest for form in forms]
+        forms = [prefix + form for form in ("am", "is", "are")] + short("'m", "'s", "'re")
+        return [form + (" not" if negative else "") + rest for form in forms]
     if word == "have" and re.match(r" \w", rest):
         # "May have caused" can become "caused" or "has caused".
         extra = " not" if negative else ""
         out = [prefix + form + extra + rest for form in ("has", "have")]
+        out += [form + extra + rest for form in short("'s", "'ve")]
         if rest.startswith(" been"):
             out += [prefix + form + extra + rest[5:] for form in ("was", "were")]
         elif not negative and re.match(r" \w+ed\b", rest):
@@ -3063,8 +3072,9 @@ def _plain_certainty(possible: dict, source: dict, other: dict, target: dict) ->
         if not entry or not entry[1] or frame in other:
             continue
         forms = _plain_statements(frame, entry[2])
-        # A plain statement of either polarity in the same text competes.
-        if any(form in source for form in forms + _plain_statements(frame, not entry[2])):
+        # A plain statement of either polarity competes with the pair.
+        opposite = _plain_statements(frame, not entry[2])
+        if any(form in source for form in forms + opposite) or any(form in target for form in opposite):
             continue
         found = [form for form in forms if form in target]
         if len(found) == 1 and target[found[0]]:
@@ -3087,6 +3097,7 @@ def _claim_indexes(text: str) -> tuple:
     for sentence in sentences(prose):
         line = " ".join(sentence.split())
         sentence_end = line.rstrip(".!?")
+        question = line.rstrip(" *_)]\"'”’!.").endswith("?")
         for part in _claim_parts(line):
             if "\ufffc" in part or "~~" in part:
                 continue
@@ -3110,9 +3121,11 @@ def _claim_indexes(text: str) -> tuple:
                     conditions[frame] = None if frame in conditions else (clause, condition[0])
             if "before" in key or "after" in key:
                 _index_deadline(clause, normalized, deadlines)
-            _index_certainty(clause, normalized, certainty)
+            if not question:
+                _index_certainty(clause, normalized, certainty)
             key = _NEGATIVE_AUX_RE.sub(lambda m: _NEGATIVE_AUX[m.group()] + " not", key)
-            statements[key] = None if key in statements else clause
+            if not question:
+                statements[key] = None if key in statements else clause
             # Group both polarities together to reject competing matches,
             # but require equal polarity when comparing the two clauses.
             modal = _OBLIGATION_RE.search(key)
