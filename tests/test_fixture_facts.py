@@ -262,30 +262,34 @@ class TestFixtureFacts(unittest.TestCase):
         fails = check.check(ROOT / "evals" / "fixtures" / "essay-rhythm", out)
         self.assertTrue(any("word ratio" in f for f in fails), fails)
 
-    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy(self):
-        for path in sorted(EXAMPLES.glob("*.md")):
+    # Four tests, so that they can run at the same time.
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy_1(self):
+        self.assertWrappersFail(0)
+
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy_2(self):
+        self.assertWrappersFail(1)
+
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy_3(self):
+        self.assertWrappersFail(2)
+
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy_4(self):
+        self.assertWrappersFail(3)
+
+    def assertWrappersFail(self, part):
+        for path in sorted(EXAMPLES.glob("*.md"))[part::4]:
             fx = ROOT / "evals" / "fixtures" / path.stem
-            if not fx.is_dir():
-                continue
-            source, checks = check.load(fx)
-            if checks["mode"] == "review":
+            if not fx.is_dir() or check.load(fx)[1]["mode"] == "review":
                 continue
             out = path.read_text(encoding="utf-8")
-            chat = "opens with a chat reply"
-            twice = "expected exactly" if len(out.split()) < 5 else "holds the whole text twice"
-            cases = [(preface + "\n\n" + out, chat) for preface in (
-                "Here's the edited version:", "Sure! Here is your revised text:", "**Here's the edited version:**",
-                "### Revised text", "Edited version:", "Below is the revised email:", "Here is the edited text.",
-                "Here are your revised paragraphs:", "Here's the improved wording:", "Okay, here's a tighter version:", "Here's the rewrite:")]
-            cases += [(out + between + out, twice) for between in ("\n\n", "\n\n---\n\n", "\n\nEdited version:\n\n")]
             with self.subTest(fixture=path.stem):
-                for text, message in cases:
-                    fails = check.wrapper_fails(source, checks, check.norm(text))
-                    self.assertTrue(any(message in f for f in fails), fails)
-                # The full check is slow, so run it once for each message. It
-                # reports the same failures.
-                for text, message in (cases[0], cases[-1]):
-                    fails = check.check(fx, text)
+                for preface in ("Here's the edited version:", "Sure! Here is your revised text:", "**Here's the edited version:**",
+                                "### Revised text", "Edited version:", "Below is the revised email:", "Here is the edited text.",
+                                "Here are your revised paragraphs:", "Here's the improved wording:", "Okay, here's a tighter version:", "Here's the rewrite:"):
+                    fails = check.check(fx, preface + "\n\n" + out)
+                    self.assertTrue(any("opens with a chat reply" in f for f in fails), fails)
+                for between in ("\n\n", "\n\n---\n\n", "\n\nEdited version:\n\n"):
+                    fails = check.check(fx, out + between + out)
+                    message = "expected exactly" if len(out.split()) < 5 else "holds the whole text twice"
                     self.assertTrue(any(message in f for f in fails), fails)
 
     def test_ordinary_openings_are_not_a_preface(self):

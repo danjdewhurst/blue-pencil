@@ -71,7 +71,10 @@ def main():
     loader = unittest.TestLoader()
     # This imports every test module, and an import can hang too.
     faulthandler.dump_traceback_later(TIMEOUT, exit=True)
-    tests = list(flatten(loader.discover(TESTS)))
+    try:
+        tests = list(flatten(loader.discover(TESTS)))
+    except SystemExit as exc:
+        raise RuntimeError("A test module called sys.exit(%r)" % exc.code) from exc
     faulthandler.cancel_dump_traceback_later()
     # The loader puts a stand-in test for a module that does not import or that
     # skips itself. It has no name to load, so count it here.
