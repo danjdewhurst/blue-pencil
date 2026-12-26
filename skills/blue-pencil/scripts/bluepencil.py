@@ -3099,6 +3099,7 @@ def _claim_indexes(text: str) -> tuple:
     obligations = {}
     deadlines: dict = {}
     conditions = {}
+    prerequisites = {}
     certainty: dict = {}
     statements = {}
     # Skip clauses with masked subjects, but allow prose beside comments.
@@ -3127,8 +3128,14 @@ def _claim_indexes(text: str) -> tuple:
             if condition and not _CONDITION_RE.search(condition_key, condition.end()):
                 suffix = condition_key[condition.end():]
                 if suffix.startswith(" ") and re.search(r"\w", suffix):
-                    frame = (condition_key[:condition.start()], suffix)
+                    prefix = condition_key[:condition.start()]
+                    frame = (prefix, suffix)
                     conditions[frame] = None if frame in conditions else (clause, condition[0])
+                    # Keep if/unless matches separate so "only if" cannot pair with "unless".
+                    if condition[0] == "if" and not re.search(r"\bnot only $", prefix):
+                        only = prefix == "only " or prefix.endswith(" only ")
+                        frame = (prefix.removesuffix("only ") if only else prefix, suffix)
+                        prerequisites[frame] = None if frame in prerequisites else (clause, only)
             if "before" in key or "after" in key:
                 _index_deadline(clause, normalized, deadlines)
             # A quoted question can sit inside a statement: "Will it ship?" she asked.
@@ -3158,7 +3165,7 @@ def _claim_indexes(text: str) -> tuple:
                 plain = key.replace("do ", "", 1)
                 plain_forms[plain] = None if plain in plain_forms else key
             index[key] = None if key in index else (clause, bool(count))
-    return index, plain_forms, obligations, deadlines, conditions, certainty, statements
+    return index, plain_forms, obligations, deadlines, conditions, prerequisites, certainty, statements
 
 
 def _negation_warnings(old: str, new: str) -> list:
@@ -3178,8 +3185,8 @@ def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
 
 
 def _claim_warnings(old: str, new: str) -> tuple:
-    before, old_forms, old_duties, old_dates, old_conditions, old_certainty, old_plain = _claim_indexes(old)
-    after, new_forms, new_duties, new_dates, new_conditions, new_certainty, new_plain = _claim_indexes(new)
+    before, old_forms, old_duties, old_dates, old_conditions, old_prereqs, old_certainty, old_plain = _claim_indexes(old)
+    after, new_forms, new_duties, new_dates, new_conditions, new_prereqs, new_certainty, new_plain = _claim_indexes(new)
     warnings = []
     removed = _plain_matches(old_forms, before, after)
     alternates = {key: plain for plain, key in removed.items()}
@@ -3216,8 +3223,9 @@ def _claim_warnings(old: str, new: str) -> tuple:
 
     deadlines = reversals(old_dates, new_dates, duties)
     conditions = reversals(old_conditions, new_conditions, deadlines)
-    used_before.update(change["before"] for change in conditions)
-    used_after.update(change["after"] for change in conditions)
+    prerequisites = reversals(old_prereqs, new_prereqs, conditions)
+    used_before.update(change["before"] for change in prerequisites)
+    used_after.update(change["after"] for change in prerequisites)
     pairs = []
     for frame, original in old_certainty.items():
         edited = new_certainty.get(frame)
@@ -3226,7 +3234,7 @@ def _claim_warnings(old: str, new: str) -> tuple:
     pairs += _plain_certainty(old_certainty, old_plain, new_certainty, new_plain)
     pairs += [(a, b) for b, a in _plain_certainty(new_certainty, new_plain, old_certainty, old_plain)]
     certainty = [{"before": a, "after": b} for a, b in pairs if a not in used_before and b not in used_after]
-    return warnings, duties, deadlines, conditions, certainty
+    return warnings, duties, deadlines, conditions + prerequisites, certainty
 
 
 def compare(old: str, new: str, context: str = "") -> dict:
