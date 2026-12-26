@@ -262,8 +262,21 @@ class TestFixtureFacts(unittest.TestCase):
         fails = check.check(ROOT / "evals" / "fixtures" / "essay-rhythm", out)
         self.assertTrue(any("word ratio" in f for f in fails), fails)
 
-    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy(self):
-        for path in sorted(EXAMPLES.glob("*.md")):
+    # Four tests, so that they can run at the same time.
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy_1(self):
+        self.assertWrappersFail(0)
+
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy_2(self):
+        self.assertWrappersFail(1)
+
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy_3(self):
+        self.assertWrappersFail(2)
+
+    def test_no_fixture_accepts_a_chat_preface_or_a_second_copy_4(self):
+        self.assertWrappersFail(3)
+
+    def assertWrappersFail(self, part):
+        for path in sorted(EXAMPLES.glob("*.md"))[part::4]:
             fx = ROOT / "evals" / "fixtures" / path.stem
             if not fx.is_dir() or check.load(fx)[1]["mode"] == "review":
                 continue

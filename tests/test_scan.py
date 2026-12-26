@@ -309,6 +309,12 @@ class TestPatterns(unittest.TestCase):
         rule_ids = {r.id for r in bp.PATTERN_RULES}
         self.assertEqual(rule_ids - set(SAMPLES), set(), "add a sample sentence for each new rule")
 
+    def test_word_lists_start_with_a_plain_letter(self):
+        # A check of the first letter skips most words, so an entry such as
+        # "(?:re)?think" would never match.
+        for entry in bp.TIER1 + bp.TIER2:
+            self.assertRegex(entry, r"\A[a-z]")
+
     def test_samples_trigger_their_rule(self):
         for rule_id, text in SAMPLES.items():
             with self.subTest(rule_id=rule_id):

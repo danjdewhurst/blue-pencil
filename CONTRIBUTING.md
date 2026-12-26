@@ -58,7 +58,7 @@ python3 scripts/test.py
 python3 evals/check.py --all evals/examples
 ```
 
-The quick command runs test modules in parallel. It uses 1/20 of the usual input sizes for the speed tests and checks paragraph hits instead of the timing ratio. It can miss slowdowns. For full inputs, run `python3 scripts/test.py -v`. The speed tests run alone after the other modules finish. CI sets `BLUE_PENCIL_STRESS` to `0` for small inputs or `1` for full inputs. Filters such as `-k test_closed_pipe` still go straight to unittest.
+The quick command runs the tests in parallel, one process per CPU. It uses 1/20 of the usual input sizes for the speed tests and checks paragraph hits instead of the timing ratio. It can miss slowdowns. For full inputs, run `python3 scripts/test.py -v`. The timing ratio in `TestScaling` runs alone after the other tests finish. The other speed tests limit CPU time, so they can share the machine. CI sets `BLUE_PENCIL_STRESS` to `0` for small inputs or `1` for full inputs. Filters such as `-k test_closed_pipe` still go straight to unittest.
 
 Calibration uses up to eight processes. Use `python3 scripts/calibrate.py --jobs 1` for a serial run.
 
