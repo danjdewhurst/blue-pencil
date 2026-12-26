@@ -16,7 +16,9 @@ Use `python3 scripts/test.py -k test_closed_pipe` to run one case. Replace
 | Meaning changes between drafts | `-k test_compare`. Include a pair that should pass unchanged and a pair that should trigger a warning. |
 | Skill, references, manifests or workflows | `-k test_repo` |
 | Fixture or reference answer | `python3 evals/check.py --all evals/examples` and `-k test_fixture_facts` |
-| Model runner or blind ballots | `-k test_runners` |
+| Fixture checker | `-k test_evals` |
+| Model runner or blind ballots | `-k test_runners -k test_evals` |
+| Calibration | `-k test_calibrate -k TestCalibrate` |
 
 ## Before a PR
 
