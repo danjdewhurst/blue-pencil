@@ -3133,7 +3133,7 @@ def _claim_indexes(text: str) -> tuple:
                     conditions[frame] = None if frame in conditions else (clause, condition[0])
                     # Keep if/unless matches separate so "only if" cannot pair with "unless".
                     if condition[0] == "if" and not re.search(r"\bnot only $", prefix):
-                        only = prefix == "only " or prefix.endswith(" only ")
+                        only = bool(re.search(r"(?<![\w-])only $", prefix))
                         frame = (prefix.removesuffix("only ") if only else prefix, suffix)
                         prerequisites[frame] = None if frame in prerequisites else (clause, only)
             if "before" in key or "after" in key:

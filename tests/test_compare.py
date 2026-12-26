@@ -1038,6 +1038,10 @@ class ConditionTests(unittest.TestCase):
                      ("**If** you pay", "Unless you pay"),
                      ("You qualify only if you pay", "You qualify if you pay"),
                      ("Only if you pay", "If you pay"),
+                     ("You qualify (only if you pay)", "You qualify (if you pay)"),
+                     ('"Only if you pay"', '"If you pay"'),
+                     ("You qualify—only if you pay", "You qualify—if you pay"),
+                     ("**Only if you earn $1,000**", "**If you earn $1,000**"),
                      ("**Only if** you pay", "If you pay")):
             for old, new in ((a, b), (b, a)):
                 with self.subTest(old=old):
