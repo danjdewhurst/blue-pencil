@@ -1035,7 +1035,14 @@ class DeadlineTests(unittest.TestCase):
 class ConditionTests(unittest.TestCase):
     def test_reversals(self):
         for a, b in (("You qualify if you pay", "You qualify unless you pay"),
-                     ("**If** you pay", "Unless you pay")):
+                     ("**If** you pay", "Unless you pay"),
+                     ("You qualify only if you pay", "You qualify if you pay"),
+                     ("Only if you pay", "If you pay"),
+                     ("You qualify (only if you pay)", "You qualify (if you pay)"),
+                     ('"Only if you pay"', '"If you pay"'),
+                     ("You qualify—only if you pay", "You qualify—if you pay"),
+                     ("**Only if you earn $1,000**", "**If you earn $1,000**"),
+                     ("**Only if** you pay", "If you pay")):
             for old, new in ((a, b), (b, a)):
                 with self.subTest(old=old):
                     result = bp.compare(old + ", we ship.", new + ", we ship.")
@@ -1050,6 +1057,14 @@ class ConditionTests(unittest.TestCase):
             ("If paid.", "Unless due."),
             ("If paid.", "IF paid."),
             ("Only if.", "Only unless."),
+            ("Not only if paid.", "Not if paid."),
+            ("We ship not only if paid.", "We ship not if paid."),
+            ("We ship only if paid.", "We ship if approved."),
+            ("If paid. Only if paid.", "If paid."),
+            ("Only if paid.", "If paid. If paid."),
+            ("Only if paid unless exempt.", "If paid unless exempt."),
+            ("Members-only if paid.", "Members- if paid."),
+            ("Only if paid.", "Unless paid."),
             ("`If paid`", "`Unless paid`"),
             ("You qualify if you earn $1,000.", "You qualify unless you earn $1,500."),
             ("notify_if paid", "notify_unless paid"),
@@ -1074,6 +1089,13 @@ class ConditionTests(unittest.TestCase):
             for old, new in ((a, b), (b, a)):
                 result = bp.compare(prefix + old + ", apply.", prefix + new + ", apply.")
                 self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
+
+    def test_export_restriction(self):
+        prefix = "Only admins can export reports, and "
+        old = "only if the owner enables exports"
+        new = "if the owner enables exports"
+        result = bp.compare(prefix + old + ".", prefix + new + ".")
+        self.assertEqual(result["condition_warnings"], [{"before": old, "after": new}])
 
     def test_competing_changes(self):
         for kind, original, edited in (
