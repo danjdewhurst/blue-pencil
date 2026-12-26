@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.7.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### Features
+
+* **compare:** flag changed links, currencies, nouns and subjects ([#33](https://github.com/danjdewhurst/blue-pencil/issues/33)) ([e734404](https://github.com/danjdewhurst/blue-pencil/commit/e7344044a6d83edbd2ea8abbf3b3e8a125a58eb1))
+* **compare:** flag changes between before and after a date ([#29](https://github.com/danjdewhurst/blue-pencil/issues/29)) ([602115a](https://github.com/danjdewhurst/blue-pencil/commit/602115a1acbe2c4ef22e37128ba1301a52e5e034))
+* **compare:** flag changes between if and unless ([#32](https://github.com/danjdewhurst/blue-pencil/issues/32)) ([952cf31](https://github.com/danjdewhurst/blue-pencil/commit/952cf31aa2da42be4f9aaa1680c5843e02551977))
+* **compare:** flag changes between must and should ([#28](https://github.com/danjdewhurst/blue-pencil/issues/28)) ([ccd50b9](https://github.com/danjdewhurst/blue-pencil/commit/ccd50b9abde999e580f59cc07a3e4568f3e3e56f))
+* **compare:** flag changes between only if and if ([#37](https://github.com/danjdewhurst/blue-pencil/issues/37)) ([8b2edb4](https://github.com/danjdewhurst/blue-pencil/commit/8b2edb437e4a9eb438e9df1dc27e421458e5e373))
+* **compare:** flag changes between possible and certain claims ([#35](https://github.com/danjdewhurst/blue-pencil/issues/35)) ([c03e1bf](https://github.com/danjdewhurst/blue-pencil/commit/c03e1bf41654e0b5363c1a7ce29d1487a351a37b))
+* **compare:** flag lost or added negation after pronouns ([#30](https://github.com/danjdewhurst/blue-pencil/issues/30)) ([78acb37](https://github.com/danjdewhurst/blue-pencil/commit/78acb37a3896cb83515af10ad0b922a8e6fd3738))
+* **scan:** include mode and genre guides and halve instruction tokens ([#23](https://github.com/danjdewhurst/blue-pencil/issues/23)) ([6356f2f](https://github.com/danjdewhurst/blue-pencil/commit/6356f2fa6f94bdec871fc70bf8772bbb40b68452))
+
+
+### Fixes
+
+* **compare:** flag negation changes in contracted verbs ([#25](https://github.com/danjdewhurst/blue-pencil/issues/25)) ([cb2d940](https://github.com/danjdewhurst/blue-pencil/commit/cb2d940e00c93eed5b7850810d1231f75324c262))
+* **compare:** flag reversals of direct instructions ([#27](https://github.com/danjdewhurst/blue-pencil/issues/27)) ([3c95e9d](https://github.com/danjdewhurst/blue-pencil/commit/3c95e9dd9d11e7f1b0a7b6aa7bf83daf92eea7e6))
+* **compare:** preserve names and numbers and expand the eval suite ([#24](https://github.com/danjdewhurst/blue-pencil/issues/24)) ([b359bac](https://github.com/danjdewhurst/blue-pencil/commit/b359bac165cbfb26d3a76c5717824956477a4f62))
+* **skill:** halve instruction tokens and preserve edit safeguards ([#21](https://github.com/danjdewhurst/blue-pencil/issues/21)) ([049f130](https://github.com/danjdewhurst/blue-pencil/commit/049f13084f247cc7d43b42baef09a48ebc9c7cb8))
+
+
+### Performance
+
+* reuse scan results and parallelize calibration and tests ([#31](https://github.com/danjdewhurst/blue-pencil/issues/31)) ([f1256d8](https://github.com/danjdewhurst/blue-pencil/commit/f1256d83b43ff32b4112685e9f448603c0c27ec8))
+* run the full test suite 3 times faster and shorten CI ([#38](https://github.com/danjdewhurst/blue-pencil/issues/38)) ([040767d](https://github.com/danjdewhurst/blue-pencil/commit/040767d2a90c1a2723a4f8e0f6bee2017d7f7add))
+
 ## [0.6.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.5.0...v0.6.0) (2026-12-13)
 
 
