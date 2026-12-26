@@ -37,18 +37,26 @@ def start_worker():
 
 
 def run(name):
-    """Run one test. Return the number run, the skips and the failures as text."""
+    """Run one test. Return its skips and failures as text."""
     # Stop a test that hangs, and show where. The pool then reports the loss.
     faulthandler.dump_traceback_later(TIMEOUT, exit=True)
     result = unittest.TestResult()
     result.buffer = True  # show what a test prints only if it fails
-    unittest.defaultTestLoader.loadTestsFromName(name).run(result)
+    failures = []
+    try:
+        unittest.defaultTestLoader.loadTestsFromName(name).run(result)
+    except SystemExit as exc:
+        # unittest lets this out of a class or module fixture. Do not let it
+        # end the whole run, perhaps with exit code 0.
+        failures.append("EXIT: %s called sys.exit(%r)\n" % (name, exc.code))
     faulthandler.cancel_dump_traceback_later()
     skips = ["%s ... skipped %r" % skip for skip in result.skipped]
-    failures = ["%s: %s\n%s" % (kind, test, trace)
-                for kind, found in (("ERROR", result.errors), ("FAIL", result.failures)) for test, trace in found]
+    failures += ["%s: %s\n%s" % (kind, test, trace)
+                 for kind, found in (("ERROR", result.errors), ("FAIL", result.failures)) for test, trace in found]
     failures += ["UNEXPECTED SUCCESS: %s\n" % test for test in result.unexpectedSuccesses]
-    return result.testsRun, skips, failures
+    if not (result.testsRun or skips or failures):
+        failures.append("NOT RUN: %s\n" % name)
+    return skips, failures
 
 
 def main():
@@ -61,22 +69,27 @@ def main():
     os.environ.setdefault("BLUE_PENCIL_STRESS", "1" if verbose else "0")
     os.chdir(ROOT)
     loader = unittest.TestLoader()
+    # This imports every test module, and an import can hang too.
+    faulthandler.dump_traceback_later(TIMEOUT, exit=True)
     tests = list(flatten(loader.discover(TESTS)))
+    faulthandler.cancel_dump_traceback_later()
     # The loader puts a stand-in test for a module that does not import or that
     # skips itself. It has no name to load, so count it here.
     failures = list(loader.errors)
     skipped = sum(type(test).__name__ == "ModuleSkipped" for test in tests)
     names = [test.id() for test in tests if type(test).__module__ != "unittest.loader"]
     names.sort(key=lambda name: not name.startswith(LONG_FIRST))
-    if not names and not failures:
-        sys.exit("No tests found")
-
-    ran = 0
+    alone = [name for name in names if name.startswith(ALONE)]
+    # A module without tests, or a renamed ALONE class, would otherwise pass.
+    found = {test.id().split(".")[-1 if type(test).__module__ == "unittest.loader" else 0] for test in tests}
+    empty = sorted({path.stem for path in Path(TESTS).glob("test*.py")} - found)
+    if not alone:
+        empty.append(ALONE.rstrip("."))
+    failures += ["NO TESTS: %s\n" % name for name in empty]
 
     def report(name, outcome):
-        nonlocal ran, skipped
-        count, skips, failed = outcome
-        ran += count
+        nonlocal skipped
+        skips, failed = outcome
         skipped += len(skips)
         failures.extend(failed)
         if failed:
@@ -87,21 +100,19 @@ def main():
     # Forking skips the imports. Only Linux forks safely.
     context = multiprocessing.get_context("fork" if sys.platform == "linux" else "spawn")
     with ProcessPoolExecutor(min(os.cpu_count() or 1, 61), context, start_worker) as pool:
-        jobs = {pool.submit(run, name): name for name in names if not name.startswith(ALONE)}
+        jobs = {pool.submit(run, name): name for name in names if name not in alone}
         try:
             for job in as_completed(jobs):
                 report(jobs[job], job.result())
         except BrokenProcessPool:
             sys.exit("A test process died, or a test took over %d seconds. See the traceback above." % TIMEOUT)
-    for name in names:
-        if name.startswith(ALONE):
-            report(name, run(name))
+    for name in alone:
+        report(name, run(name))
 
     for text in failures:
         print("=" * 70, text, sep="\n")
-    print("Ran %d tests in %.1f s: %d failed, %d skipped" % (ran, time.perf_counter() - start, len(failures), skipped))
-    if ran != len(names):
-        sys.exit("Found %d tests but ran %d" % (len(names), ran))
+    print("Ran %d tests on Python %s in %.1f s: %d failed, %d skipped" % (
+        len(names), sys.version.split()[0], time.perf_counter() - start, len(failures), skipped))
     return 1 if failures else 0
 
 

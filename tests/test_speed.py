@@ -73,21 +73,21 @@ class TestScaling(unittest.TestCase):
     def test_many_paragraphs_with_hits(self):
         # Short runs are too noisy for a timing ratio. Check the hits
         # instead and leave the scaling assertion to full-size runs.
-        if sample_size(2000) < 2000:
-            n = sample_size(8000)
+        if sample_size(3200) < 3200:
+            n = sample_size(12800)
             self.assertEqual(len(bp.scan("Experts agree.\n\n" * n)["patterns"]), n)
             return
 
         # CPU time and the best of five, so that other work on the machine
         # does not count.
-        small = min(self.seconds(2000) for _ in range(5))
+        small = min(self.seconds(3200) for _ in range(5))
         large = []
         while len(large) < 5:
-            large.append(self.seconds(8000))
+            large.append(self.seconds(12800))
             # The best can only fall, so a run under the limit settles it.
             if large[-1] / small < 8:
                 return
-        self.fail("%.3f s for 2000 paragraphs, but %.3f s for 8000" % (small, min(large)))
+        self.fail("%.3f s for 3200 paragraphs, but %.3f s for 12800" % (small, min(large)))
 
     @staticmethod
     def seconds(n):

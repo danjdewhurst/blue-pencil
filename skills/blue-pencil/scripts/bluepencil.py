@@ -3325,7 +3325,7 @@ class _View:
 
 
 # The evals check many edits against the same few sources and briefs.
-_view = functools.lru_cache(maxsize=64)(_View)
+_view = functools.lru_cache(maxsize=8)(_View)
 
 
 def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict]:
