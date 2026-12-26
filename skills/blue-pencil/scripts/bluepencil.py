@@ -38,6 +38,7 @@ import collections
 import decimal
 import difflib
 import errno
+import functools
 import itertools
 import json
 import math
@@ -46,7 +47,7 @@ import re
 import statistics
 import sys
 import unicodedata
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # Texts shorter than this get no rhythm notes: they have too few sentences for
@@ -91,7 +92,12 @@ def _words(*phrases: str) -> str:
         esc = re.escape(p).replace(r"\ ", r"\s+")
         esc = esc.replace("'", "['’]")
         parts.append(esc)
-    return r"(?<![\w-])(?:" + "|".join(parts) + r")(?![\w-])"
+    return r"(?<![\w-])" + _starts(phrases) + "(?:" + "|".join(parts) + r")(?![\w-])"
+
+
+def _starts(phrases) -> str:
+    """A cheap first check: the next character can start one of the phrases."""
+    return "(?=[%s])" % re.escape("".join(sorted({p[0] for p in phrases}))).replace("'", "'’")
 
 
 # Where a sentence starts: at the start of a line or a list item, or after a
@@ -232,8 +238,7 @@ ARTEFACT_RULES = [
     ),
 ]
 
-# Hidden characters are found by code point, not by regex, so their report
-# can name each one.
+# Hidden characters are not a Rule, because their report names each one.
 ZERO_WIDTH = {
     "​": "ZERO WIDTH SPACE",
     "‌": "ZERO WIDTH NON-JOINER",
@@ -254,6 +259,10 @@ BIDI_CONTROLS = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 # Any other run is flagged, even one that follows a flag.
 TAG_FIRST, TAG_LAST, TAG_CANCEL = 0xE0000, 0xE007F, "\U000E007F"
 FLAG_BASE = "\U0001F3F4"
+# A run of tag characters, or any one other character that can count.
+_HIDDEN_RE = re.compile(
+    "[%c-%c]+|[%s\ue000-\uf8ff]" % (TAG_FIRST, TAG_LAST, "".join(ZERO_WIDTH) + BIDI_MARKS + BIDI_CONTROLS)
+)
 
 PATTERN_RULES = [
     # Content
@@ -726,8 +735,8 @@ TIER2 = [
 # This many tier-2 words in a paragraph are dense enough for a W1 note.
 TIER2_NOTE = 4
 
-_TIER1_RE = re.compile(r"\b(?:" + "|".join(TIER1) + r")\b", re.IGNORECASE)
-_TIER2_RE = re.compile(r"\b(?:" + "|".join(TIER2) + r")\b", re.IGNORECASE)
+_TIER1_RE = re.compile(r"\b" + _starts(TIER1) + "(?:" + "|".join(TIER1) + r")\b", re.IGNORECASE)
+_TIER2_RE = re.compile(r"\b" + _starts(TIER2) + "(?:" + "|".join(TIER2) + r")\b", re.IGNORECASE)
 
 # ---------------------------------------------------------------------------
 # Text preparation
@@ -938,23 +947,23 @@ def paragraphs(prose: str) -> list:
 
 def sentences(prose: str) -> list:
     """Split prose into sentences. Headings and list items end a sentence."""
-    out = []
-    for _, para in paragraphs(prose):
-        units = []  # each unit is a list of lines: a list item or a run of text
-        for line in para.split("\n"):
-            s = line.strip()
-            if not s or set(s) <= {"|", "-", ":", " "}:
-                continue
-            mark = _LIST_MARK_RE.match(s)
-            if mark:
-                units.append([s[mark.end() :]])
-            elif units:
-                units[-1].append(s)
-            else:
-                units.append([s])
-        for unit in units:
-            out.extend(_split_unit(" ".join(unit)))
-    return out
+    return [sent for _, para in paragraphs(prose) for sent in _block_sentences(para)]
+
+
+def _block_sentences(para: str) -> list:
+    units = []  # each unit is a list of lines: a list item or a run of text
+    for line in para.split("\n"):
+        s = line.strip()
+        if not s or set(s) <= {"|", "-", ":", " "}:
+            continue
+        mark = _LIST_MARK_RE.match(s)
+        if mark:
+            units.append([s[mark.end() :]])
+        elif units:
+            units[-1].append(s)
+        else:
+            units.append([s])
+    return [sent for unit in units for sent in _split_unit(" ".join(unit))]
 
 
 def _split_unit(unit: str) -> list:
@@ -990,7 +999,7 @@ def _split_unit(unit: str) -> list:
             ):
                 continue
         sent = " ".join(buf)
-        if words(sent):
+        if _WORD_RE.search(sent):
             out.append(sent)
         buf = []
     return out
@@ -1019,7 +1028,7 @@ def _finding(rule_id: str, name: str, prep: Prepared, offset: int, text: str, ki
 
 
 def _public(f: Finding) -> dict:
-    d = asdict(f)
+    d = vars(f).copy()
     d.pop("end")
     return d
 
@@ -1035,31 +1044,23 @@ def _is_subdivision_flag(raw: str, i: int, end: int) -> bool:
 def _hidden_chars(prep: Prepared) -> list:
     raw = prep.raw
     found = []
-    tag_run_end = 0
-    line_start = 0
-    rtl_lines = {}  # line start -> True when the line has right-to-left letters
-    for i, ch in enumerate(raw):
-        if ch == "\n":
-            line_start = i + 1
-            continue
+    rtl_lines = {}  # line index -> True when the line has right-to-left letters
+    for m in _HIDDEN_RE.finditer(raw):
+        i, end = m.span()
+        ch = raw[i]
         cp = ord(ch)
-        name = None
         if TAG_FIRST <= cp <= TAG_LAST:
             # Report a run of tag characters once, not once for each letter.
-            if i < tag_run_end:
-                continue
-            end = i
-            while end < len(raw) and TAG_FIRST <= ord(raw[end]) <= TAG_LAST:
-                end += 1
-            tag_run_end = end
             if _is_subdivision_flag(raw, i, end):
                 continue
-            text = "U+%04X %s" % (cp, unicodedata.name(ch, "TAG CHARACTER"))
+            name = unicodedata.name(ch, "TAG CHARACTER")
             if end - i > 1:
-                text += " and %d more tag characters" % (end - i - 1)
-            found.append(_finding("A2", "hidden character", prep, i, text, "artefact", end))
-            continue
-        if ch in ZERO_WIDTH or ch in BIDI_MARKS:
+                name += " and %d more tag characters" % (end - i - 1)
+        elif 0xE000 <= cp <= 0xF8FF:
+            name = "PRIVATE USE U+%04X" % cp
+        elif ch in BIDI_CONTROLS:
+            name = unicodedata.name(ch, "BIDI CONTROL")
+        else:
             # A byte-order mark at the very start of a file is correct, and so
             # is a joiner that is not between two ASCII characters: emoji
             # sequences and scripts such as Persian and Devanagari need them.
@@ -1067,27 +1068,18 @@ def _hidden_chars(prep: Prepared) -> list:
             if ch == "\ufeff" and i == 0:
                 continue
             if ch in BIDI_MARKS:
-                if line_start not in rtl_lines:
-                    end = raw.find("\n", i)
-                    line = raw[line_start : end if end != -1 else len(raw)]
+                line = bisect.bisect_right(prep.line_starts, i) - 1
+                if line not in rtl_lines:
                     # RLM and ALM are right-to-left themselves, so skip the marks.
-                    rtl_lines[line_start] = any(
-                        unicodedata.bidirectional(c) in ("R", "AL") for c in line if c not in BIDI_MARKS
+                    rtl_lines[line] = any(
+                        unicodedata.bidirectional(c) in ("R", "AL") for c in prep.lines[line] if c not in BIDI_MARKS
                     )
-                if rtl_lines[line_start]:
+                if rtl_lines[line]:
                     continue
-            elif ch in "\u200d\u200c":
-                prev = raw[i - 1] if i else ""
-                nxt = raw[i + 1] if i + 1 < len(raw) else ""
-                if not (prev.isascii() and nxt.isascii()):
-                    continue
+            elif ch in "\u200d\u200c" and not (raw[i - 1 : i].isascii() and raw[end : end + 1].isascii()):
+                continue
             name = ZERO_WIDTH.get(ch) or unicodedata.name(ch, "BIDI MARK")
-        elif 0xE000 <= cp <= 0xF8FF:
-            name = "PRIVATE USE U+%04X" % cp
-        elif ch in BIDI_CONTROLS:
-            name = unicodedata.name(ch, "BIDI CONTROL")
-        if name:
-            found.append(_finding("A2", "hidden character", prep, i, "U+%04X %s" % (cp, name), "artefact"))
+        found.append(_finding("A2", "hidden character", prep, i, "U+%04X %s" % (cp, name), "artefact", end))
     return found
 
 
@@ -1364,6 +1356,8 @@ def _distinct_ids(found: list) -> set:
     least half of the longer one, so a long structural hit such as S13 does
     not swallow the different patterns inside it.
     """
+    if len(found) < 2:
+        return {f.id for f in found}
     found = sorted(found, key=lambda f: f.offset)
     parent = list(range(len(found)))
 
@@ -1454,26 +1448,21 @@ def _cv(values: list):
     return round(statistics.pstdev(values) / mean, 2) if mean else None
 
 
-def _prose_paragraphs(prose: str) -> list:
-    """Paragraphs that are running prose, not lists or tables."""
-    out = []
-    for _, para in paragraphs(prose):
-        lines = [l for l in para.split("\n") if l.strip()]
-        if not lines:
-            continue
-        if sum(1 for l in lines if _LIST_LINE.match(l) or l.lstrip().startswith("|")) * 2 >= len(lines):
-            continue
-        out.append(para)
-    return out
+def _is_running_prose(para: str) -> bool:
+    """False for a paragraph that is mostly a list or a table."""
+    lines = [l for l in para.split("\n") if l.strip()]
+    return sum(1 for l in lines if _LIST_LINE.match(l) or l.lstrip().startswith("|")) * 2 < len(lines)
 
 
-def _repeated_openers(prose: str) -> list:
+def _repeated_openers(blocks: list) -> list:
+    """Runs of sentences that start alike. blocks holds the sentences of each
+    paragraph of running prose."""
     found = []
-    for para in _prose_paragraphs(prose):
+    for sents in blocks:
         run_word, run, first = None, 0, ""
-        for sent in sentences(para):
-            w = (words(sent)[:1] or [""])[0].lower()
-            if w and w == run_word:
+        for sent in sents:
+            w = _WORD_RE.search(sent).group().lower()
+            if w == run_word:
                 run += 1
             else:
                 if run >= _run_needed(run_word):
@@ -1495,17 +1484,21 @@ def style_metrics(prose: str) -> dict:
 
 
 def _style(prose: str) -> tuple[dict, list, str]:
-    sents = sentences(prose)
-    lens = [len(words(s)) for s in sents]
+    paras = [para for _, para in paragraphs(prose)]
+    blocks = [_block_sentences(para) for para in paras]
+    sents = [s for block in blocks for s in block]
     body = " ".join(sents)
-    wlist = words(body)
+    sent_words = [words(s) for s in sents]
+    lens = [len(ws) for ws in sent_words]
+    wlist = [w for ws in sent_words for w in ws]
     wc = len(wlist)
     letters = [len(w) for w in wlist if not w[0].isdigit()]
     # "em_dashes" keeps its name in the JSON output, but it counts every
     # dash that _DASH_RE finds: em dashes and "--" used as one.
-    em = len(_DASH_RE.findall(prose))
+    em = len(_DASH_RE.findall(prose)) if "—" in prose or "--" in prose else 0
     en_hinge = len(re.findall(r"(?<!\d)\s–\s(?!\d)", prose))
-    para_words = [len(words(p)) for p in _prose_paragraphs(prose)]
+    running = [(para, block) for para, block in zip(paras, blocks) if _is_running_prose(para)]
+    para_words = [len(words(para)) for para, _ in running]
     # A dash for R4 is the same as a dash for R5, so "--" counts in both.
     # Count the dashes in the prose, not in the joined sentences, so a
     # "-- Dan" sign-off on its own line counts for neither rule.
@@ -1527,7 +1520,11 @@ def _style(prose: str) -> tuple[dict, list, str]:
         "em_dashes_per_1000": round(1000 * em / wc, 1) if wc else 0.0,
         "varied_punctuation": varied,
         "emoji": len(_EMOJI_RE.findall(prose)),
-        "repeated_openers": _repeated_openers(prose),
+        "repeated_openers": _repeated_openers(
+            # A paragraph under a heading can start with a second heading,
+            # which only sentences() leaves out.
+            [sentences(para) if para.lstrip().startswith("#") else block for para, block in running]
+        ),
     }
     return metrics, sents, body
 
@@ -1627,8 +1624,10 @@ _YEAR = r"(?:,?\s+(\d{4})\b)?"
 # Each form of date has its own groups, so dates compare by value: "4 March",
 # "4th March" and "March 4" are one date, and so are "March 4, 2026" and "4
 # March 2026". A month with no day ("March", "March 2025") is a date too.
+# The lookahead only makes it fast: most words cannot start a date.
 _DATE_PATTERN = (
-    r"\b(?:(\d{1,2})(?:" + _ORD + r"\s+|(?:st|nd|rd|th)\s+of\s+)(" + _MONTHS + r")\b" + _YEAR  # 1 day, 2 month, 3 year
+    r"\b(?=[\dQ" + "".join({m[0] for m in _FULL_MONTHS}) + r"]|(?i:[" + "".join({d[0] for d in _DAY_NAMES}) + r"]))"
+    r"(?:(\d{1,2})(?:" + _ORD + r"\s+|(?:st|nd|rd|th)\s+of\s+)(" + _MONTHS + r")\b" + _YEAR  # 1 day, 2 month, 3 year
     + r"|(" + _MONTHS + r")\s+(\d{1,2})" + _ORD + r"\b" + _YEAR  # 4 month, 5 day, 6 year
     + r"|(" + _MONTHS + r")\b" + _YEAR  # 7 month, 8 year
     + r"|((?i:" + _DAYS + r"s?))\b"  # 9 weekday, in any case: no other word is spelt so
@@ -1802,10 +1801,14 @@ def _scaled(value: decimal.Decimal, unit: str) -> decimal.Decimal:
         return value.scaleb(_SCALE[unit])
 
 
-def _fact_text(text: str) -> str:
+def _fact_prep(text: str) -> Prepared:
     """Text as compare reads it for facts: straight quotes, and NFC, so a
     name typed with combining accents matches the same name typed whole."""
-    return prepare(unicodedata.normalize("NFC", _norm_quotes(text)), keep_quotes=True).raw
+    return prepare(unicodedata.normalize("NFC", _norm_quotes(text)), keep_quotes=True)
+
+
+def _fact_text(text: str) -> str:
+    return _fact_prep(text).raw
 
 
 def _at_sentence_start(text: str, i: int) -> bool:
@@ -2286,6 +2289,13 @@ def _one_script(word: str) -> bool:
     return scripts == {"L"} or sum(c.isalpha() for c in word) >= 2
 
 
+@functools.lru_cache(maxsize=8)
+def _split(prose: str) -> tuple:
+    """sentences(), kept for a short time: compare runs several checks on
+    each text, and most of them split the same prose."""
+    return tuple(sentences(prose))
+
+
 def _name_runs(sent: str):
     """(offset, text) of each run of capitalised words in sent. A word that
     is part of a date ("In March Acme Corp launched") or that mixes scripts
@@ -2408,8 +2418,11 @@ def _links(raw: str) -> set:
     are in lower case, so a change of case there is not a change of address."""
     out = {_lower_host(url) for url in (_trim_url(m.group(0)) for m in _LINK_RE.finditer(raw)) if len(url) > len("https://")}
     rest = _LINK_RE.sub(" ", raw)
-    out.update(_lower_host(_trim_url(m.group(0))) for m in _WWW_RE.finditer(rest))
-    out.update(m.group(0).lower() for m in _EMAIL_RE.finditer(rest))
+    # Both patterns are slow to fail, and most texts have no such address.
+    if "www." in rest.lower():
+        out.update(_lower_host(_trim_url(m.group(0))) for m in _WWW_RE.finditer(rest))
+    if "@" in rest:
+        out.update(m.group(0).lower() for m in _EMAIL_RE.finditer(rest))
     return out
 
 
@@ -2485,10 +2498,13 @@ def _cell_label(sent: str, start: int, name: str) -> bool:
 
 def anchors(text: str) -> dict:
     """Facts that a rewrite should keep: numbers, dates, names, quotes, code, links."""
-    prep = prepare(unicodedata.normalize("NFC", _norm_quotes(text)), keep_quotes=True)
+    return _anchors(_fact_prep(text))
+
+
+def _anchors(prep: Prepared) -> dict:
     prose, raw = prep.prose, prep.raw
     names, openers = set(), set()
-    for sent in sentences(prose):
+    for sent in _split(prose):
         lead = _START_PREFIX_RE.match(sent).end()
         for start, name in _name_runs(sent):
             if not _name_ok(sent, start, name):
@@ -2691,6 +2707,9 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     return out
 
 
+# Every match of _NUMBER_RE has a digit, so this quickly rules out most sentences.
+_DIGIT_RE = re.compile(r"\d")
+
 # Match only explicit bounds. "Under" and "up to" differ at the endpoint.
 _BOUNDS = {
     "up to": "<=", "at most": "<=", "no more than": "<=", "a maximum of": "<=",
@@ -2706,14 +2725,15 @@ _BOUND_RE = re.compile(r"\b(" + "|".join(_BOUNDS) + r") (?:about |roughly |appro
 _BOUND_WINDOW = max(map(len, _BOUNDS)) + len(" approximately ")
 
 
-def _quantity_contexts(text: str) -> tuple:
+def _quantity_contexts(prose: str) -> tuple:
     """Index bounds by value and subject, and values by subject for swaps."""
     limits = collections.defaultdict(dict)
     clauses = collections.defaultdict(dict)
-    prose = prepare(text, keep_quotes=True).prose
     # Keep table rows separate even when they have no terminal punctuation.
     prose = re.sub(r"(?m)^(?=[ \t]*\|)", "\n", prose)
-    for sentence in sentences(prose):
+    for sentence in _split(prose):
+        if not _DIGIT_RE.search(sentence):
+            continue
         line = " ".join(sentence.lstrip("> ").split())
         line = re.sub(r"\*+|~~|(?<!\w)_+|(?<=\d)_+", "", line)
         for part in re.split(r"[,;] (?:(?:and|but|while) )?| (?:and|but|while) ", line, flags=re.I):
@@ -2738,7 +2758,8 @@ def _quantity_contexts(text: str) -> tuple:
 
 
 def _quantity_warnings(old: str, new: str) -> list:
-    """Compare matched subjects first. A repeated value may have several limits."""
+    """Compare matched subjects first. A repeated value may have several
+    limits. old and new are prose, with block quotes kept."""
     before, original = _quantity_contexts(old)
     after, edited = _quantity_contexts(new)
     warnings = []
@@ -2807,12 +2828,13 @@ def _is_plural(word: str) -> bool:
     return (low.endswith("s") and not low.endswith("ss")) or low in {"people", "children", "men", "women", "staff"}
 
 
-def _counted_words(text: str) -> dict:
+def _counted_words(prose: str) -> dict:
     """Map the text before a number, and its value, to (the number, the words
     after it, whether the first is a unit). A repeated key is ambiguous."""
     out = {}
-    prose = prepare(text, keep_quotes=True).prose
-    for sentence in sentences(prose):
+    for sentence in _split(prose):
+        if not _DIGIT_RE.search(sentence):
+            continue
         line = re.sub(r"\*+|~~|(?<!\w)_+", "", " ".join(sentence.lstrip("> ").split()))
         for clause in re.split(r"[,;] | (?:and|but|while) ", line, flags=re.I):
             numbers = list(_NUMBER_RE.finditer(clause))
@@ -2839,7 +2861,8 @@ def _counted_words(text: str) -> dict:
 def _noun_warnings(old: str, new: str) -> list:
     """What a number counts changed, in a clause that is otherwise the same:
     "7 days" to "7 business days", "30 days" to "30 users". A change from
-    one unit to another is a changed number, so it is not repeated here."""
+    one unit to another is a changed number, so it is not repeated here. old
+    and new are prose, with block quotes kept."""
     after = _counted_words(new)
     out = []
     for key, entry in _counted_words(old).items():
@@ -2894,14 +2917,15 @@ _LY_NAMES = {"beverly", "billy", "carly", "emily", "holly", "italy", "kelly", "k
 _SUBJECT_RE = re.compile(r"([^\W\d_][\w'’-]*)\s+([\w'’-]+)(.*)", re.DOTALL)
 
 
-def _subjects(text: str) -> dict:
+def _subjects(prose: str) -> dict:
     """Map each sentence without its first word to (that word, the sentence),
     when the word may be a name. A repeated key is ambiguous."""
     out = {}
-    prose = prepare(text, keep_quotes=True, mark_inline=True).prose
-    for sentence in sentences(prose):
+    for sentence in _split(prose):
         line = " ".join(sentence.split())
-        plain = re.sub(r"\*+|(?<!\w)_+|_+(?!\w)", "", line[_START_PREFIX_RE.match(line).end():])
+        plain = line[_START_PREFIX_RE.match(line).end():]
+        if "*" in plain or "_" in plain:
+            plain = re.sub(r"\*+|(?<!\w)_+|_+(?!\w)", "", plain)
         m = _SUBJECT_RE.match(plain)
         if not m or "\ufffc" in plain or not m.group(3).strip(" .!?"):
             continue
@@ -2919,7 +2943,7 @@ def _subjects(text: str) -> dict:
 def _subject_warnings(old: str, new: str) -> list:
     """Sentences that differ only in a capitalised first word: "Sarah approved
     it" to "Tom approved it", or "Users pay" to "Admins pay". anchors() cannot tell that such a word is a
-    name, so it does not count one as a fact."""
+    name, so it does not count one as a fact. old and new are _marked_prose."""
     after = _subjects(new)
     out = []
     for key, entry in _subjects(old).items():
@@ -2962,10 +2986,13 @@ _CERTAINTY_START_RE = re.compile(r"(May|Might|Could|Will)\b")
 
 
 def _claim_text(clause: str) -> str:
-    visible = "".join(c for c in clause if unicodedata.category(c) != "Cf")
-    text = unicodedata.normalize("NFC", _norm_quotes(visible))
-    text = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?(?: \w+(?:'\w+)?)*)\1(?!\w)",
-                  r"\2", text)
+    text = clause
+    if not text.isascii():  # plain ASCII has nothing to strip or normalise
+        visible = "".join(c for c in text if unicodedata.category(c) != "Cf")
+        text = unicodedata.normalize("NFC", _norm_quotes(visible))
+    if "*" in text or "_" in text:
+        text = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\w+(?:'\w+)?(?: \w+(?:'\w+)?)*)\1(?!\w)",
+                      r"\2", text)
     return text
 
 
@@ -3092,7 +3119,13 @@ def _plain_certainty(possible: dict, source: dict, other: dict, target: dict) ->
     return pairs
 
 
-def _claim_indexes(text: str) -> tuple:
+def _marked_prose(text: str) -> str:
+    """Prose that marks where code and links were, so that a clause with one
+    in it can be skipped."""
+    return prepare(text, keep_quotes=True, mark_inline=True).prose
+
+
+def _claim_indexes(prose: str) -> tuple:
     """Index clauses by each kind of claim that an edit can change. A repeated key is ambiguous."""
     index = {}
     plain_forms = {}
@@ -3103,9 +3136,8 @@ def _claim_indexes(text: str) -> tuple:
     certainty: dict = {}
     statements = {}
     # Skip clauses with masked subjects, but allow prose beside comments.
-    prose = prepare(text, keep_quotes=True, mark_inline=True).prose
     prose = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", prose)
-    for sentence in sentences(prose):
+    for sentence in _split(prose):
         line = " ".join(sentence.split())
         sentence_end = line.rstrip(".!?")
         question = line.rstrip(" *_)]\"'”’!.").endswith("?")
@@ -3157,9 +3189,11 @@ def _claim_indexes(text: str) -> tuple:
                     entry = (clause, modal[1], negative)
                     obligations[frame] = None if frame in obligations else entry
             leading = _LEADING_DO_NOT_RE.match(key)
-            key, count = _AUX_NOT_RE.subn(r"\1 ", key)
-            if count > 1 or re.search(r"\bnot\b", key):
-                continue
+            count = 0
+            if "not" in key:  # a quick test: most clauses have none
+                key, count = _AUX_NOT_RE.subn(r"\1 ", key)
+                if count > 1 or re.search(r"\bnot\b", key):
+                    continue
             # Count competing negatives before the exact index collapses duplicates.
             if leading:
                 plain = key.replace("do ", "", 1)
@@ -3169,7 +3203,7 @@ def _claim_indexes(text: str) -> tuple:
 
 
 def _negation_warnings(old: str, new: str) -> list:
-    return _claim_warnings(old, new)[0]
+    return _claim_warnings(_marked_prose(old), _marked_prose(new))[0]
 
 
 def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
@@ -3185,6 +3219,7 @@ def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
 
 
 def _claim_warnings(old: str, new: str) -> tuple:
+    """Clauses that make a different claim. old and new are _marked_prose."""
     before, old_forms, old_duties, old_dates, old_conditions, old_prereqs, old_certainty, old_plain = _claim_indexes(old)
     after, new_forms, new_duties, new_dates, new_conditions, new_prereqs, new_certainty, new_plain = _claim_indexes(new)
     warnings = []
@@ -3269,16 +3304,18 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
             flag = moved and (direction == "any" or (direction == "down") == (b < a))
         drift.append({"metric": key, "before": a, "after": b, "flag": flag})
 
-    a_old, a_new = anchors(old), anchors(new)
+    f_old, f_new = _fact_prep(old), _fact_prep(new)
+    a_old, a_new = _anchors(f_old), _anchors(f_new)
     # The context is read on its own, so a code fence that old leaves open
     # does not swallow it. It is read after a blank line, so front matter at
     # its top ("price: $49") counts as facts, not as metadata to skip.
     a_ctx = _merge_anchors(a_old, anchors("\n\n" + context)) if context else a_old
-    old_raw = _fact_text(old) + ("\n\n" + _fact_text(context) if context else "")
-    new_raw = _fact_text(new)
-    missing = _diff_anchors(a_old, a_new, new_raw)
+    old_raw = f_old.raw + ("\n\n" + _fact_text(context) if context else "")
+    missing = _diff_anchors(a_old, a_new, f_new.raw)
     added = _diff_anchors(a_new, a_ctx, old_raw)
-    negations, obligations, deadlines, conditions, certainty = _claim_warnings(old, new)
+    prose_old, prose_new = prepare(old, keep_quotes=True).prose, prepare(new, keep_quotes=True).prose
+    marked_old, marked_new = _marked_prose(old), _marked_prose(new)
+    negations, obligations, deadlines, conditions, certainty = _claim_warnings(marked_old, marked_new)
     return {
         "words": {
             "before": p_old["words"],
@@ -3286,13 +3323,13 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
             "ratio": round(p_new["words"] / p_old["words"], 2) if p_old["words"] else None,
         },
         "drift": drift,
-        "quantity_warnings": _quantity_warnings(old, new) + _noun_warnings(old, new),
+        "quantity_warnings": _quantity_warnings(prose_old, prose_new) + _noun_warnings(prose_old, prose_new),
         "negation_warnings": negations,
         "obligation_warnings": obligations,
         "deadline_warnings": deadlines,
         "condition_warnings": conditions,
         "certainty_warnings": certainty,
-        "subject_warnings": _subject_warnings(old, new),
+        "subject_warnings": _subject_warnings(marked_old, marked_new),
         "missing": missing,
         "added": added,
         "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
