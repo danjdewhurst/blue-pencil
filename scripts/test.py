@@ -5,6 +5,7 @@ import multiprocessing
 import os
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -49,6 +50,11 @@ def run(name):
         # unittest lets this out of a class or module fixture. Do not let it
         # end the whole run, perhaps with exit code 0.
         failures.append("EXIT: %s called sys.exit(%r)\n" % (name, exc.code))
+    # The process cannot end before these threads do, so they count as part
+    # of the test.
+    for thread in threading.enumerate():
+        if thread is not threading.main_thread() and not thread.daemon:
+            thread.join()
     faulthandler.cancel_dump_traceback_later()
     skips = ["%s ... skipped %r" % skip for skip in result.skipped]
     failures += ["%s: %s\n%s" % (kind, test, trace)
@@ -107,10 +113,11 @@ def main():
         try:
             for job in as_completed(jobs):
                 report(jobs[job], job.result())
+            # The other workers are idle now.
+            for name in alone:
+                report(name, pool.submit(run, name).result())
         except BrokenProcessPool:
-            sys.exit("A test process died, or a test took over %d seconds. See the traceback above." % TIMEOUT)
-    for name in alone:
-        report(name, run(name))
+            failures.append("A test process died, or a test took over %d seconds. See the traceback above." % TIMEOUT)
 
     for text in failures:
         print("=" * 70, text, sep="\n")
