@@ -2758,10 +2758,9 @@ def _quantity_contexts(prose: str) -> tuple:
 
 
 def _quantity_warnings(old: str, new: str) -> list:
-    """Compare matched subjects first. A repeated value may have several
-    limits. old and new are prose, with block quotes kept."""
-    before, original = _quantity_contexts(old)
-    after, edited = _quantity_contexts(new)
+    """Compare matched subjects first. A repeated value may have several limits."""
+    before, original = _view(old).quantities
+    after, edited = _view(new).quantities
     warnings = []
     for value, subjects in before.items():
         targets = after.get(value)
@@ -2861,11 +2860,10 @@ def _counted_words(prose: str) -> dict:
 def _noun_warnings(old: str, new: str) -> list:
     """What a number counts changed, in a clause that is otherwise the same:
     "7 days" to "7 business days", "30 days" to "30 users". A change from
-    one unit to another is a changed number, so it is not repeated here. old
-    and new are prose, with block quotes kept."""
-    after = _counted_words(new)
+    one unit to another is a changed number, so it is not repeated here."""
+    after = _view(new).counted
     out = []
-    for key, entry in _counted_words(old).items():
+    for key, entry in _view(old).counted.items():
         other = after.get(key)
         if not entry or not other or (entry[2] and other[2]) or not entry[1] or not other[1]:
             continue
@@ -2943,10 +2941,10 @@ def _subjects(prose: str) -> dict:
 def _subject_warnings(old: str, new: str) -> list:
     """Sentences that differ only in a capitalised first word: "Sarah approved
     it" to "Tom approved it", or "Users pay" to "Admins pay". anchors() cannot tell that such a word is a
-    name, so it does not count one as a fact. old and new are _marked_prose."""
-    after = _subjects(new)
+    name, so it does not count one as a fact."""
+    after = _view(new).subjects
     out = []
-    for key, entry in _subjects(old).items():
+    for key, entry in _view(old).subjects.items():
         other = after.get(key)
         if entry and other and entry[0][0].isupper() and other[0][0].isupper() and not (
                 entry[0].casefold() == other[0].casefold()):
@@ -3119,12 +3117,6 @@ def _plain_certainty(possible: dict, source: dict, other: dict, target: dict) ->
     return pairs
 
 
-def _marked_prose(text: str) -> str:
-    """Prose that marks where code and links were, so that a clause with one
-    in it can be skipped."""
-    return prepare(text, keep_quotes=True, mark_inline=True).prose
-
-
 def _claim_indexes(prose: str) -> tuple:
     """Index clauses by each kind of claim that an edit can change. A repeated key is ambiguous."""
     index = {}
@@ -3203,7 +3195,7 @@ def _claim_indexes(prose: str) -> tuple:
 
 
 def _negation_warnings(old: str, new: str) -> list:
-    return _claim_warnings(_marked_prose(old), _marked_prose(new))[0]
+    return _claim_warnings(old, new)[0]
 
 
 def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
@@ -3219,9 +3211,8 @@ def _plain_matches(forms: dict, negative: dict, positive: dict) -> dict:
 
 
 def _claim_warnings(old: str, new: str) -> tuple:
-    """Clauses that make a different claim. old and new are _marked_prose."""
-    before, old_forms, old_duties, old_dates, old_conditions, old_prereqs, old_certainty, old_plain = _claim_indexes(old)
-    after, new_forms, new_duties, new_dates, new_conditions, new_prereqs, new_certainty, new_plain = _claim_indexes(new)
+    before, old_forms, old_duties, old_dates, old_conditions, old_prereqs, old_certainty, old_plain = _view(old).claims
+    after, new_forms, new_duties, new_dates, new_conditions, new_prereqs, new_certainty, new_plain = _view(new).claims
     warnings = []
     removed = _plain_matches(old_forms, before, after)
     alternates = {key: plain for plain, key in removed.items()}
@@ -3287,10 +3278,60 @@ def _scan_and_profile(text: str) -> tuple[dict, dict]:
     return _scan(prep, metrics), _profile(metrics, sents, body)
 
 
+class _View:
+    """What compare reads from one text. Each part is worked out once, and is
+    shared, so do not change it."""
+
+    def __init__(self, text: str):
+        self.text = text
+
+    @functools.cached_property
+    def facts(self) -> Prepared:
+        return _fact_prep(self.text)
+
+    @functools.cached_property
+    def anchors(self) -> dict:
+        return _anchors(self.facts)
+
+    @functools.cached_property
+    def prose(self) -> str:
+        return prepare(self.text, keep_quotes=True).prose
+
+    @functools.cached_property
+    def marked(self) -> str:
+        """Prose that marks where code and links were, so that a clause with
+        one in it can be skipped."""
+        return prepare(self.text, keep_quotes=True, mark_inline=True).prose
+
+    @functools.cached_property
+    def quantities(self) -> tuple:
+        return _quantity_contexts(self.prose)
+
+    @functools.cached_property
+    def counted(self) -> dict:
+        return _counted_words(self.prose)
+
+    @functools.cached_property
+    def subjects(self) -> dict:
+        return _subjects(self.marked)
+
+    @functools.cached_property
+    def claims(self) -> tuple:
+        return _claim_indexes(self.marked)
+
+    @functools.cached_property
+    def scan_and_profile(self) -> tuple:
+        return _scan_and_profile(self.text)
+
+
+# The evals check many edits against the same few sources and briefs.
+_view = functools.lru_cache(maxsize=64)(_View)
+
+
 def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict]:
     """Return the comparison and the rewrite scan for callers that need both."""
-    s_old, p_old = _scan_and_profile(old)
-    s_new, p_new = _scan_and_profile(new)
+    s_old, p_old = _view(old).scan_and_profile
+    s_new, p_new = _scan_and_profile(new)  # not shared: the caller gets this scan
     drift = []
     for key, direction in DRIFT_KEYS:
         a, b = p_old.get(key) or 0, p_new.get(key) or 0
@@ -3304,18 +3345,15 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
             flag = moved and (direction == "any" or (direction == "down") == (b < a))
         drift.append({"metric": key, "before": a, "after": b, "flag": flag})
 
-    f_old, f_new = _fact_prep(old), _fact_prep(new)
-    a_old, a_new = _anchors(f_old), _anchors(f_new)
+    a_old, a_new = _view(old).anchors, _view(new).anchors
     # The context is read on its own, so a code fence that old leaves open
     # does not swallow it. It is read after a blank line, so front matter at
     # its top ("price: $49") counts as facts, not as metadata to skip.
-    a_ctx = _merge_anchors(a_old, anchors("\n\n" + context)) if context else a_old
-    old_raw = f_old.raw + ("\n\n" + _fact_text(context) if context else "")
-    missing = _diff_anchors(a_old, a_new, f_new.raw)
+    a_ctx = _merge_anchors(a_old, _view("\n\n" + context).anchors) if context else a_old
+    old_raw = _view(old).facts.raw + ("\n\n" + _view(context).facts.raw if context else "")
+    missing = _diff_anchors(a_old, a_new, _view(new).facts.raw)
     added = _diff_anchors(a_new, a_ctx, old_raw)
-    prose_old, prose_new = prepare(old, keep_quotes=True).prose, prepare(new, keep_quotes=True).prose
-    marked_old, marked_new = _marked_prose(old), _marked_prose(new)
-    negations, obligations, deadlines, conditions, certainty = _claim_warnings(marked_old, marked_new)
+    negations, obligations, deadlines, conditions, certainty = _claim_warnings(old, new)
     return {
         "words": {
             "before": p_old["words"],
@@ -3323,13 +3361,13 @@ def compare_with_scan(old: str, new: str, context: str = "") -> tuple[dict, dict
             "ratio": round(p_new["words"] / p_old["words"], 2) if p_old["words"] else None,
         },
         "drift": drift,
-        "quantity_warnings": _quantity_warnings(prose_old, prose_new) + _noun_warnings(prose_old, prose_new),
+        "quantity_warnings": _quantity_warnings(old, new) + _noun_warnings(old, new),
         "negation_warnings": negations,
         "obligation_warnings": obligations,
         "deadline_warnings": deadlines,
         "condition_warnings": conditions,
         "certainty_warnings": certainty,
-        "subject_warnings": _subject_warnings(marked_old, marked_new),
+        "subject_warnings": _subject_warnings(old, new),
         "missing": missing,
         "added": added,
         "artefacts": {"before": len(s_old["artefacts"]), "after": len(s_new["artefacts"])},
