@@ -623,21 +623,29 @@ class TestRelease(unittest.TestCase):
             "include": [
                 {"os": "ubuntu-latest", "python-version": "3.10"},
                 {"os": "ubuntu-latest", "python-version": "3.13"},
-                {"os": "ubuntu-24.04", "python-version": "3.9"},
+                {"os": "ubuntu-latest", "python-version": "3.9"},
             ],
         })
-        actions = [s for s in test["steps"] if "run" not in s]
-        self.assertEqual([s["uses"].partition("@")[0] for s in actions], ["actions/checkout", "actions/setup-python"])
-        self.assertEqual(actions[0], {"uses": actions[0]["uses"], "with": {"persist-credentials": False}})
-        self.assertEqual(actions[1], {"uses": actions[1]["uses"], "with": {"python-version": "${{ matrix.python-version }}"}})
-        self.assertEqual([s for s in test["steps"] if "run" in s], [
+        # The fetch has no token, so there is none to leave behind for the
+        # tests. If a git command fails there is no FETCH_HEAD, so the step
+        # fails even in PowerShell, which reports only the last command.
+        checkout, python, uv, *runs = test["steps"]
+        self.assertEqual(checkout, {
+            "name": "Check out the commit",
+            "run": "git init -q\ngit fetch -q --depth=1 ${{ github.server_url }}/${{ github.repository }} ${{ github.sha }}\ngit checkout -q FETCH_HEAD\n",
+        })
+        self.assertEqual([s["uses"].partition("@")[0] for s in (python, uv)], ["actions/setup-python", "astral-sh/setup-uv"])
+        self.assertEqual(python, {"uses": python["uses"], "with": {"python-version": "3.13"}})
+        self.assertEqual(uv, {"uses": uv["uses"], "with": {
+            "version": "latest-known", "python-version": "${{ matrix.python-version }}", "enable-cache": False}})
+        self.assertEqual(runs, [
             {
                 "name": "Unit and repo tests",
                 "env": {"BLUE_PENCIL_STRESS": "${{ (inputs.full || (matrix.os != 'windows-latest' && matrix.python-version != '3.10')) && '1' || '0' }}"},
-                "run": "python scripts/test.py -v",
+                "run": "uv run --no-project scripts/test.py -v",
             },
-            {"name": "Reference rewrites pass their checks", "run": "python evals/check.py --all evals/examples"},
-            {"name": "Script runs as a CLI", "run": "python skills/blue-pencil/scripts/bluepencil.py scan README.md --fail-on artefacts"},
+            {"name": "Reference rewrites pass their checks", "run": "uv run --no-project evals/check.py --all evals/examples"},
+            {"name": "Script runs as a CLI", "run": "uv run --no-project skills/blue-pencil/scripts/bluepencil.py scan README.md --fail-on artefacts"},
         ])
         # One job installs PyYAML and requires the parser cross-check to run.
         yaml_job = data["jobs"]["yaml-parser"]

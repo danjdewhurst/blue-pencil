@@ -456,13 +456,10 @@ def cited_ids(text: str, review_ids: list, evidence: dict) -> set:
     return cited
 
 
-def check(fixture: Path, output: str, note: str | None = None, claims: list | None = None) -> list:
-    """Return a list of failure messages. Empty means the output passes."""
-    source, c = load(fixture)
-    out = norm(output)
-    low = out.lower()
+def wrapper_fails(source: str, c: dict, out: str) -> list:
+    """Failures when out, which is normalised, is not just the finished text
+    once: a chat reply opens it, it holds two copies, or it is not "expected"."""
     fails = []
-
     m = PREFACE_RX.match(out)
     if m and c["mode"] != "review" and not norm(source).startswith(m.group(0)):
         fails.append("opens with a chat reply, not the finished text: %r" % m.group(0))
@@ -470,6 +467,16 @@ def check(fixture: Path, output: str, note: str | None = None, claims: list | No
         fails.append("holds the whole text twice")
     if "expected" in c and out != norm(c["expected"]):
         fails.append("expected exactly %r, got %r" % (c["expected"], out[:200]))
+    return fails
+
+
+def check(fixture: Path, output: str, note: str | None = None, claims: list | None = None) -> list:
+    """Return a list of failure messages. Empty means the output passes."""
+    source, c = load(fixture)
+    out = norm(output)
+    low = out.lower()
+    fails = wrapper_fails(source, c, out)
+
     for s in c.get("required", []):
         if not re.search(word_rx(s), low):
             fails.append("missing required %r" % s)

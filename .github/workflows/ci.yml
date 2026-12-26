@@ -26,8 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows downloads Python 3.10 on each run. Release also
-        # checks this combination before it can publish a tag.
+        # Release also checks Python 3.10 on Windows before it can publish a tag.
         os: [windows-latest]
         python-version: ${{ fromJSON(inputs.full && '["3.10","3.13"]' || '["3.13"]') }}
         include:
@@ -35,26 +34,37 @@ jobs:
             python-version: "3.10"
           - os: ubuntu-latest
             python-version: "3.13"
-          # The README promises 3.9. ubuntu-latest has no 3.9 build any more,
-          # but 24.04 still does.
-          - os: ubuntu-24.04
+          # The README promises 3.9.
+          - os: ubuntu-latest
             python-version: "3.9"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # actions/checkout takes about 10 s on Windows, most of it to add a token
+      # and remove it again. This repo is public, so a fetch needs no token.
+      - name: Check out the commit
+        run: |
+          git init -q
+          git fetch -q --depth=1 ${{ github.server_url }}/${{ github.repository }} ${{ github.sha }}
+          git checkout -q FETCH_HEAD
+      # The runners have 3.13, and uv finds it on the PATH. They do not have 3.9
+      # or 3.10. uv installs those in 1 to 3 s, but setup-python takes 5 s on
+      # Ubuntu and 40 s on Windows.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
           python-version: ${{ matrix.python-version }}
+          enable-cache: false
       - name: Unit and repo tests
         # Exercise both ends of the supported Python range at full size.
         env:
           BLUE_PENCIL_STRESS: ${{ (inputs.full || (matrix.os != 'windows-latest' && matrix.python-version != '3.10')) && '1' || '0' }}
-        run: python scripts/test.py -v
+        run: uv run --no-project scripts/test.py -v
       - name: Reference rewrites pass their checks
-        run: python evals/check.py --all evals/examples
+        run: uv run --no-project evals/check.py --all evals/examples
       - name: Script runs as a CLI
-        run: python skills/blue-pencil/scripts/bluepencil.py scan README.md --fail-on artefacts
+        run: uv run --no-project skills/blue-pencil/scripts/bluepencil.py scan README.md --fail-on artefacts
 
   # The release tests read the workflows with a small YAML parser of their
   # own. This job checks that parser against PyYAML on every YAML file in the
