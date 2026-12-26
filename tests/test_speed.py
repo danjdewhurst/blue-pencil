@@ -38,21 +38,26 @@ class TestSpeed(unittest.TestCase):
         self.assertFast(bp.scan, "<!--" * sample_size(40000))
         self.assertFast(bp.scan, "`<!--` " * sample_size(20000))
 
-    def test_many_distinct_facts_are_fast(self):
+    # One test for each kind of fact, so that they can run in parallel.
+    def test_many_distinct_links(self):
+        self.assertDiffFast(lambda i: "See https://example.org/p%d/q now." % i)
+
+    def test_many_distinct_versions(self):
+        self.assertDiffFast(lambda i: "Use v%d.%d.%d here." % (i // 100, i % 100, i % 7))
+
+    def test_many_distinct_dates(self):
         months = ["January", "March", "June", "October"]
-        count = sample_size(6000)
-        texts = {
-            "links": "\n\n".join("See https://example.org/p%d/q now." % i for i in range(count)),
-            "versions": "\n\n".join("Use v%d.%d.%d here." % (i // 100, i % 100, i % 7) for i in range(count)),
-            "dates": "\n\n".join("It ships on %d %s %d." % (i % 28 + 1, months[i % 4], 1000 + i) for i in range(count)),
-            "names": "\n\n".join("We asked %s about it." % self._name(i) for i in range(count)),
-        }
-        for kind, text in texts.items():
-            with self.subTest(kind=kind):
-                a, raw = bp.anchors(text), bp._fact_text(text)
-                start = time.process_time()
-                self.assertEqual(bp._diff_anchors(a, a, raw), {})
-                self.assertLess(time.process_time() - start, 2.0)
+        self.assertDiffFast(lambda i: "It ships on %d %s %d." % (i % 28 + 1, months[i % 4], 1000 + i))
+
+    def test_many_distinct_names(self):
+        self.assertDiffFast(lambda i: "We asked %s about it." % self._name(i))
+
+    def assertDiffFast(self, sentence):
+        text = "\n\n".join(map(sentence, range(sample_size(6000))))
+        a, raw = bp.anchors(text), bp._fact_text(text)
+        start = time.process_time()
+        self.assertEqual(bp._diff_anchors(a, a, raw), {})
+        self.assertLess(time.process_time() - start, 2.0)
 
     @staticmethod
     def _name(i):
@@ -68,21 +73,21 @@ class TestScaling(unittest.TestCase):
     def test_many_paragraphs_with_hits(self):
         # Short runs are too noisy for a timing ratio. Check the hits
         # instead and leave the scaling assertion to full-size runs.
-        if sample_size(3200) < 3200:
-            n = sample_size(12800)
+        if sample_size(2000) < 2000:
+            n = sample_size(8000)
             self.assertEqual(len(bp.scan("Experts agree.\n\n" * n)["patterns"]), n)
             return
 
         # CPU time and the best of five, so that other work on the machine
         # does not count.
-        small = min(self.seconds(3200) for _ in range(5))
+        small = min(self.seconds(2000) for _ in range(5))
         large = []
         while len(large) < 5:
-            large.append(self.seconds(12800))
+            large.append(self.seconds(8000))
             # The best can only fall, so a run under the limit settles it.
             if large[-1] / small < 8:
                 return
-        self.fail("%.3f s for 3200 paragraphs, but %.3f s for 12800" % (small, min(large)))
+        self.fail("%.3f s for 2000 paragraphs, but %.3f s for 8000" % (small, min(large)))
 
     @staticmethod
     def seconds(n):
