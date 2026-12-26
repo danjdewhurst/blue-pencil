@@ -1061,7 +1061,8 @@ class TestRepoProse(unittest.TestCase):
         # Docs have to name the patterns they teach, so a span in double
         # quotes is a mention, not a use, and is left out.
         quoted = re.compile(r'"[^"\n]*"|\u201c[^\u201d\n]*\u201d')
-        for path in [ROOT / "README.md", ROOT / "CONTRIBUTING.md", SKILL / "SKILL.md", ROOT / "evals" / "README.md"]:
+        for path in [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "AGENTS.md",
+                     SKILL / "SKILL.md", ROOT / "evals" / "README.md"]:
             with self.subTest(path=path.name):
                 text = quoted.sub(lambda m: " " * len(m.group(0)), path.read_text(encoding="utf-8"))
                 res = bp.scan(text)

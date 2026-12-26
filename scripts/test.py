@@ -3,7 +3,6 @@
 import faulthandler
 import multiprocessing
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -65,10 +64,20 @@ def run(name):
     return skips, failures
 
 
+class FilteredTests(unittest.TestProgram):
+    def runTests(self):
+        # Older unittest versions print OK and exit 0 for an empty selection.
+        if not self.test.countTestCases():
+            print("No tests matched. Check the pattern or filter.", file=sys.stderr)
+            sys.exit(5)
+        super().runTests()
+
+
 def main():
     # Let unittest handle filters and its other options, in one process.
     if sys.argv[1:] not in ([], ["-v"], ["--verbose"]):
-        return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", *sys.argv[1:]], cwd=ROOT)
+        os.chdir(ROOT)
+        FilteredTests(module=None, argv=[sys.argv[0], "discover", "-s", "tests", *sys.argv[1:]])
 
     start = time.perf_counter()
     verbose = bool(sys.argv[1:])
