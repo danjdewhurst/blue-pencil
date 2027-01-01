@@ -809,6 +809,7 @@ class MaskingTests(unittest.TestCase):
         self.assertEqual(ids("1. ```sh\n  echo ok\n  ```\n  I hope this helps!"), {"A4"})
         self.assertEqual(ids("1. ```sh\n   echo ok\n  I hope this helps!"), {"A4"})
         self.assertEqual(ids("- a\n  - ~~~\n    Experts agree\n ```\n x\n ```\nI hope this helps!"), {"A4"})
+        self.assertEqual(ids("1. ~~~md\n  - ```hello```\n  ~~~\nI hope this helps!"), {"A4"})
         # A list marker inside a fence does not close it.
         self.assertEqual(ids("```\n- ```\nExperts agree.\n```"), set())
 

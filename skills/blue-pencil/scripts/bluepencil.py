@@ -786,6 +786,13 @@ def _closes_fence(line: str, fence: str) -> bool:
     return bool(m) and m.group(1).startswith(fence) and not line[m.end():].strip()
 
 
+def _opens_fence(line: str):
+    """The match for a line that opens a fence. A backtick fence cannot have a
+    backtick in its info string, so "```pip install foo```" is inline code."""
+    m = _FENCE_OPEN_RE.match(line)
+    return None if not m or (m.group(1)[0] == "`" and "`" in line[m.end():]) else m
+
+
 def _list_fence_indent(lines: list, i: int, m: re.Match) -> int:
     """The least indent of the code in a fence that opens on the list marker
     of line i. It is the column of the fence, as in CommonMark. Code indented
@@ -797,7 +804,7 @@ def _list_fence_indent(lines: list, i: int, m: re.Match) -> int:
         if _closes_fence(line, m.group(1)):
             return least
         # Stopping at the next such fence also keeps the scan linear.
-        other = _FENCE_OPEN_RE.match(line)
+        other = _opens_fence(line)
         if line.strip() and (_indent(line) < least or other and line[: other.start(1)].strip()):
             break
     return len(lines[i][: m.start(1)].expandtabs(4))
@@ -844,10 +851,8 @@ def prepare(text: str, keep_quotes: bool = False, *, mark_inline: bool = False) 
             else:
                 code_lines.append(line)
             continue
-        m = _FENCE_OPEN_RE.match(line)
-        # A backtick fence cannot have a backtick in its info string, so
-        # "```pip install foo```" on one line is inline code, not a fence.
-        if m and not (m.group(1)[0] == "`" and "`" in line[m.end():]):
+        m = _opens_fence(line)
+        if m:
             in_fence = m.group(1)
             fence_line = i + 1
             fence_indent = _list_fence_indent(lines, i, m) if line[: m.start(1)].strip() else 0
@@ -2859,9 +2864,10 @@ def _number_clauses(prose: str) -> list:
 
 def _quantity_contexts(number_clauses: list) -> tuple:
     """Index bounds by value and subject, and values by subject for swaps.
-    Each bound keeps the text to show for it."""
+    Each bound keeps the text to show for it. Swaps have two indexes: in the
+    first, a currency after the number is part of the value."""
     limits = collections.defaultdict(dict)
-    clauses = collections.defaultdict(dict)
+    amounts, clauses = collections.defaultdict(dict), collections.defaultdict(dict)
     for part in number_clauses:
         clause = part.rstrip(" .!?")
         plain = _norm_quotes(clause)  # the same length, and only for the keys
@@ -2878,26 +2884,32 @@ def _quantity_contexts(number_clauses: list) -> tuple:
             shown = clause[before].lower() + value.replace("|", " ") + clause[after].lower()
             limits[value].setdefault(subject, {})[op] = shown.strip()
             if len(numbers) == 1 and re.search(r"\w", plain[before] + plain[after]):
-                # A currency after the number moves with it: "20€", "30 pounds".
+                head = plain[:m.start()].lower()
+                clauses[head, subject[1]][value] = (clause, m.group())
                 symbol, end = _currency_after(clause, m.end(), m.group(2), m.group(4))
                 value = _number_key(m.group(1), symbol, m.group(3), m.group(4))[0]
-                key = (plain[:m.start()].lower(), plain[end:].lower())
-                clauses[key][value] = (clause, clause[m.start():end])
-    return limits, clauses
+                amounts[head, plain[end:].lower()][value] = (clause, clause[m.start():end])
+    return limits, amounts, clauses
 
 
 def _swaps(old: str, new: str) -> list:
     """(clause, new value) for values exchanged between otherwise unchanged clauses."""
-    original, edited = _view(old).quantities[1], _view(new).quantities[1]
-    changes = {}
-    for key, values in original.items():
-        other = edited.get(key)
-        if other and len(values) == len(other) == 1:
-            a, b = next(iter(values)), next(iter(other))
-            if a != b:
-                changes[key] = (a, b)
-    pairs = set(changes.values())
-    return [(original[key][a][0], edited[key][b][1]) for key, (a, b) in changes.items() if (b, a) in pairs]
+    out = {}
+    # "20€" and "30 pounds" swap as amounts. In "adults 20 euros and children
+    # 10", only the numbers can.
+    for original, edited in zip(_view(old).quantities[1:], _view(new).quantities[1:]):
+        changes = {}
+        for key, values in original.items():
+            other = edited.get(key)
+            if other and len(values) == len(other) == 1:
+                a, b = next(iter(values)), next(iter(other))
+                if a != b:
+                    changes[key] = (a, b)
+        pairs = set(changes.values())
+        for key, (a, b) in changes.items():
+            if (b, a) in pairs:
+                out.setdefault(original[key][a][0], edited[key][b][1])
+    return list(out.items())
 
 
 def _quantity_warnings(old: str, new: str) -> list:
@@ -3078,7 +3090,7 @@ def _subject_warnings(old: str, new: str) -> list:
         if entry and other and entry[0][0].isupper() and other[0][0].isupper() and entry[0].casefold() != other[0].casefold():
             # The sentence with its first amount left out, and the two subjects.
             m = _NUMBER_RE.search(key)
-            rest = (key[: m.start()], key[_currency_after(key, m.end(), m.group(2), m.group(4))[1]:]) if m else key
+            rest = (key[: m.start()], key[_currency_after(key, m.end(), m.group(2), m.group(4))[1]:].lstrip(", ")) if m else key
             changed.append((rest, entry[0].casefold(), other[0].casefold(), entry[1], other[1]))
     # A swap makes two such changes, one the reverse of the other.
     swapped = {clause for clause, _ in _swaps(old, new)}
