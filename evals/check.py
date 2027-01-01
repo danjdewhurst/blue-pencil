@@ -8,7 +8,8 @@
 A run directory may also hold <name>.note.md, the reply the model gave
 outside the deliverable (its change note), and <name>.claims.json, the
 judge's list of claims the source does not support. A non-empty list fails.
-A single check reads both from beside OUTPUT_FILE too.
+A single check reads both from beside OUTPUT_FILE too. With --all, a fixture
+whose run or judge failed in OUT_DIR/traces.json also fails.
 
 Exit status is 1 if any fixture fails, has no output, or is not a fixture name.
 """
@@ -609,6 +610,13 @@ def read_run(out_dir: Path, name: str) -> tuple:
     return note, claims
 
 
+def read_errors(out_dir: Path) -> tuple:
+    """The run errors and the judge errors by fixture, from the traces.json that run.py saved."""
+    path = out_dir / "traces.json"
+    traces = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    return tuple({t["fixture"]: t[key] for t in traces if t.get(key)} for key in ("error", "judge_error"))
+
+
 def run_all(out_dir: Path, names: list | None = None, require_claims: bool = False, run_errors: dict | None = None,
             results: dict | None = None, judge_errors: dict | None = None) -> int:
     """Check every fixture's output in out_dir. A missing output counts as a failure.
@@ -675,7 +683,11 @@ def main() -> int:
     if args.all and args.note:
         ap.error("--note works only for a single check; with --all, put <name>.note.md beside each output")
     if args.all:
-        return run_all(Path(args.all), args.paths or None)
+        try:
+            run_errors, judge_errors = read_errors(Path(args.all))
+        except (ValueError, TypeError, KeyError, AttributeError) as e:
+            ap.error("cannot read %s: %r" % (Path(args.all) / "traces.json", e))
+        return run_all(Path(args.all), args.paths or None, run_errors=run_errors, judge_errors=judge_errors)
     if len(args.paths) != 2:
         ap.error("give FIXTURE_DIR OUTPUT_FILE, or --all OUT_DIR")
     fixture, output = Path(args.paths[0]), Path(args.paths[1])

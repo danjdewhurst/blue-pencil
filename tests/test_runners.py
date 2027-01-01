@@ -2,8 +2,9 @@ import contextlib
 import io
 import json
 import os
-import sys
+import socket
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,11 +17,10 @@ import run
 
 class TestCodex(unittest.TestCase):
     def attempt(self, enabled, events, status=0):
-        def execute(cmd, cwd, **kwargs):
+        def execute(cmd, cwd, *rest):
             self.assertEqual(cmd[:2], ["codex", "exec"])
             self.assertIn("workspace-write", cmd)
             self.assertIn("--ignore-user-config", cmd)
-            self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
             self.assertEqual(cmd[-4:-1], ["--model", "model", "--"])
             self.assertEqual(cmd[cmd.index("--disable") + 1], "plugins")
             for flag in ("--strict-config", "--ephemeral", "--json",
@@ -35,7 +35,7 @@ class TestCodex(unittest.TestCase):
             (cwd / "output.md").write_text("edit", encoding="utf-8")
             return subprocess.CompletedProcess(cmd, status, "\n".join(map(json.dumps, events)), "")
 
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(run.subprocess, "run", execute):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(run, "run_cli", execute):
             trace = run.run_one(run.FIXTURES / "ui-proofread", Path(tmp), "model", enabled, 1, "codex")
             note = (Path(tmp) / "ui-proofread.note.md").read_text(encoding="utf-8")
             return trace, note
@@ -82,6 +82,66 @@ class TestCodex(unittest.TestCase):
         for events, status in [([], 0), ([{"type": "turn.failed"}], 0), ([{"type": "turn.completed"}], 1)]:
             trace, _ = self.attempt(False, events, status)
             self.assertIn("error", trace)
+
+
+class TestRunCli(unittest.TestCase):
+    """run_cli with real processes."""
+
+    # A tool that holds a socket open, so that the test sees when it dies.
+    TOOL = "import socket, sys, time; s = socket.create_connection(('127.0.0.1', int(sys.argv[1]))); time.sleep(60)"
+    # Claude Code gives each tool its own session. The CLI ends first if nothing kills it.
+    CLI = ("import os, subprocess, sys, time; "
+           "subprocess.Popen([sys.executable, '-c', *sys.argv[1:]], start_new_session=os.name == 'posix', "
+           "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(30)")
+
+    def setUp(self):
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(self.server.close)
+        self.server.settimeout(10)
+        self.cmd = [sys.executable, "-c", self.CLI, self.TOOL, str(self.server.getsockname()[1])]
+
+    def assertDies(self, tool):
+        with tool:
+            tool.settimeout(10)
+            try:
+                self.assertEqual(tool.recv(1), b"")
+            except ConnectionError:
+                pass  # Windows resets the connection of a killed process
+
+    def test_input_and_output(self):
+        echo = "import sys; d = sys.stdin.buffer.read(); sys.stdout.buffer.write(d + b'\\xff'); sys.stderr.write('e'); sys.exit(3)"
+        # The long prompt does not fit in a pipe.
+        for prompt in (None, "caf\u00e9" * 50000):
+            with self.subTest(prompt=prompt and prompt[:4]):
+                proc = run.run_cli([sys.executable, "-c", echo], None, 60, prompt)
+                self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (3, (prompt or "") + "\ufffd", "e"))
+
+    def test_timeout_kills_the_tools(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(run, "codex_command", return_value=self.cmd):
+            trace = run.run_one(run.FIXTURES / "ui-proofread", Path(tmp), "model", False, 3, "codex")
+        self.assertEqual(trace, {"fixture": "ui-proofread", "error": "timed out after 3s"})
+        self.assertDies(self.server.accept()[0])
+
+    def test_failed_taskkill_still_kills_the_cli(self):
+        proc = mock.Mock(pid=1)
+        for error in (OSError("missing"), subprocess.TimeoutExpired("taskkill", 10)):
+            with mock.patch.object(run.os, "name", "nt"), mock.patch.object(run.subprocess, "run", side_effect=error):
+                run.kill_tree(proc)
+        self.assertEqual(proc.kill.call_count, 2)
+
+    def test_ctrl_c_kills_the_tools(self):
+        tools = []
+
+        def call(job):
+            if job == "ctrl-c":
+                tools.append(self.server.accept()[0])
+                raise KeyboardInterrupt
+            return run.run_cli(self.cmd, None, 60)
+
+        with self.assertRaises(KeyboardInterrupt):
+            run.run_pool(2, call, ["ctrl-c", "cli"])
+        self.assertDies(tools[0])
+        self.assertFalse(run.STOP.is_set())
 
 
 class TestArguments(unittest.TestCase):

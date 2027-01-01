@@ -18,7 +18,7 @@ TIMEOUT = 120  # seconds for one test
 ALONE = "test_speed.TestScaling."
 # Start the long tests first, so that none is left to run by itself at the
 # end. This sets only the order: tests in new modules follow.
-LONG_FIRST = ("test_speed.", "test_fixture_facts.", "test_calibrate.")
+LONG_FIRST = ("test_speed.", "test_fixture_facts.", "test_calibrate.", "test_runners.TestRunCli.")
 
 
 def flatten(suite):

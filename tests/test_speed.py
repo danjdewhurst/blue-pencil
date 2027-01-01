@@ -54,7 +54,7 @@ class TestSpeed(unittest.TestCase):
 
     def assertDiffFast(self, sentence):
         text = "\n\n".join(map(sentence, range(sample_size(6000))))
-        a, raw = bp.anchors(text), bp._fact_text(text)
+        a, raw = bp.anchors(text), bp._fact_prep(text).raw
         start = time.process_time()
         self.assertEqual(bp._diff_anchors(a, a, raw), {})
         self.assertLess(time.process_time() - start, 2.0)

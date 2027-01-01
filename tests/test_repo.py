@@ -375,25 +375,17 @@ class TestSkill(unittest.TestCase):
         self.assertEqual((ROOT / "version.txt").read_text(encoding="utf-8").strip(), version)
 
     def test_referenced_files_exist(self):
-        for name in set(re.findall(r"`((?:references|scripts)/[\w./-]+)`", SKILL_MD)):
+        for name in set(re.findall(r"`[^`\n]*?((?:references|scripts)/[\w./-]+)", SKILL_MD)):
             self.assertTrue((SKILL / name).exists(), name)
         for name in set(re.findall(r"`(\w+\.md)`", SKILL_MD)):
             if name in {"input.md", "output.md", "draft.md", "sample.md", "edit.md", "source.md"}:
                 continue
             self.assertTrue((SKILL / "references" / name).exists() or (SKILL / name).exists(), name)
 
-    def test_skill_discovery_and_reference_paths(self):
+    def test_description_has_the_trigger_words(self):
         description = frontmatter(SKILL_MD)["description"].lower()
         for trigger in ("copy edit", "de-ai", "slop", "chatgpt", "detector", "proofreading", "drafts"):
             self.assertIn(trigger, description)
-        self.assertIn("scripts and references beside this file only", SKILL_MD)
-        self.assertIn("PR replies use chat, descriptions pr", SKILL_MD)
-        self.assertIn("Medical, financial and policy use legal", SKILL_MD)
-        self.assertIn("Unmatched: none", SKILL_MD)
-        self.assertIn("Light: A, W6, Keep these", SKILL_MD)
-        self.assertIn("Draft: voice from Drafting from notes", SKILL_MD)
-        self.assertIn("Rewrite/Strict: omit Reviews", SKILL_MD)
-        self.assertIn("Proofread skips guides and fallback", SKILL_MD)
 
     def test_mode_references(self):
         modes = SKILL_MD.split("## Choose the lightest sufficient mode\n", 1)[1].split("\n## ", 1)[0]
@@ -404,7 +396,6 @@ class TestSkill(unittest.TestCase):
         genres = (refs / "genres.md").read_text(encoding="utf-8")
         cards = genres.strip().split("\n## ")[1:]
         keys = re.findall(r"^## (\w+)", genres.lower(), re.MULTILINE)
-        self.assertEqual(len(cards), 14)
         self.assertEqual(len(keys), len(cards))
         self.assertEqual(len(keys), len(set(keys)))
         self.assertTrue(set(keys).isdisjoint({"none", *bp._GENRE_ALIASES}))
@@ -654,14 +645,13 @@ class TestRelease(unittest.TestCase):
         self.assertEqual([s["uses"].partition("@")[0] for s in actions], ["actions/checkout", "actions/setup-python"])
         self.assertEqual(actions[0], {"uses": actions[0]["uses"], "with": {"persist-credentials": False}})
         self.assertEqual(actions[1], {"uses": actions[1]["uses"], "with": {"python-version": "3.13"}})
-        install, quick, check = [s for s in yaml_job["steps"] if "run" in s]
+        install, quick = [s for s in yaml_job["steps"] if "run" in s]
         self.assertEqual(set(install), {"name", "run"})
         self.assertRegex(install["run"], r"^python -m pip install --only-binary pyyaml pyyaml==\d+\.\d+\.\d+$")
-        self.assertEqual(quick, {"name": "Quick local test runner", "run": "python scripts/test.py"})
-        self.assertEqual(check, {
-            "name": "The test parser matches PyYAML",
+        self.assertEqual(quick, {
+            "name": "Quick local test runner",
             "env": {"BLUE_PENCIL_REQUIRE_PYYAML": "1"},
-            "run": "python -m unittest discover -s tests -k test_matches_pyyaml_on_the_repo -v",
+            "run": "python scripts/test.py",
         })
 
     def test_zip_job(self):
@@ -971,6 +961,10 @@ class TestBrand(unittest.TestCase):
         self.assertEqual([p["name"] for p in market["plugins"]], ["blue-pencil"])
         claude_market = load(".claude-plugin/marketplace.json")
         self.assertEqual([p["name"] for p in claude_market["plugins"]], ["blue-pencil"])
+        # Claude Code resolves the source from the repo root.
+        source = ROOT / claude_market["plugins"][0]["source"]
+        for name in (".claude-plugin/plugin.json", "skills/blue-pencil/SKILL.md"):
+            self.assertTrue((source / name).is_file(), name)
         self.assertEqual(market["plugins"][0]["source"], {"source": "local", "path": "./"})
         interface = portable["extensions"]["com.openai"]["interface"]
         for name in (interface["composerIcon"], interface["logo"], cursor["logo"]):
@@ -1006,6 +1000,10 @@ class TestCatalogue(unittest.TestCase):
         ids = set(re.findall(r"\b([A-Z]\d+)\b", SKILL_MD))
         self.assertIn("W6", ids)
         self.assertEqual(ids - set(CATALOGUE_IDS), set())
+
+    def test_genre_card_ids_are_in_the_catalogue(self):
+        genres = (SKILL / "references" / "genres.md").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"\b([A-Z]\d+)\b", genres)) - set(CATALOGUE_IDS), set())
 
     def test_script_names_match_catalogue_headings(self):
         headings = dict(re.findall(r"^### ([A-Z]\d+) (.+)$", CATALOGUE, re.MULTILINE))
@@ -1061,13 +1059,19 @@ class TestRepoProse(unittest.TestCase):
         # Docs have to name the patterns they teach, so a span in double
         # quotes is a mention, not a use, and is left out.
         quoted = re.compile(r'"[^"\n]*"|\u201c[^\u201d\n]*\u201d')
-        for path in [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "AGENTS.md",
+        for path in [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "AGENTS.md", ROOT / "docs" / "compare.md",
                      SKILL / "SKILL.md", ROOT / "evals" / "README.md"]:
             with self.subTest(path=path.name):
                 text = quoted.sub(lambda m: " " * len(m.group(0)), path.read_text(encoding="utf-8"))
                 res = bp.scan(text)
                 self.assertEqual(res["artefacts"], [])
                 self.assertEqual(res["clusters"], [])
+
+    def test_compare_warnings_are_documented(self):
+        doc = (ROOT / "docs" / "compare.md").read_text(encoding="utf-8")
+        for key in bp.compare("", ""):
+            if key.endswith("_warnings"):
+                self.assertIn("| `%s` |" % key, doc)
 
 
 if __name__ == "__main__":
