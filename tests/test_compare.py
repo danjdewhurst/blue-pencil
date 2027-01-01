@@ -1403,13 +1403,13 @@ class QuantityTests(unittest.TestCase):
         self.assertIn("possible swap: The Team plan costs $20 -> $50", bp.render_compare(result))
         self.assertEqual(bp.compare("Team costs 20€. Pro costs 30 pounds.", "Team costs 30 pounds. Pro costs 20€.")["quantity_warnings"],
                          ["possible swap: Team costs 20€ -> 30 pounds", "possible swap: Pro costs 30 pounds -> 20€"])
-        for old, new in (("Team costs 20€. Pro costs 30 pounds.", "Team costs 30 pounds. Pro costs 20€."),
-                         ("Sam paid $20, and left. Tom paid 30 pounds, and left.", "Sam paid 30 pounds, and left. Tom paid $20, and left.")):
-            self.assertEqual(len(bp.compare(old, new)["quantity_warnings"]), 2)
-            self.assertFalse(bp.compare(old, new)["subject_warnings"])
+        for a, b in (("Team costs 20€. Pro costs 30 pounds.", "Team costs 30 pounds. Pro costs 20€."),
+                     ("Sam paid $20, and left. Tom paid 30 pounds, and left.", "Sam paid 30 pounds, and left. Tom paid $20, and left.")):
+            self.assertEqual(len(bp.compare(a, b)["quantity_warnings"]), 2)
+            self.assertFalse(bp.compare(a, b)["subject_warnings"])
         # The currency may be named once for both.
-        old, new = "We charge adults 20 euros and children 10.", "We charge adults 10 euros and children 20."
-        for a, b in ((old, new), (new, old)):
+        a, b = "We charge adults 20 euros and children 10.", "We charge adults 10 euros and children 20."
+        for a, b in ((a, b), (b, a)):
             self.assertEqual(len(bp.compare(a, b)["quantity_warnings"]), 2)
         self.assertEqual(bp.compare("We pay up to 20€ per hour.", "We pay at least 20 per hour.")["quantity_warnings"],
                          ["limit on 20: <= -> >="])
