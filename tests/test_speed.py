@@ -59,6 +59,15 @@ class TestSpeed(unittest.TestCase):
         self.assertEqual(bp._diff_anchors(a, a, raw), {})
         self.assertLess(time.process_time() - start, 2.0)
 
+    def test_many_fences_on_list_lines(self):
+        # Each one looks ahead for its closing fence.
+        n = sample_size(16000)
+        closed, nested = "- ~~~\n  ~~~\n" * n, "\n".join(" " * (i % 400) + "- ```y" for i in range(n // 4))
+        for text in (closed, nested):
+            start = time.process_time()
+            bp.prepare(text)
+            self.assertLess(time.process_time() - start, 2.0)
+
     @staticmethod
     def _name(i):
         """A distinct two-word name for each i: "Baca Dedo"."""

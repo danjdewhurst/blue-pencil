@@ -792,10 +792,13 @@ def _list_fence_indent(lines: list, i: int, m: re.Match) -> int:
     less, but more than the marker, is also read if the fence closes later in
     the list item, because many writers indent by two."""
     least = _indent(lines[i]) + 1
-    for line in lines[i + 1 :]:
+    for j in range(i + 1, len(lines)):
+        line = lines[j]
         if _closes_fence(line, m.group(1)):
             return least
-        if line.strip() and _indent(line) < least:
+        # Stopping at the next such fence also keeps the scan linear.
+        other = _FENCE_OPEN_RE.match(line)
+        if line.strip() and (_indent(line) < least or other and line[: other.start(1)].strip()):
             break
     return len(lines[i][: m.start(1)].expandtabs(4))
 
@@ -1843,27 +1846,42 @@ def _scaled(value: decimal.Decimal, unit: str) -> decimal.Decimal:
 _UNDERSCORES_RE = re.compile(r"(?<!\w)_{1,3}(?=[^\s_])|(?<=[^\s_])_{1,3}(?!\w)")
 
 
-# Inline code, the end of a paragraph, or underscores that may mark emphasis.
-_CODE_OR_UNDERSCORES_RE = re.compile(r"`[^`\n]+`|\n[ \t]*\n|" + _UNDERSCORES_RE.pattern)
+_CODE_OR_UNDERSCORES_RE = re.compile(r"(`[^`\n]+`)|" + _UNDERSCORES_RE.pattern)
 
 
 def _mask_underscores(text: str) -> str:
-    """text with spaces for each pair of emphasis underscores, but not those in
-    inline code. An underscore counts as part of a word, so the patterns for
-    facts do not see "_20_". One with no partner, as in "_id", is part of a name."""
+    """text with spaces for emphasis underscores, but not those in inline
+    code. An underscore counts as part of a word, so the patterns for facts
+    do not see "_20_"."""
+    return _CODE_OR_UNDERSCORES_RE.sub(lambda m: m.group(1) or " " * len(m.group(0)), text) if "_" in text else text
+
+
+_EMPHASIS_RE = re.compile(r"`[^`\n]+`|\n[ \t]*\n|" + _UNDERSCORES_RE.pattern)
+
+
+def _mask_emphasis(text: str) -> str:
+    """_mask_underscores, but an underscore with no partner in its paragraph
+    stays: "_make_" keeps the code `make`, and "_id" does not keep `id`."""
     if "_" not in text:
         return text
-    spans, opened = [], {}
-    for m in _CODE_OR_UNDERSCORES_RE.finditer(text):
-        mark, (start, end) = m.group(0), m.span()
-        if mark[0] == "\n":
-            opened = {}
-        elif mark[0] == "_":
-            # Between punctuation marks, as in "_Done!_.", it can open or close.
-            if mark in opened and not text[start - 1].isspace():
-                spans += [opened.pop(mark), (start, end)]
-            elif end < len(text) and not text[end].isspace():
-                opened[mark] = (start, end)
+    spans, opened = [], []
+    for m in _EMPHASIS_RE.finditer(text):
+        start, end = m.span()
+        if text[start] == "\n":
+            opened = []
+        elif text[start] == "_":
+            # Between two punctuation marks, as in "_Done!_.", a run can open
+            # or close. One run can close several: "_see __this___".
+            if not text[max(0, start - 1)].isspace():
+                while opened and start < end:
+                    left, right = opened.pop()
+                    size = min(right - left, end - start)
+                    spans += [(right - size, right), (start, start + size)]
+                    start += size
+                    if left < right - size:
+                        opened.append((left, right - size))
+            if start < end < len(text) and not text[end].isspace():
+                opened.append((start, end))
     out, done = [], 0
     for start, end in sorted(spans):
         out += [text[done:start], " " * (end - start)]
@@ -2742,11 +2760,11 @@ def _diff_anchors(a: dict, b: dict, b_raw: str) -> dict:
     if gone:
         out["names"] = sorted(gone)
     # A quote or code may move into the prose, in emphasis or not.
-    texts = {b_raw, b_plain}
-    flat = {_flat(text) for text in texts} if a["quotes"] else ()
+    flat = {_flat(text) for text in (b_raw, b_plain)} if a["quotes"] else ()
     gone = [x for x in a["quotes"] if not any(_contains(text, x) for text in flat)]
     if gone:
         out["quotes"] = gone
+    texts = {b_raw, _mask_emphasis(b_raw)} if a["code"] else ()
     gone = [x for x in a["code"] if not any(_contains(text, x) for text in texts)]
     if gone:
         out["code"] = gone
@@ -2849,19 +2867,21 @@ def _quantity_contexts(number_clauses: list) -> tuple:
         plain = _norm_quotes(clause)  # the same length, and only for the keys
         numbers = list(_NUMBER_RE.finditer(clause))
         for i, m in enumerate(numbers):
-            symbol, end = _currency_after(clause, m.end(), m.group(2), m.group(4))
-            value = _number_key(m.group(1), symbol, m.group(3), m.group(4))[0]
+            value = _number_key(*m.groups())[0]
             bound = _BOUND_RE.search(clause, max(0, m.start() - _BOUND_WINDOW), m.start())
             op = _BOUNDS[_low(bound[1])] if bound else "unspecified"
             # Neighbouring numbers delimit the context so we never
             # copy an entire long clause once per number.
             before = slice(numbers[i - 1].end() if i else 0, bound.start() if bound else m.start())
-            after = slice(end, numbers[i + 1].start() if i + 1 < len(numbers) else len(clause))
+            after = slice(m.end(), numbers[i + 1].start() if i + 1 < len(numbers) else len(clause))
             subject = (plain[before].lower(), plain[after].lower())
             shown = clause[before].lower() + value.replace("|", " ") + clause[after].lower()
             limits[value].setdefault(subject, {})[op] = shown.strip()
             if len(numbers) == 1 and re.search(r"\w", plain[before] + plain[after]):
-                key = (plain[:m.start()].lower(), subject[1])
+                # A currency after the number moves with it: "20€", "30 pounds".
+                symbol, end = _currency_after(clause, m.end(), m.group(2), m.group(4))
+                value = _number_key(m.group(1), symbol, m.group(3), m.group(4))[0]
+                key = (plain[:m.start()].lower(), plain[end:].lower())
                 clauses[key][value] = (clause, clause[m.start():end])
     return limits, clauses
 
@@ -3056,8 +3076,10 @@ def _subject_warnings(old: str, new: str) -> list:
     for key, entry in _view(old).subjects.items():
         other = after.get(key)
         if entry and other and entry[0][0].isupper() and other[0][0].isupper() and entry[0].casefold() != other[0].casefold():
-            # The sentence with its first number left out, and the two subjects.
-            changed.append((_NUMBER_RE.sub("#", key, count=1), entry[0].casefold(), other[0].casefold(), entry[1], other[1]))
+            # The sentence with its first amount left out, and the two subjects.
+            m = _NUMBER_RE.search(key)
+            rest = (key[: m.start()], key[_currency_after(key, m.end(), m.group(2), m.group(4))[1]:]) if m else key
+            changed.append((rest, entry[0].casefold(), other[0].casefold(), entry[1], other[1]))
     # A swap makes two such changes, one the reverse of the other.
     swapped = {clause for clause, _ in _swaps(old, new)}
     pairs = {change[:3] for change in changed}

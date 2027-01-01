@@ -663,7 +663,11 @@ class TestCompare(unittest.TestCase):
         # An underscore with no partner in its paragraph is part of a name.
         for name in ("_id", "id_"):
             self.assertEqual(bp.compare("Use `id` here.", "Use %s here." % name)["missing"], {"code": ["id"]})
-        self.assertEqual(bp._mask_underscores("_Hi!_, (_a_) _b\n\nc_ and `_d_`"), " Hi! , ( a ) _b\n\nc_ and `_d_`")
+        self.assertEqual(bp._mask_emphasis("_Hi!_, (_a_) _b\n\nc_ and `_d_`"), " Hi! , ( a ) _b\n\nc_ and `_d_`")
+        self.assertEqual(bp._mask_emphasis("_see __this___ _id __x_"), " see   this    _id _ x ")
+        # A number is a fact with or without a partner.
+        for text in ("Limit: _20 calls to `get()`_.", "Pay _20 with __tax___ now.", "Pay _20 now."):
+            self.assertChange(text, text.replace("20", "30"), "numbers", ["20"], ["30"])
         text = "Edit my_file_20.py, __init__ and `_a 20_`, or see https://x.org/_a_/_20_."
         self.assertSame(text, text)
         self.assertEqual(bp._mask_underscores("snake_case my_file_20.py"), "snake_case my_file_20.py")
@@ -1399,6 +1403,9 @@ class QuantityTests(unittest.TestCase):
         self.assertIn("possible swap: The Team plan costs $20 -> $50", bp.render_compare(result))
         self.assertEqual(bp.compare("Team costs 20€. Pro costs 30 pounds.", "Team costs 30 pounds. Pro costs 20€.")["quantity_warnings"],
                          ["possible swap: Team costs 20€ -> 30 pounds", "possible swap: Pro costs 30 pounds -> 20€"])
+        self.assertFalse(bp.compare("Team costs 20€. Pro costs 30 pounds.", "Team costs 30 pounds. Pro costs 20€.")["subject_warnings"])
+        self.assertEqual(bp.compare("We pay up to 20€ per hour.", "We pay at least 20 per hour.")["quantity_warnings"],
+                         ["limit on 20: <= -> >="])
         reordered = "The Pro plan costs $50. The Team plan costs $20."
         self.assertFalse(bp.compare(old, reordered)["quantity_warnings"])
 
