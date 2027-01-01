@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/danjdewhurst/blue-pencil/compare/v0.7.0...v0.7.1) (2027-01-01)
+
+
+### Fixes
+
+* catch missed fact changes in compare and skipped text in scan ([#41](https://github.com/danjdewhurst/blue-pencil/issues/41)) ([083b428](https://github.com/danjdewhurst/blue-pencil/commit/083b42846f848870d191df6062162c2763f8bdd8))
+* tell agents to act on every compare warning ([#42](https://github.com/danjdewhurst/blue-pencil/issues/42)) ([7ba8029](https://github.com/danjdewhurst/blue-pencil/commit/7ba8029ec9ab21c5334516e18052f902a35c42ac))
+
 ## [0.7.0](https://github.com/danjdewhurst/blue-pencil/compare/v0.6.0...v0.7.0) (2026-12-26)
 
 
