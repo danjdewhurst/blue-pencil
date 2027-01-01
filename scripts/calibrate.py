@@ -41,14 +41,22 @@ MAX_JOBS = 8
 
 def fetch(book_id: int, cache: Path) -> str:
     path = cache / ("pg%d.txt" % book_id)
-    if not path.exists():
-        cache.mkdir(parents=True, exist_ok=True)
+    cached = path.exists()
+    if cached:
+        data = path.read_bytes()
+    else:
         req = urllib.request.Request(URL.format(id=book_id), headers={"User-Agent": "blue-pencil-calibrate"})
         with urllib.request.urlopen(req, timeout=60) as resp:
-            path.write_bytes(resp.read())
+            data = resp.read()
+    # An error page or a partial download would skew the thresholds unseen.
+    if not 0 <= data.find(b"*** START") < data.find(b"*** END"):
+        sys.exit("%s is not a whole Gutenberg book: no *** START and *** END markers.%s" % (
+            path if cached else req.full_url, " Delete it to download it again." if cached else ""))
+    if not cached:
+        cache.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     text = path.read_text(encoding="utf-8", errors="replace")
-    start, end = text.find("*** START"), text.find("*** END")
-    return text[text.find("\n", start) + 1 : end] if start != -1 and end != -1 else text
+    return text[text.find("\n", text.find("*** START")) + 1 : text.find("*** END")]
 
 
 def chunks(text: str):

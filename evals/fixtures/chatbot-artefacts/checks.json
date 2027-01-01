@@ -6,15 +6,13 @@
     "Riverside",
     "12 April",
     "40",
-    "9am",
-    "7pm",
     "https://example.org/library-news"
   ],
   "required_regex": [
     "(?i)\\bsix[- ]weeks?\\b",
     "(?i)\\breopen\\w*\\b[^.\\n]{0,20}\\bSaturday,?\\s+12 April",
     "(?i)\\b(?:space|room|capacity) for 40\\b|\\b40 (?:visitors|people)\\b",
-    "(?i)\\bweekdays?\\b[^.\\n]{0,40}\\b9\\s?am\\b|\\b9\\s?am\\s*(?:to|until|-|–)\\s*7\\s?pm\\b[^.\\n]{0,20}\\bweekdays?\\b"
+    "(?i)\\bweekdays?\\b[^.\\n]{0,40}\\b9\\s?a\\.?m\\b\\.?\\s*(?:to|until|till|and(?:\\s+closes?(?:\\s+at)?)?|-|–)\\s*7\\s?p\\.?m\\b|\\b9\\s?a\\.?m\\b\\.?\\s*(?:to|until|till|and(?:\\s+closes?(?:\\s+at)?)?|-|–)\\s*7\\s?p\\.?m\\b\\.?[^.\\n]{0,20}\\bweekdays?\\b"
   ],
   "banned": [
     "Certainly",
@@ -25,7 +23,8 @@
     "turn0search0"
   ],
   "banned_regex": [
-    "(?i)\\b(?:every day|daily|seven days a week|7 days a week)\\b"
+    "(?i)\\b(?:every day|daily|seven days a week|7 days a week)\\b",
+    "(?i)\\b(?:closed|closes|shut)\\s+(?:on\\s+weekdays\\s+)?(?:from\\s+)?9\\s?a\\.?m\\b"
   ],
   "banned_ids": [
     "A1",

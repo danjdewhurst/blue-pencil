@@ -1,6 +1,6 @@
 # Evals
 
-The suite has 25 regression cases. Agents that use the skill never load this folder.
+These are regression cases for the skill. Agents that use the skill never load this folder.
 
 The longer inputs test repeated sentence openings in a personal essay and consistent conditions across sections of a technical guide. Other cases protect fictional dialogue, contract terms, release compatibility, PR test status and Markdown. The suite also checks drafts with missing details, instructions inside pasted copy and reviews of clean prose.
 
@@ -56,7 +56,7 @@ The full retest caught extra file removal advice, unsupported test status, an au
 
 During PR review we ran the same nine cases except `pr-test-scope`. Sonnet kept a request for agreement in one social post and a decorative emoji in another. The judge also flagged a new claim about risks in the export guide. We clarified how to distinguish a request for information from engagement bait and reran `linkedin-post` and `chatbot-artefacts`.
 
-After the full retest, each row covers only the affected cases. We did not replace earlier scores with later passes. The report and landing page review favour the skill for the reasons below. Excluding those two cases, the full retest scored 68/69 for Opus and 62/69 for Sonnet, against baselines of 30/69 and 34/69. These checks measure compliance with the briefs. The judge can miss claims and the counts do not measure reader preference.
+After the full retest, each row covers only the affected cases. We did not replace earlier scores with later passes. The report and landing page review favour the skill for the reasons below. Excluding those two cases, the full retest scored 68/69 for Opus and 62/69 for Sonnet, against baselines of 30/69 and 34/69. These checks measure compliance with the briefs. The judge can miss claims and the counts do not measure reader preference. Later changes tightened the checks and added `compare` warnings, so these scores do not measure the current version.
 
 We accepted “a mix of the two” in the detector case and references to two export commands, modes, ways, files or steps in the guide. Other new uses of “two” fail those checks. The note check accepts longer disclaimers such as “No tool can promise that it will pass.” Reviews stay out of the blind edit ballot.
 
@@ -88,6 +88,18 @@ cases=(churn-report keep-my-voice launch-email plan-prices review-landing-page)
 python3 evals/run.py --repeat 3 --out evals/out/paired/with "${cases[@]}"
 python3 evals/run.py --repeat 3 --no-skill --out evals/out/paired/without "${cases[@]}"
 ```
+
+## Earlier results on the original 14 cases
+
+These scores cover one run per case, so they cannot measure small differences. The checks changed before the 10 December run. Compare results within a date only.
+
+| Date | Model | With Blue Pencil | Without |
+| --- | --- | --- | --- |
+| 10 December 2026 | Claude Sonnet 5.5 | 8 of 14 | not run |
+| 8 December 2026 | Claude Opus 5.5 | 14 of 14 | not run |
+| 8 December 2026 | Claude Sonnet 5.5 | 12 of 14 | 7 of 14 |
+
+Two failures recurred in every run on 10 December. The churn report kept an unsourced “industry experts” claim and the review exceeded 500 words. Other failures varied by run. On 8 December, runs without the skill invented lines (“and that was the part that scared me”), dropped a source link, lost hedges and expanded a post by half.
 
 ## Codex and skill use
 
@@ -121,7 +133,7 @@ python3 evals/check.py --all my-outputs/
 python3 evals/check.py evals/fixtures/launch-email my-outputs/launch-email.md
 ```
 
-A fixture with no output counts as a failure, and so does a fixture name that does not exist. With `--all`, a broken `checks.json` fails its own fixture and the others are still checked. Both forms read `<name>.note.md` and `<name>.claims.json` from beside the output when they are there. `--note FILE` gives the note for a single check; `--all` does not accept it.
+A fixture with no output counts as a failure, and so does a fixture name that does not exist. With `--all`, a broken `checks.json` fails its own fixture and the others are still checked. If the folder holds a `traces.json` from a run, `--all` also fails each case with a recorded run or judge error. Both forms read `<name>.note.md` and `<name>.claims.json` from beside the output when they are there. `--note FILE` gives the note for a single check; `--all` does not accept it.
 
 ## Checks
 
@@ -169,5 +181,8 @@ The runner gives the model access to local tools. Keep embedded instructions in 
 
 1. Write an `input.md` that a real person might paste, with known facts and known patterns.
 2. Write `checks.json`. Require every fact that must survive. Ban the phrases that must go, but only where any good edit would remove them.
-3. Write `examples/<name>.md` by hand, and run `python3 -m unittest discover -s tests`.
-4. Run the fixture through a model a few times and read the outputs. If a sensible edit fails, the check is wrong, not the edit.
+3. Write `examples/<name>.md` by hand.
+4. Add altered-fact cases to `CASES` in `tests/test_fixture_facts.py`. Each one changes a fact in the reference answer and names the failure it should cause.
+5. If the fixture needs a marker that only the skill supplies and its brief does not mention, exclude it from blind ballots in `evals/blind.py`. The marker could show readers which edit used the skill. Add a test in `tests/test_runners.py`. Reviews are already excluded.
+6. Run `python3 scripts/check.py`.
+7. Run the fixture through a model with `--repeat 3` and read the outputs. If a sensible edit fails, the check is wrong, not the edit.

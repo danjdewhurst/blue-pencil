@@ -1,13 +1,15 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 import _paths  # noqa: F401
-from _support import run_cli
+from _support import run_cli, sample_size
 import bluepencil as bp
 
 SCRIPT = _paths.SKILL / "scripts" / "bluepencil.py"
@@ -17,6 +19,10 @@ SOURCE = (
     "Changes sync in under 5 seconds. Open Settings and click New calendar. "
     "Data refreshes every seven days."
 )
+
+
+def negations(old, new):
+    return bp.compare(old, new)["negation_warnings"]
 
 
 class TestCompare(unittest.TestCase):
@@ -646,6 +652,103 @@ class TestCompare(unittest.TestCase):
         self.assertChange('She said "...and then we left" quietly.', "She said nothing quietly.", "quotes",
                           ["...and then we left"], None)
 
+    def test_underscore_emphasis_hides_no_facts(self):
+        old = "Ask __Sarah Jones__ for _20_ seats by _4 March_, on _v3.1_."
+        res = bp.compare(old, "Ask __Tom Hill__ for _30_ seats by _5 March_, on _v3.2_.")
+        for side, want in (("missing", ["20", "4 March", "Sarah Jones", "v3.1"]), ("added", ["30", "5 March", "Tom Hill", "v3.2"])):
+            self.assertEqual(sorted(x for found in res[side].values() for x in found), want)
+        self.assertSame(old, old.replace("_", ""))
+        self.assertSame(old.replace("_", ""), old)
+        self.assertSame("Ask Sarah Jones.", "Ask _Sarah_ Jones.")
+        # An underscore with no partner in its paragraph is part of a name.
+        for name in ("_id", "id_"):
+            self.assertEqual(bp.compare("Use `id` here.", "Use %s here." % name)["missing"], {"code": ["id"]})
+        self.assertEqual(bp._mask_emphasis("_Hi!_, (_a_) _b\n\nc_ and `_d_`"), " Hi! , ( a ) _b\n\nc_ and `_d_`")
+        self.assertEqual(bp._mask_emphasis("_see __this___ _id __x_"), " see   this    _id _ x ")
+        # A number is a fact with or without a partner.
+        for text in ("Limit: _20 calls to `get()`_.", "Pay _20 with __tax___ now.", "Pay _20 now."):
+            self.assertChange(text, text.replace("20", "30"), "numbers", ["20"], ["30"])
+        text = "Edit my_file_20.py, __init__ and `_a 20_`, or see https://x.org/_a_/_20_."
+        self.assertSame(text, text)
+        self.assertEqual(bp._mask_underscores("snake_case my_file_20.py"), "snake_case my_file_20.py")
+        self.assertChange('He said "use _this_ one" now.', 'He said "use _that_ one" now.', "quotes",
+                          ["use _this_ one"], ["use _that_ one"])
+
+    def test_letters_that_only_match_when_case_is_ignored(self):
+        for old, new in [("ſeven users", "7 users"), ("SİX users", "6 users"), ("fıve ſix times", "5 6 times"),
+                         ("We have 5 mıllion users.", "We have 5 million users."), ("It takes 5 mſ.", "It takes 5 ms."),
+                         ("It ships on ſunday.", "It ships on Sunday."), ("At leaſt 20 users", "At least 20 users")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+                self.assertFalse(bp.compare(old, new)["quantity_warnings"])
+        self.assertEqual(bp.compare("At leaſt 20 users", "At most 20 users")["quantity_warnings"], ["limit on 20: >= -> <="])
+        self.assertChange("ſeven users", "8 users", "numbers", ["ſeven"], ["8"])
+        self.assertIn("added", bp.compare("It ships soon.", "It ships on 4 ſeptember."))
+
+    def test_long_quotes(self):
+        body = "the build is green and " * 20
+        for a, b in (("%sdone", "%slate"), ("%s\nand then\nwe wait, done", "%s\nand then\nwe wait, late")):
+            old, new = ('She said "' + x % body + '" today.' for x in (a, b))
+            res = bp.compare(old, new)
+            self.assertEqual([len(res[side].get("quotes", ())) for side in ("missing", "added")], [1, 1])
+            self.assertSame(old, old.replace("\n", " "))
+
+    def test_unpaired_quote_mark_does_not_run_into_the_next_quote(self):
+        for filler in ("", "slow " * 50, "slow\n" * 50):
+            old = 'The "old plan is %sover. The "new" one starts.' % filler
+            self.assertSame(old, old.replace("over", "gone"))
+            self.assertChange(old, old.replace("new", "next"), "quotes", ["new"], ["next"])
+
+    def test_code_and_quotes_match_whole_words(self):
+        for old, new, kind, gone in [("Run `ls` now.", "It is false.", "code", "ls"),
+                                     ("Run `make` now.", "We run cmake_all.", "code", "make"),
+                                     ('He said "ship it" now.', "He said worship items.", "quotes", "ship it")]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, kind, [gone], None)
+        self.assertEqual(bp.compare("Use `80` here.", "Use 8080 here.")["missing"], {"code": ["80"]})
+        self.assertChange("Use `id` here.", "Use `_id` here.", "code", ["id"], ["_id"])
+        self.assertChange("Run `test` now.", "Run `tests` now.", "code", ["test"], ["tests"])
+        for old, new in [("Run `ls` now.", "First false, then ls."), ("Run `make` now.", "Run _make_ now."),
+                         ("Use `--all`.", "Use tool--all."), ("Merge the `PR`s.", "Merge the PRs."),
+                         ("使用`git`命令", "使用git命令"), ('He said "ship it!" now.', "He said ship it!")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+
+    def test_currency_symbol_after_the_number(self):
+        for old, new, gone, came in [("It costs 20€.", "It costs 20£.", "20€", "20£"),
+                                     ("It costs 5 €.", "It costs 5 £.", "5 €", "5 £"),
+                                     ("We raised 5 million €.", "We raised $5m.", "5 million €", "$5m"),
+                                     ("Send 5 $10 vouchers.", "Send 6 $10 vouchers.", "5", "6"),
+                                     ("Net changes: 20€ -30£.", "Net changes: 20€ 30£.", "-30£", "30£"),
+                                     ("Net changes: 20€ −30€.", "Net changes: 20€ 30€.", "−30€", "30€")]:
+            with self.subTest(old=old):
+                self.assertChange(old, new, "numbers", [gone], [came])
+        for old, new in [("It costs 20€.", "It costs €20."), ("It costs 5 €.", "It costs five euros."),
+                         ("It costs 20€-30€.", "It costs €20-€30."), ("Send 5 $10 vouchers.", "Send five $10 vouchers.")]:
+            with self.subTest(old=old):
+                self.assertSame(old, new)
+
+    def test_year_first_slashed_date(self):
+        self.assertChange("It ships on 2025/03/04.", "It ships on 2025/04/03.", "dates", ["2025/03/04"], ["2025/04/03"])
+        self.assertSame("It ships on 2025/03/04.", "It ships on 4 March 2025.")
+
+    def test_curly_marks_change_nothing(self):
+        def curl(text):
+            parts = re.split(r"(```.*?```|`[^`\n]*`)", text, flags=re.DOTALL)
+            for i in range(0, len(parts), 2):
+                for pattern, mark in ((r"(?<!\w)'(?=\w)", "‘"), ("'", "’"), (r'"(?=\w)', "“"), ('"', "”")):
+                    parts[i] = re.sub(pattern, mark, parts[i])
+            return "".join(parts)
+
+        sources = sorted((_paths.ROOT / "evals" / "fixtures").glob("*/input.md"))
+        self.assertTrue(sources)
+        for path in sources:
+            text = path.read_text(encoding="utf-8")
+            for old, new in ((text, curl(text)), (curl(text), text)):
+                with self.subTest(path=path.parent.name):
+                    res = bp.compare(old, new)
+                    self.assertFalse({k: v for k, v in res.items() if k.endswith("_warnings") and v})
+
     def test_voice_drift(self):
         casual = (
             "I think we're probably fine to ship on Friday. I'll check the logs again tonight, "
@@ -661,13 +764,34 @@ class TestCompare(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
-    def test_quantity_warnings_json(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            edited = Path(tmp) / "edit.md"
-            edited.write_text("Team $50 and Pro $20.", encoding="utf-8")
-            result = run_cli("compare", "-", edited, "--json", stdin=b"Team $20 and Pro $50.")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(len(json.loads(result.stdout)["quantity_warnings"]), 2)
+    def test_every_warning_family_is_advisory_and_rendered(self):
+        cases = {
+            "quantity": ("Team $20 and Pro $50.", "Team $50 and Pro $20.",
+                         ["possible swap: Team $20 -> $50", "possible swap: Pro $50 -> $20"]),
+            "negation": ("We will not renew.", "We will renew."),
+            "obligation": ("You must pay.", "You should pay."),
+            "deadline": ("Submit before 15 March.", "Submit after 15 March."),
+            "condition": ("You qualify if you pay.", "You qualify unless you pay."),
+            "certainty": ("It may fail.", "It will fail."),
+            "subject": ("Sarah approved the plan.", "Tom approved the plan."),
+        }
+        families = {key[:-len("_warnings")] for key in bp.compare("", "") if key.endswith("_warnings")}
+        self.assertEqual(families, set(cases))
+        for kind, (old, new, *want) in cases.items():
+            want = want[0] if want else [{"before": old[:-1], "after": new[:-1]}]
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "source.md"
+                path.write_text(old, encoding="utf-8")
+                edit = new.encode("utf-8")
+                for fact in ("missing", "added"):
+                    res = run_cli("compare", path, "-", "--json", "--fail-on", fact, stdin=edit)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                found = {key: value for key, value in json.loads(res.stdout).items() if key.endswith("_warnings") and value}
+                self.assertEqual(found, {kind + "_warnings": want})
+                text = run_cli("compare", path, "-", stdin=edit).stdout.decode("utf-8")
+                self.assertIn("Check these quantities" if kind == "quantity" else "Check these %s changes" % kind, text)
+                for warning in want:
+                    self.assertIn("  " + (warning if kind == "quantity" else "{before} -> {after}".format(**warning)), text)
 
     def test_unreadable_file_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -738,14 +862,14 @@ class NegationTests(unittest.TestCase):
         ):
             with self.subTest(negative=negative):
                 for old, new in ((negative, positive), (positive, negative)):
-                    self.assertEqual(bp._negation_warnings(old + ".", new + "."),
+                    self.assertEqual(negations(old + ".", new + "."),
                                      [{"before": old, "after": new}])
 
     def test_quoted_contraction_does_not_hide_another_negation(self):
         for word in ("‘can’t’", "‘cannot’", '"won\'t"'):
             old = "We did not use the word " + word
             new = "We did use the word " + word
-            self.assertEqual(bp._negation_warnings(old, new), [{"before": old, "after": new}])
+            self.assertEqual(negations(old, new), [{"before": old, "after": new}])
 
     def test_contractions_keep_negation_exclusions(self):
         for old, new in (
@@ -758,7 +882,7 @@ class NegationTests(unittest.TestCase):
             ("We ain't ready.", "We are ready."),
         ):
             with self.subTest(old=old):
-                self.assertFalse(bp._negation_warnings(old, new))
+                self.assertFalse(negations(old, new))
 
     def test_added_and_removed_not(self):
         old = "We do not store logs. Exports are enabled."
@@ -773,7 +897,7 @@ class NegationTests(unittest.TestCase):
         self.assertFalse(result["missing"] or result["added"])
 
     def test_clause_and_line_break(self):
-        self.assertEqual(bp._negation_warnings("We ship; you must\nnot pay.", "We wait; you must pay."),
+        self.assertEqual(negations("We ship; you must\nnot pay.", "We wait; you must pay."),
                          [{"before": "you must not pay", "after": "you must pay"}])
 
     def test_ambiguous_and_unrelated_changes(self):
@@ -782,34 +906,28 @@ class NegationTests(unittest.TestCase):
         for other in (positive, negative + " " + negative, negative + " " + positive,
                       "We do not only store logs.", "We do not store files.",
                       "We do store not logs.", "We do not not store logs."):
-            self.assertFalse(bp._negation_warnings(other, positive), other)
-            self.assertFalse(bp._negation_warnings(positive, other), other)
+            self.assertFalse(negations(other, positive), other)
+            self.assertFalse(negations(positive, other), other)
         for word in ("only", "just", "merely", "even"):
-            self.assertFalse(bp._negation_warnings("We do not %s store logs." % word,
+            self.assertFalse(negations("We do not %s store logs." % word,
                                                    "We do %s store logs." % word))
-        self.assertFalse(bp._negation_warnings((negative + " ") * 3, positive))
-        self.assertFalse(bp._negation_warnings("Logs are not kept if users have not opted in.",
+        self.assertFalse(negations((negative + " ") * 3, positive))
+        self.assertFalse(negations("Logs are not kept if users have not opted in.",
                                                "Logs are kept if users have opted in."))
         for template in ("```\n%s\n```", "`%s`", "<!-- %s -->"):
-            self.assertFalse(bp._negation_warnings(template % negative, template % positive))
+            self.assertFalse(negations(template % negative, template % positive))
 
-    def test_advisory_json(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "source.md"
-            path.write_text("We will not renew.", encoding="utf-8")
-            res = run_cli("compare", str(path), "-", "--json", "--fail-on", "missing",
-                          stdin=b"We will renew.")
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(json.loads(res.stdout)["negation_warnings"],
-                             [{"before": "We will not renew", "after": "We will renew"}])
-            text = run_cli("compare", str(path), "-", stdin=b"We will renew.")
-            self.assertIn(b"Check these negation changes against the source:", text.stdout)
-            self.assertIn(b"We will not renew -> We will renew", text.stdout)
+    def test_many_underscores_that_never_close(self):
+        # Each took several seconds before the patterns had a limit.
+        for text in ("_a before " * sample_size(5000), "Sam a" + "_" * sample_size(40000) + "b c d"):
+            start = time.process_time()
+            bp.compare(text, text + "x")
+            self.assertLess(time.process_time() - start, 3.0)
 
     def test_clause_boundaries(self):
         for separator in (" and ", ", but ", " while ", ", ", " | "):
             with self.subTest(separator=separator):
-                self.assertTrue(bp._negation_warnings("We wait" + separator + "we cannot ship.",
+                self.assertTrue(negations("We wait" + separator + "we cannot ship.",
                                                       "We can ship."))
 
     def test_plain_affirmative(self):
@@ -841,8 +959,33 @@ class NegationTests(unittest.TestCase):
             ("Users do not pay.", "Users pay."),
         ):
             with self.subTest(old=old, new=new):
-                self.assertFalse(bp._negation_warnings(old, new))
-                self.assertFalse(bp._negation_warnings(new, old))
+                self.assertFalse(negations(old, new))
+                self.assertFalse(negations(new, old))
+
+    def test_short_verbs(self):
+        for negative, positive in (
+            ("We're not ready", "We're ready"), ("We’re not ready", "We are ready"), ("We are not ready", "We're ready"),
+            ("They've not paid", "They've paid"), ("They'll not pay", "They will pay"), ("I'm not sure", "I am sure"),
+            ("It's not ready", "It is ready"), ("It's not been tested", "It has been tested"),
+            ("Sam's not ready", "Sam's ready"), ("He'd not pay", "He'd pay"), ("Let's not wait", "Let's wait"),
+        ):
+            for old, new in ((negative, positive), (positive, negative)):
+                with self.subTest(old=old, new=new):
+                    self.assertEqual(negations(old + ".", new + "."), [{"before": old, "after": new}])
+        for old, new in (("We're ready.", "We are ready."), ("It's ready.", "It is ready."),
+                         ("We're not ready. We're ready.", "We are ready."), ("Sam's not ready.", "Sam's plan is ready.")):
+            self.assertFalse(negations(old, new))
+            self.assertFalse(negations(new, old))
+        for word in ("just", "only", "merely", "even"):
+            self.assertFalse(negations("We're not %s fast." % word, "We're %s fast." % word))
+
+    def test_imperative_after_a_box_or_bracket(self):
+        for old, new in (("- [ ] Do not restart it", "- [ ] Restart it"), ("(Do not restart it.)", "(Restart it.)"),
+                         ("- [x] (Don't restart it)", "- [x] (Restart it)")):
+            self.assertEqual(len(negations(old, new)), 1, old)
+            self.assertEqual(len(negations(new, old)), 1, old)
+            self.assertFalse(negations(old, old.replace("Don't", "Do not")))
+        self.assertFalse(negations("- [ ] Do not just share", "- [ ] Just share"))
 
     def test_imperative_negation(self):
         for negative, positive in (
@@ -854,7 +997,7 @@ class NegationTests(unittest.TestCase):
         ):
             for old, new in ((negative, positive), (positive, negative)):
                 with self.subTest(old=old, new=new):
-                    self.assertEqual(bp._negation_warnings(old + ".", new + "."),
+                    self.assertEqual(negations(old + ".", new + "."),
                                      [{"before": old, "after": new}])
 
     def test_imperative_exclusions(self):
@@ -868,26 +1011,26 @@ class NegationTests(unittest.TestCase):
             ("Do check whether we cannot share.", "Check whether we can share."),
         ):
             with self.subTest(old=old, new=new):
-                self.assertFalse(bp._negation_warnings(old, new))
-                self.assertFalse(bp._negation_warnings(new, old))
+                self.assertFalse(negations(old, new))
+                self.assertFalse(negations(new, old))
 
     def test_markdown_and_case(self):
         for marker in ("*", "**", "_", "__"):
             old = "> We do %snot%s\n> store logs." % (marker, marker)
-            self.assertTrue(bp._negation_warnings(old, "we do **store** logs."))
-        self.assertFalse(bp._negation_warnings("We do ~~not~~ ship.", "We do ship."))
-        self.assertFalse(bp._negation_warnings("You must not call `free()` twice.",
+            self.assertTrue(negations(old, "we do **store** logs."))
+        self.assertFalse(negations("We do ~~not~~ ship.", "We do ship."))
+        self.assertFalse(negations("You must not call `free()` twice.",
                                                "You must call `init()` twice."))
 
     def test_prose_after_masked_content(self):
         for prefix in ("See https://example.org. ", "See https://example.org, ", "<!-- note --> "):
             with self.subTest(prefix=prefix):
-                self.assertTrue(bp._negation_warnings(prefix + "We do not store logs.",
+                self.assertTrue(negations(prefix + "We do not store logs.",
                                                       prefix + "We do store logs."))
 
     def test_hidden_character_cleanup(self):
-        self.assertTrue(bp._negation_warnings("We do not store\u200b logs.", "We do store logs."))
-        self.assertEqual(bp._compare_line("👩‍💻"), "👩‍💻")
+        self.assertTrue(negations("We do not store\u200b logs.", "We do store logs."))
+        self.assertEqual(bp._printable("👩‍💻"), "👩‍💻")
 
     def test_compare_escapes_terminal_controls(self):
         for char in ("\x1b", "\x9b", "\u202e"):
@@ -925,20 +1068,6 @@ class ObligationTests(unittest.TestCase):
                     result = bp.compare(old, new)
                     self.assertTrue(result["negation_warnings"])
                     self.assertFalse(result["obligation_warnings"])
-
-    def test_advisory_cli(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "source.md"
-            path.write_text("You must pay.", encoding="utf-8")
-            res = run_cli("compare", str(path), "-", "--json", "--fail-on", "missing",
-                          stdin=b"You should pay.")
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(json.loads(res.stdout)["obligation_warnings"],
-                             [{"before": "You must pay", "after": "You should pay"}])
-            text = run_cli("compare", str(path), "-", "--fail-on", "added", stdin=b"You should pay.")
-            self.assertEqual(text.returncode, 0, text.stderr)
-            self.assertIn(b"Check these obligation changes against the source:", text.stdout)
-            self.assertIn(b"You must pay -> You should pay", text.stdout)
 
     def test_skip_ambiguous_or_unmatched_duties(self):
         for old, new in [("You must pay. You should pay.", "You should pay."),
@@ -1019,17 +1148,6 @@ class DeadlineTests(unittest.TestCase):
         ]:
             with self.subTest(old=old, new=new):
                 self.assertFalse(bp.compare(old, new)["deadline_warnings"])
-
-    def test_advisory_cli(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "source.md"
-            path.write_text("Submit before 15 March.", encoding="utf-8")
-            for mode in ("missing", "added"):
-                res = run_cli("compare", str(path), "-", "--json", "--fail-on", mode,
-                              stdin=b"Submit after 15 March.")
-                self.assertEqual(res.returncode, 0, res.stderr)
-                self.assertEqual(json.loads(res.stdout)["deadline_warnings"],
-                                 [{"before": "Submit before 15 March", "after": "Submit after 15 March"}])
 
 
 class ConditionTests(unittest.TestCase):
@@ -1116,17 +1234,6 @@ class ConditionTests(unittest.TestCase):
         self.assertNotIn(tag, report)
         self.assertIn(r"If you pay\U000e0061 -> Unless you pay", report)
 
-    def test_advisory_cli(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "source.md"
-            path.write_text("You qualify if you pay.", encoding="utf-8")
-            for mode in ("missing", "added"):
-                res = run_cli("compare", str(path), "-", "--json", "--fail-on", mode,
-                              stdin=b"You qualify unless you pay.")
-                self.assertEqual(res.returncode, 0, res.stderr)
-                self.assertEqual(json.loads(res.stdout)["condition_warnings"],
-                                 [{"before": "You qualify if you pay", "after": "You qualify unless you pay"}])
-
 
 class CertaintyTests(unittest.TestCase):
     def test_changes(self):
@@ -1171,6 +1278,15 @@ class CertaintyTests(unittest.TestCase):
                     self.assertEqual(bp.compare(old, new)["certainty_warnings"],
                                      [{"before": "may cause data loss", "after": certain + " data loss"}])
 
+    def test_clause_reported_as_a_deadline_is_not_reported_again(self):
+        result = bp.compare("You may pay after Monday, and you pay before Monday",
+                            "You pay after Monday, and you may pay before Monday")
+        self.assertEqual(result["deadline_warnings"], [
+            {"before": "You may pay after Monday", "after": "you may pay before Monday"},
+            {"before": "you pay before Monday", "after": "You pay after Monday"},
+        ])
+        self.assertFalse(result["certainty_warnings"])
+
     def test_skip_ambiguous_or_unrelated_changes(self):
         for old, new in [
             ("When might exports fail?", "When will exports fail?"),
@@ -1207,18 +1323,6 @@ class CertaintyTests(unittest.TestCase):
                 self.assertFalse(bp.compare(old, new)["certainty_warnings"])
                 self.assertFalse(bp.compare(new, old)["certainty_warnings"])
 
-    def test_advisory_cli(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "source.md"
-            path.write_text("It may fail.", encoding="utf-8")
-            for kind in ("missing", "added"):
-                res = run_cli("compare", str(path), "-", "--json", "--fail-on", kind, stdin=b"It will fail.")
-                self.assertEqual(res.returncode, 0, res.stderr)
-                self.assertEqual(json.loads(res.stdout)["certainty_warnings"],
-                                 [{"before": "It may fail", "after": "It will fail"}])
-            text = run_cli("compare", str(path), "-", stdin=b"It will fail.")
-            self.assertIn(b"Check these certainty changes against the source:", text.stdout)
-
 
 class SubjectTests(unittest.TestCase):
     def test_changed_first_word(self):
@@ -1246,22 +1350,69 @@ class SubjectTests(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertEqual(bp.compare(old, new)["subject_warnings"], [])
 
-    def test_advisory_cli(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            edited = Path(tmp) / "edit.md"
-            edited.write_text("Tom approved the plan.", encoding="utf-8")
-            result = run_cli("compare", "-", edited, "--json", "--fail-on", "missing", stdin=b"Sarah approved the plan.")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(json.loads(result.stdout)["subject_warnings"]), 1)
+
+    def test_curly_apostrophe(self):
+        for old, new in [("Users' plans renew.", "Users’ plans renew."), ("O'Neil approved it.", "O’Neil approved it."),
+                         ("'Sarah approved it.'", "‘Sarah approved it.’")]:
+            self.assertEqual(bp.compare(old, new)["subject_warnings"], [])
+        self.assertEqual(bp.compare("Sarah's plan doesn't renew.", "Tom’s plan doesn’t renew.")["subject_warnings"],
+                         [{"before": "Sarah's plan doesn't renew", "after": "Tom’s plan doesn’t renew"}])
+
+    def test_swapped_values_are_not_changed_subjects(self):
+        result = bp.compare("Sarah approved it. Team costs $20. _Pro_ costs $50, and it works.",
+                            "Tom approved it. Team costs $50. _Pro_ costs $20, and it works.")
+        self.assertEqual(len(result["quantity_warnings"]), 2)
+        self.assertEqual(result["subject_warnings"], [{"before": "Sarah approved it", "after": "Tom approved it"}])
+        result = bp.compare("Team costs $20. Pro costs $50. Team costs $200 a year.",
+                            "Team costs $50. Pro costs $20. Basic costs $200 a year.")
+        self.assertEqual(result["subject_warnings"],
+                         [{"before": "Team costs $200 a year", "after": "Basic costs $200 a year"}])
+        # A sentence that only shares a clause with the swap is still checked.
+        for name in ("Mia", "Tom"):
+            old = "Sarah paid $20, and got a key. Tom paid $50, and got a key. Sarah paid $20, and got a pass."
+            new = "Sarah paid $50, and got a key. Tom paid $20, and got a key. %s paid $20, and got a pass." % name
+            want = ["Sarah paid $20, and got a pass", name + " paid $20, and got a pass"]
+            self.assertEqual(bp.compare(old, new)["subject_warnings"], [dict(zip(("before", "after"), want))])
+            self.assertEqual(bp.compare(new, old)["subject_warnings"], [dict(zip(("before", "after"), want[::-1]))])
 
 
 class QuantityTests(unittest.TestCase):
+    def test_curly_apostrophe(self):
+        for old, new, want in [
+            ("It doesn't cover 30 days.", "It doesn’t cover 30 users.", ["counted noun: 30 days -> 30 users"]),
+            ("Team can't cost $20. Pro can't cost $50.", "Team can’t cost $50. Pro can’t cost $20.",
+             ["possible swap: Team can't cost $20 -> $50", "possible swap: Pro can't cost $50 -> $20"]),
+            ("It’s up to 20 users. We have 20 staff.", "It's at least 20 users. We have 20 staff.",
+             ["limit on it’s 20 users: <= -> >="]),
+            ("Send 5 users' files.", "Send 5 users’ files.", []),
+        ]:
+            with self.subTest(old=old):
+                self.assertEqual(bp.compare(old, new)["quantity_warnings"], want)
+
+    def test_counted_noun_in_a_table_row(self):
+        old = "| Plan | Size |\n| --- | --- |\n| Team | 5 users |\n| Pro | 9 users |"
+        self.assertEqual(bp.compare(old, old.replace("9 users", "9 teams"))["quantity_warnings"],
+                         ["counted noun: 9 users -> 9 teams"])
+        self.assertFalse(bp.compare(old, old)["quantity_warnings"])
+
     def test_swapped_prices(self):
         old = "The Team plan costs $20. The Pro plan costs $50."
         new = "The Team plan costs $50. The Pro plan costs $20."
         result = bp.compare(old, new)
         self.assertEqual(len(result["quantity_warnings"]), 2)
         self.assertIn("possible swap: The Team plan costs $20 -> $50", bp.render_compare(result))
+        self.assertEqual(bp.compare("Team costs 20€. Pro costs 30 pounds.", "Team costs 30 pounds. Pro costs 20€.")["quantity_warnings"],
+                         ["possible swap: Team costs 20€ -> 30 pounds", "possible swap: Pro costs 30 pounds -> 20€"])
+        for a, b in (("Team costs 20€. Pro costs 30 pounds.", "Team costs 30 pounds. Pro costs 20€."),
+                     ("Sam paid $20, and left. Tom paid 30 pounds, and left.", "Sam paid 30 pounds, and left. Tom paid $20, and left.")):
+            self.assertEqual(len(bp.compare(a, b)["quantity_warnings"]), 2)
+            self.assertFalse(bp.compare(a, b)["subject_warnings"])
+        # The currency may be named once for both.
+        a, b = "We charge adults 20 euros and children 10.", "We charge adults 10 euros and children 20."
+        for a, b in ((a, b), (b, a)):
+            self.assertEqual(len(bp.compare(a, b)["quantity_warnings"]), 2)
+        self.assertEqual(bp.compare("We pay up to 20€ per hour.", "We pay at least 20 per hour.")["quantity_warnings"],
+                         ["limit on 20: <= -> >="])
         reordered = "The Pro plan costs $50. The Team plan costs $20."
         self.assertFalse(bp.compare(old, reordered)["quantity_warnings"])
 

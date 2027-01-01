@@ -31,15 +31,21 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "evals" / "fixtures"
 sys.path.insert(0, str(ROOT / "evals"))
 import check  # noqa: E402
+
+# Set on Ctrl-C. It tells the worker threads to stop their CLIs.
+STOP = threading.Event()
 
 TOOLS = "Read Write Edit Glob Grep Skill Bash(python3:*)"
 
@@ -67,6 +73,57 @@ Do not count: content that was removed; inflated or promotional wording restated
 Think briefly if you need to, then end your reply with a JSON array of short strings, one per invented or changed claim, quoting the output. End with [] if there are none."""
 
 
+def kill_tree(proc):
+    """Kill a CLI and the processes below it. A tool that left the tree can
+    survive: one whose parent has ended, or any tool if taskkill fails."""
+    if os.name != "posix":
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        proc.kill()  # in case taskkill failed: the caller waits for the CLI to end
+        return
+    # Claude Code starts each tool in its own session, so the CLI's process
+    # group does not hold them all. Find the rest by their parents.
+    try:
+        rows = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        rows = ""
+    pairs = [tuple(map(int, row.split())) for row in rows.splitlines()]
+    tree = [proc.pid]
+    for parent in tree:
+        tree += [pid for pid, ppid in pairs if ppid == parent]
+    for pid in tree:
+        for kill in (os.killpg, os.kill):
+            try:
+                kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # it has ended, or it does not lead a group
+
+
+def run_cli(cmd, cwd, timeout, prompt=None):
+    """subprocess.run, but a timeout or Ctrl-C also stops the tools the CLI started."""
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(
+        cmd, cwd=cwd, stdin=subprocess.DEVNULL if prompt is None else subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+        start_new_session=os.name == "posix",
+    ) as proc:
+        while True:
+            try:
+                # Wake each second. The CLI has its own session, so Ctrl-C does not reach it.
+                stdout, stderr = proc.communicate(prompt, timeout=min(1, max(0, deadline - time.monotonic())))
+                return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+            except subprocess.TimeoutExpired:
+                prompt = None  # communicate keeps the input from the first call
+                if STOP.is_set():
+                    kill_tree(proc)
+                    raise KeyboardInterrupt from None
+                if time.monotonic() >= deadline:
+                    kill_tree(proc)
+                    raise
+
+
 def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> tuple:
     """Ask a model for claims in the output that the source does not support.
 
@@ -88,10 +145,8 @@ def judge(fixture: Path, out_dir: Path, model: str, timeout: int) -> tuple:
             # The prompt holds the model's output, which can be longer than
             # one command-line argument may be, so it goes on stdin.
             try:
-                proc = subprocess.run(
-                    ["claude", "-p", "--setting-sources", "", "--model", model, "--tools", ""],
-                    input=prompt, cwd=tmp, capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", timeout=timeout,
+                proc = run_cli(
+                    ["claude", "-p", "--setting-sources", "", "--model", model, "--tools", ""], tmp, timeout, prompt,
                 )
             except subprocess.TimeoutExpired:
                 error = "timed out after %ds" % timeout
@@ -227,9 +282,7 @@ def run_one(fixture: Path, out_dir: Path, model: str, use_skill: bool, timeout: 
             if use_skill:
                 cmd += ["--plugin-dir", str(ROOT), "--add-dir", str(ROOT / "skills")]
         try:
-            proc = subprocess.run(
-                cmd, cwd=work, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-            )
+            proc = run_cli(cmd, work, timeout)
         except subprocess.TimeoutExpired:
             return {"fixture": fixture.name, "error": "timed out after %ds" % timeout}
         except OSError as e:
@@ -337,28 +390,47 @@ def attempt(func, failed):
     return call
 
 
+def run_pool(jobs, func, fixtures):
+    """func for each fixture in parallel. Ctrl-C stops the CLIs that are running."""
+    with cf.ThreadPoolExecutor(max_workers=jobs) as pool:
+        try:
+            return list(pool.map(func, fixtures))
+        except KeyboardInterrupt:
+            STOP.set()
+            pool.shutdown()
+            STOP.clear()
+            raise
+
+
 def run_batch(args, fixtures, out_dir, results):
     out_dir.mkdir(parents=True, exist_ok=True)
-    # Old traces must not sit beside new outputs if this batch is stopped.
-    (out_dir / "traces.json").unlink(missing_ok=True)
+    # Keep the traces of fixtures that this batch does not run, and mark the
+    # others as stopped until it ends, so that check.py --all cannot pass the
+    # output of a run that failed.
+    path, names = out_dir / "traces.json", {f.name for f in fixtures}
+    about = {"agent": args.agent, "model": args.model, "skill_enabled": not args.no_skill}
+    try:
+        kept = [t for t in json.loads(path.read_text(encoding="utf-8")) if t["fixture"] not in names]
+    except (OSError, ValueError, TypeError, KeyError):
+        kept = []
+    stopped = [{"fixture": name, "error": "the batch was stopped", **about} for name in sorted(names)]
+    path.write_text(json.dumps(kept + stopped, indent=2), encoding="utf-8")
 
     print("Model %s, skill %s, %d fixtures -> %s\n" % (args.model, "off" if args.no_skill else "on", len(fixtures), out_dir))
-    with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        traces = list(pool.map(attempt(
-            lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout, args.agent),
-            lambda f, error: {"fixture": f.name, "error": error}), fixtures))
+    traces = run_pool(args.jobs, attempt(
+        lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout, args.agent),
+        lambda f, error: {"fixture": f.name, "error": error}), fixtures)
     for trace in traces:
-        trace.update(agent=args.agent, model=args.model, skill_enabled=not args.no_skill)
+        trace.update(about)
     if not args.no_judge:
-        with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            verdicts = list(pool.map(attempt(
-                lambda f: judge(f, out_dir, args.judge_model, args.timeout), lambda f, error: (None, error)), fixtures))
+        verdicts = run_pool(args.jobs, attempt(
+            lambda f: judge(f, out_dir, args.judge_model, args.timeout), lambda f, error: (None, error)), fixtures)
         for t, (claims, error) in zip(traces, verdicts):
             if claims is not None:
                 t["judge_claims"] = len(claims)
             if error:
                 t["judge_error"] = error
-    (out_dir / "traces.json").write_text(json.dumps(traces, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(kept + traces, indent=2), encoding="utf-8")
     observed = sum(bool(t.get("skill_used")) for t in traces)
     print("Observed skill use: %d/%d attempts" % (observed, len(traces)))
     for t in traces:

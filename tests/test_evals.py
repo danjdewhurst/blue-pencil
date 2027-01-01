@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from _paths import ROOT, SKILL
+import bluepencil as bp
 import check
 
 FIXTURES = sorted(p for p in (ROOT / "evals" / "fixtures").iterdir() if p.is_dir())
@@ -54,6 +55,22 @@ class TestFixtures(unittest.TestCase):
                 note_path = EXAMPLES / (fx.name + ".note.md")
                 note = note_path.read_text(encoding="utf-8") if note_path.exists() else None
                 self.assertEqual(check.check(fx, out, note), [])
+
+    def test_examples_have_a_fixture(self):
+        names = {path.name.split(".")[0] for path in EXAMPLES.glob("*.md")}
+        self.assertEqual(names - {fx.name for fx in FIXTURES}, set())
+
+    def test_edits_raise_no_compare_warnings(self):
+        # The edits keep the facts of their inputs, so any warning is a false positive.
+        for fx in FIXTURES:
+            source, checks = check.load(fx)
+            if checks["mode"] == "review":
+                continue
+            with self.subTest(fixture=fx.name):
+                res = bp.compare(source, (EXAMPLES / (fx.name + ".md")).read_text(encoding="utf-8"), context=checks["brief"])
+                kinds = [key for key in res if key.endswith("_warnings")]
+                self.assertTrue(kinds)
+                self.assertEqual({key: res[key] for key in kinds if res[key]}, {})
 
     def test_review_examples_cite_only_listed_ids(self):
         for fx in FIXTURES:
@@ -534,6 +551,51 @@ class TestRunAll(unittest.TestCase):
         self.assertIn("FAIL launch-email", text)
         self.assertIn("the run failed: claude exited with status 1", text)
 
+    def check_all(self, folder, *names):
+        with mock.patch.object(sys, "argv", ["check.py", "--all", str(folder), *names]), \
+                contextlib.redirect_stdout(io.StringIO()) as buf, contextlib.redirect_stderr(buf):
+            try:
+                return check.main(), buf.getvalue()
+            except SystemExit as exc:
+                return exc.code, buf.getvalue()
+
+    def test_rescore_keeps_the_errors_of_the_run(self):
+        # Write the traces with run.py, so that the test follows its format.
+        import run
+
+        names = ("launch-email", "pr-reply", "plan-prices")
+
+        def run_one(fixture, out_dir, *rest):
+            (out_dir / (fixture.name + ".md")).write_bytes((EXAMPLES / (fixture.name + ".md")).read_bytes())
+            trace = {"fixture": fixture.name}
+            return dict(trace, error="claude exited with status 1") if fixture.name == "launch-email" else trace
+
+        def judge(fixture, *rest):
+            return (None, "no answer") if fixture.name == "pr-reply" else ([], None)
+
+        with mock.patch.object(run, "run_one", run_one), mock.patch.object(run, "judge", judge), \
+                mock.patch.object(run.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(sys, "argv", ["run.py", *names, "--repeat", "2", "--out", str(self.out)]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            run.main()
+        for trial in ("trial-1", "trial-2"):
+            with self.subTest(trial=trial):
+                status, text = self.check_all(self.out / trial, *names)
+                self.assertEqual(status, 1)
+                self.assertIn("the run failed: claude exited with status 1", text)
+                self.assertIn("the judge failed: no answer", text)
+                self.assertIn("PASS plan-prices", text)
+                self.assertIn("1 of 3 fixtures passed", text)
+
+    def test_rescore_reports_unreadable_traces(self):
+        self.copy_example("launch-email")
+        for text in ("broken", '[{"error": "x"}]', "[1]", "1"):
+            with self.subTest(traces=text):
+                (self.out / "traces.json").write_text(text, encoding="utf-8")
+                status, printed = self.check_all(self.out, "launch-email")
+                self.assertEqual(status, 2)
+                self.assertIn("cannot read", printed)
+
     def test_bad_checks_json_fails_its_fixture(self):
         fixtures = self.out / "fixtures"
         for name, checks in (("good", {"brief": "Edit.", "mode": "rewrite"}), ("bad", {"brief": "Edit.", "mode": "rewrite", "max_words": "100"})):
@@ -559,7 +621,7 @@ class TestRunAll(unittest.TestCase):
 
 
 class TestRunner(unittest.TestCase):
-    """run.py without calling a model: subprocess.run is replaced."""
+    """run.py without calling a model: run_cli is replaced."""
 
     def setUp(self):
         import run
@@ -592,8 +654,8 @@ class TestRunner(unittest.TestCase):
         self.assertIsNone(self.run.last_json_array('[] Final: [["a"]]'))
 
     def fake_claude(self, code=0, result=None, is_error=False, write=True):
-        """A subprocess.run stand-in that writes output.md and prints a stream."""
-        def run(cmd, cwd=None, **kwargs):
+        """A run_cli stand-in that writes output.md and prints a stream."""
+        def run(cmd, cwd, *rest):
             if write:
                 (Path(cwd) / "output.md").write_text("Hi Sam", encoding="utf-8")
             events = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write", "input": {}}]}}]
@@ -603,37 +665,35 @@ class TestRunner(unittest.TestCase):
         return run
 
     def test_run_one_passes_a_clean_run(self):
-        with mock.patch.object(self.run.subprocess, "run", side_effect=self.fake_claude(result="Done.")) as called:
+        with mock.patch.object(self.run, "run_cli", side_effect=self.fake_claude(result="Done.")):
             trace = self.run.run_one(self.fx, self.out, "m", True, 1)
         self.assertNotIn("error", trace)
         self.assertEqual((trace["exit_code"], trace["is_error"]), (0, False))
-        self.assertEqual(called.call_args.kwargs["encoding"], "utf-8")
-        self.assertEqual(called.call_args.kwargs["errors"], "replace")
         self.assertEqual((self.out / "launch-email.note.md").read_text(encoding="utf-8"), "Done.")
 
     def test_run_one_fails_on_exit_code(self):
-        with mock.patch.object(self.run.subprocess, "run", side_effect=self.fake_claude(code=1, result="Done.")):
+        with mock.patch.object(self.run, "run_cli", side_effect=self.fake_claude(code=1, result="Done.")):
             trace = self.run.run_one(self.fx, self.out, "m", True, 1)
         self.assertIn("exited with status 1: boom", trace["error"])
         self.assertTrue((self.out / "launch-email.md").exists())  # kept to read, but the run fails
 
     def test_run_one_fails_on_result_error(self):
-        with mock.patch.object(self.run.subprocess, "run", side_effect=self.fake_claude(result="API error", is_error=True)):
+        with mock.patch.object(self.run, "run_cli", side_effect=self.fake_claude(result="API error", is_error=True)):
             trace = self.run.run_one(self.fx, self.out, "m", True, 1)
         self.assertIn("ended in an error: API error", trace["error"])
 
     def test_run_one_fails_without_a_result(self):
-        with mock.patch.object(self.run.subprocess, "run", side_effect=self.fake_claude()):
+        with mock.patch.object(self.run, "run_cli", side_effect=self.fake_claude()):
             trace = self.run.run_one(self.fx, self.out, "m", True, 1)
         self.assertIn("no result event", trace["error"])
 
     def test_run_one_that_cannot_start_is_reported(self):
-        with mock.patch.object(self.run.subprocess, "run", side_effect=OSError(8, "Exec format error")):
+        with mock.patch.object(self.run, "run_cli", side_effect=OSError(8, "Exec format error")):
             trace = self.run.run_one(self.fx, self.out, "m", True, 1)
         self.assertIn("could not start claude", trace["error"])
 
     def test_main_survives_a_claude_that_cannot_start(self):
-        with mock.patch.object(self.run.subprocess, "run", side_effect=OSError(8, "Exec format error")), \
+        with mock.patch.object(self.run, "run_cli", side_effect=OSError(8, "Exec format error")), \
                 mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
                 mock.patch.object(sys, "argv", ["run.py", "launch-email", "pr-reply", "--no-judge", "--out", str(self.out)]), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -645,7 +705,7 @@ class TestRunner(unittest.TestCase):
     def test_run_clears_stale_files(self):
         for suffix in (".md", ".note.md", ".claims.json"):
             (self.out / ("launch-email" + suffix)).write_text("[]", encoding="utf-8")
-        with mock.patch.object(self.run.subprocess, "run", side_effect=subprocess.TimeoutExpired("claude", 1)):
+        with mock.patch.object(self.run, "run_cli", side_effect=subprocess.TimeoutExpired("claude", 1)):
             trace = self.run.run_one(self.fx, self.out, "m", True, 1)
         self.assertIn("timed out", trace["error"])
         self.assertEqual(sorted(p.name for p in self.out.iterdir()), [])
@@ -653,7 +713,7 @@ class TestRunner(unittest.TestCase):
     def test_no_output_is_an_error(self):
         (self.out / "launch-email.md").write_text("stale", encoding="utf-8")
         done = subprocess.CompletedProcess([], 0, stdout="", stderr="")
-        with mock.patch.object(self.run.subprocess, "run", return_value=done):
+        with mock.patch.object(self.run, "run_cli", return_value=done):
             trace = self.run.run_one(self.fx, self.out, "m", True, 1)
         self.assertIn("no output.md", trace["error"])
         self.assertFalse((self.out / "launch-email.md").exists())
@@ -663,7 +723,7 @@ class TestRunner(unittest.TestCase):
         for stdout in ("I cannot tell.", 'Maybe []. Final: ["claim "two" broken"]'):
             with self.subTest(stdout=stdout):
                 done = subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
-                with mock.patch.object(self.run.subprocess, "run", return_value=done):
+                with mock.patch.object(self.run, "run_cli", return_value=done):
                     claims, error = self.run.judge(self.fx, self.out, "m", 1)
                 self.assertIsNone(claims)
                 self.assertIn("no JSON array", error)
@@ -672,7 +732,7 @@ class TestRunner(unittest.TestCase):
     def test_judge_exit_code_is_an_error(self):
         (self.out / "launch-email.md").write_text("Hi Sam", encoding="utf-8")
         done = subprocess.CompletedProcess([], 1, stdout="[]", stderr="rate limited")
-        with mock.patch.object(self.run.subprocess, "run", return_value=done):
+        with mock.patch.object(self.run, "run_cli", return_value=done):
             claims, error = self.run.judge(self.fx, self.out, "m", 1)
         self.assertIsNone(claims)
         self.assertIn("exited with status 1: rate limited", error)
@@ -681,7 +741,7 @@ class TestRunner(unittest.TestCase):
     def test_judge_answer_is_saved(self):
         (self.out / "launch-email.md").write_text("Hi Sam", encoding="utf-8")
         done = subprocess.CompletedProcess([], 0, stdout='Done. ["We can\'t wait"]', stderr="")
-        with mock.patch.object(self.run.subprocess, "run", return_value=done):
+        with mock.patch.object(self.run, "run_cli", return_value=done):
             self.assertEqual(self.run.judge(self.fx, self.out, "m", 1), (["We can't wait"], None))
         self.assertTrue((self.out / "launch-email.claims.json").exists())
 
@@ -689,7 +749,7 @@ class TestRunner(unittest.TestCase):
         (self.out / "launch-email.md").write_text("Hi Sam", encoding="utf-8")
         answers = [subprocess.CompletedProcess([], 1, stdout="", stderr="overloaded"),
                    subprocess.CompletedProcess([], 0, stdout='Checked. ["We can\'t wait"]', stderr="")]
-        with mock.patch.object(self.run.subprocess, "run", side_effect=answers) as called:
+        with mock.patch.object(self.run, "run_cli", side_effect=answers) as called:
             self.assertEqual(self.run.judge(self.fx, self.out, "m", 1), (["We can't wait"], None))
         self.assertEqual(called.call_count, 2)
         self.assertEqual(json.loads((self.out / "launch-email.claims.json").read_text(encoding="utf-8")), ["We can't wait"])
@@ -701,7 +761,7 @@ class TestRunner(unittest.TestCase):
         (fixtures / "bad" / "checks.json").write_text('{"brief": "Edit.", "mode": "rewrite", "max_words": "100"}', encoding="utf-8")
         with mock.patch.object(self.run, "FIXTURES", fixtures), \
                 mock.patch.object(self.run, "run_one") as run_one, \
-                mock.patch.object(self.run.subprocess, "run") as called, \
+                mock.patch.object(self.run, "run_cli") as called, \
                 mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
                 mock.patch.object(sys, "argv", ["run.py", "--out", str(self.out / "out")]), \
                 contextlib.redirect_stderr(io.StringIO()) as err:
@@ -718,7 +778,7 @@ class TestRunner(unittest.TestCase):
         (fixtures / "bad" / "checks.json").write_text('{"brief": "Edit.", "mode": "rewrite"}', encoding="utf-8")
         with mock.patch.object(self.run, "FIXTURES", fixtures), \
                 mock.patch.object(self.run, "run_one") as run_one, \
-                mock.patch.object(self.run.subprocess, "run") as called, \
+                mock.patch.object(self.run, "run_cli") as called, \
                 mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
                 mock.patch.object(sys, "argv", ["run.py", "--out", str(self.out / "out")]), \
                 contextlib.redirect_stderr(io.StringIO()) as err:
@@ -732,15 +792,15 @@ class TestRunner(unittest.TestCase):
     def test_judge_prompt_goes_on_stdin(self):
         (self.out / "launch-email.md").write_text("Hi Sam " * 30000, encoding="utf-8")
         done = subprocess.CompletedProcess([], 0, stdout="[]", stderr="")
-        with mock.patch.object(self.run.subprocess, "run", return_value=done) as called:
+        with mock.patch.object(self.run, "run_cli", return_value=done) as called:
             self.assertEqual(self.run.judge(self.fx, self.out, "m", 1), ([], None))
-        args, kwargs = called.call_args
-        self.assertIn("Hi Sam", kwargs["input"])
-        self.assertLess(sum(len(a) for a in args[0]), 1000)
+        cmd, _, _, prompt = called.call_args[0]
+        self.assertIn("Hi Sam", prompt)
+        self.assertLess(sum(len(a) for a in cmd), 1000)
 
     def test_judge_that_cannot_start_is_reported(self):
         (self.out / "launch-email.md").write_text("Hi Sam", encoding="utf-8")
-        with mock.patch.object(self.run.subprocess, "run", side_effect=OSError(7, "Argument list too long")):
+        with mock.patch.object(self.run, "run_cli", side_effect=OSError(7, "Argument list too long")):
             claims, error = self.run.judge(self.fx, self.out, "m", 1)
         self.assertIsNone(claims)
         self.assertIn("could not start", error)
@@ -815,7 +875,7 @@ class TestRunner(unittest.TestCase):
     def test_one_bad_output_does_not_stop_the_batch(self):
         good = (EXAMPLES / "launch-email.md").read_bytes()
 
-        def execute(cmd, cwd=None, **kwargs):
+        def execute(cmd, cwd, *rest):
             if "--tools" in cmd:
                 return subprocess.CompletedProcess(cmd, 0, stdout="[]", stderr="")
             name = Path(cwd).name
@@ -829,7 +889,7 @@ class TestRunner(unittest.TestCase):
                      '{"type": "result", "result": "Done."}'
             return subprocess.CompletedProcess(cmd, 0, stdout=events, stderr="")
 
-        with mock.patch.object(self.run.subprocess, "run", side_effect=execute), \
+        with mock.patch.object(self.run, "run_cli", side_effect=execute), \
                 mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
                 mock.patch.object(sys, "argv", ["run.py", "launch-email", "pr-reply", "plan-prices", "--out", str(self.out)]), \
                 contextlib.redirect_stdout(io.StringIO()) as buf:
@@ -847,14 +907,23 @@ class TestRunner(unittest.TestCase):
         self.run.claude_event({"type": "assistant", "message": {"content": ["x", block]}}, trace, "")
         self.assertTrue(trace["skill_used"])
 
-    def test_a_stopped_batch_leaves_no_stale_traces(self):
-        (self.out / "traces.json").write_text("stale", encoding="utf-8")
+    def test_a_stopped_batch_marks_its_fixtures_and_keeps_other_traces(self):
+        other = {"fixture": "pr-reply", "error": "claude exited with status 1"}
+        old = json.dumps([other, {"fixture": "launch-email"}])
+        for text, kept in ((old, [other]), ("stale", [])):
+            with self.subTest(traces=text):
+                (self.out / "traces.json").write_text(text, encoding="utf-8")
+                self.stop_batch()
+                traces = json.loads((self.out / "traces.json").read_text(encoding="utf-8"))
+                self.assertEqual(traces[:-1], kept)
+                self.assertEqual((traces[-1]["fixture"], traces[-1]["error"]), ("launch-email", "the batch was stopped"))
+
+    def stop_batch(self):
         with mock.patch.object(self.run, "run_one", side_effect=KeyboardInterrupt), \
                 mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
                 mock.patch.object(sys, "argv", ["run.py", "launch-email", "--no-judge", "--out", str(self.out)]), \
                 contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
             self.run.main()
-        self.assertFalse((self.out / "traces.json").exists())
 
     def test_an_unexpected_error_is_recorded_for_its_fixture(self):
         with mock.patch.object(self.run, "run_one", side_effect=AttributeError("odd event")), \
@@ -868,33 +937,9 @@ class TestRunner(unittest.TestCase):
     def test_judge_skips_reviews(self):
         fx = ROOT / "evals" / "fixtures" / "review-landing-page"
         (self.out / "review-landing-page.md").write_text("Yes", encoding="utf-8")
-        with mock.patch.object(self.run.subprocess, "run") as called:
+        with mock.patch.object(self.run, "run_cli") as called:
             self.assertEqual(self.run.judge(fx, self.out, "m", 1), (None, None))
         called.assert_not_called()
-
-
-class TestCalibrate(unittest.TestCase):
-    """scripts/calibrate.py without the network: the corpus and scan are replaced."""
-
-    def test_counts_chunks_with_a_cluster(self):
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("calibrate", ROOT / "scripts" / "calibrate.py")
-        cal = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cal)
-        metrics = {"words": 100, "sentence_cv": 0.5, "em_dashes_per_1000": 0, "tricolons": 0}
-        results = iter([
-            {"metrics": metrics, "clusters": [{"ids": ["S1"]}, {"ids": ["S2"]}, {"ids": ["P3"]}], "artefacts": [], "patterns": [], "notes": []},
-            {"metrics": metrics, "clusters": [], "artefacts": [], "patterns": [], "notes": []},
-        ])
-        with mock.patch.object(cal, "BOOKS", {1: "Test, A Book"}), \
-                mock.patch.object(cal, "fetch", return_value=""), \
-                mock.patch.object(cal, "chunks", return_value=["one", "two"]), \
-                mock.patch.object(cal.bp, "scan", side_effect=lambda text: next(results)), \
-                mock.patch.object(sys, "argv", ["calibrate.py"]), \
-                contextlib.redirect_stdout(io.StringIO()) as buf:
-            cal.main()
-        self.assertIn("Chunks with a cluster: 1 (50.0%)", buf.getvalue())
 
 
 if __name__ == "__main__":

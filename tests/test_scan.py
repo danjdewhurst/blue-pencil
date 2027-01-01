@@ -61,6 +61,9 @@ SAMPLES = {
 # Ordinary sentences that must not trigger anything.
 CLEAN = [
     "The parser rejects a renamed column at build time.",
+    "The truth isn't out there.",
+    "In an era often forgotten, the mill closed.",
+    "The new build is significantly faster\nthan the old one.",
     "I think we should probably push the release to Thursday.",
     "She was the first person to cross the glacier alone.",
     "Run the tests, read the log, and fix the first failure.",
@@ -751,6 +754,105 @@ class TestCommandLine(unittest.TestCase):
             with mock.patch.object(bp.sys, "stdout", ClosedOut(errno.ENOSPC, fd)):
                 with mock.patch.object(bp.os, "name", "nt"):
                     self.assertRaises(OSError, bp._emit, "report")
+
+    def test_fail_on_passes_clean_text(self):
+        for level in ("artefacts", "patterns"):
+            self.assertEqual(run_cli("scan", "-", "--fail-on", level, stdin=b"The shop opens at nine.\n").returncode, 0)
+
+    def test_reports_escape_control_characters(self):
+        text = "[a\x1b[2J figure needed] Experts agree\u202e that it works."
+        for report in (bp.render_scan(bp.scan(text), "a\x1b.md"), bp.render_profile(bp.profile(text), "a\x1b.md")):
+            self.assertNotRegex(report, "[\x1b\u202e]")
+            self.assertIn("a\\x1b.md", report)
+
+    def test_profile_report_shows_the_metrics(self):
+        report = bp.render_profile(bp.profile("I think it works. I can't say why."), "draft.md")
+        self.assertTrue(report.startswith("draft.md:\n"))
+        for line in ("sentences                    2", "contractions per 100w", "openers"):
+            self.assertIn(line, report)
+
+    @unittest.skipUnless(sys.platform == "linux", "other systems reject a file name that is not UTF-8")
+    def test_file_name_that_is_not_utf8(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(os.fsencode(folder), b"caf\xe9.md")
+            Path(os.fsdecode(path)).write_text("All fine.", encoding="utf-8")
+            proc = subprocess.run([sys.executable, str(SCRIPT), "scan", path], capture_output=True)
+        self.assertEqual((proc.returncode, proc.stderr), (0, b""))
+
+
+class RuleEdgeTests(unittest.TestCase):
+    def test_contracted_opener(self):
+        self.assertIn("S4", ids("Here's what's new."))
+
+    def test_than_in_the_next_item_is_not_a_baseline(self):
+        for text in ("- Significantly faster\n- Costs less than $5", "| Much faster |\n| Cheaper than before |",
+                     "Speed | Much faster\nCost | Less than $4"):
+            self.assertIn("P6", ids(text))
+
+
+class MaskingTests(unittest.TestCase):
+    """Prose that looks like code or metadata must still be scanned."""
+
+    TAIL = "\n\nI hope this helps! Experts agree."
+
+    def test_fence_on_a_list_marker_line(self):
+        for opener, closer in (("- ```bash", "```"), ("1. ```", "```"), ("* ~~~", "~~~"), ("- 2) ```sh", "```")):
+            text = "%s\n  Moreover, code\n  %s%s" % (opener, closer, self.TAIL)
+            with self.subTest(opener=opener):
+                self.assertEqual(ids(text), {"A4", "E1"})
+                self.assertEqual(bp.prepare(text).unclosed_fence, 0)
+        # The end of the list item ends the fence too.
+        self.assertEqual(ids("- ```sh\n  echo ok\n- I hope this helps!\n\nExperts agree."), {"A4", "E1"})
+        self.assertEqual(ids("  - ```\n\tExperts agree\n\n    ```\n  - I hope this helps!"), {"A4"})
+        # Code may be indented by two if the fence closes. If it never closes,
+        # or the fence mark is of another kind, text left of the code is prose.
+        self.assertEqual(ids("1. ```sh\n  echo ok\n  ```\n  I hope this helps!"), {"A4"})
+        self.assertEqual(ids("1. ```sh\n   echo ok\n  I hope this helps!"), {"A4"})
+        self.assertEqual(ids("- a\n  - ~~~\n    Experts agree\n ```\n x\n ```\nI hope this helps!"), {"A4"})
+        self.assertEqual(ids("1. ~~~md\n  - ```hello```\n  ~~~\nI hope this helps!"), {"A4"})
+        # A list marker inside a fence does not close it.
+        self.assertEqual(ids("```\n- ```\nExperts agree.\n```"), set())
+
+    def test_front_matter_must_look_like_yaml(self):
+        email = "---\nSubject: March invoice\n\nHi Priya,%s\n\n---\n" % self.TAIL
+        self.assertEqual(ids(email), {"A4", "E1"})
+        res = bp.compare(email + "Pay 40 pounds.", email + "Pay 90 pounds.")
+        self.assertEqual(res["missing"], {"numbers": ["40 pounds"]})
+        for matter in ("title: Experts agree", "a: 1\n# note\ntags:\n- Experts agree\n  - b", "og.title: [\n  Experts agree\n]",
+                       "title: a\n'sub title': Experts agree\nlast updated: b", '"title": Experts agree', "title: a\nog:title: Experts agree\nSize (KB): 4",
+                       "summary: >\n  Experts agree\n\n  twice"):
+            with self.subTest(matter=matter):
+                self.assertEqual(ids("---\n%s\n---\nBody text." % matter), set())
+
+    def test_url_on_its_own_line_is_not_a_paragraph(self):
+        self.assertEqual(bp.scan("We ship on Friday.\n\nhttps://example.org/a.\n\nIt works.")["metrics"]["paragraphs"], 2)
+
+    def test_sentence_ends_after_a_url(self):
+        text = "See https://example.org/a. Moreover, it failed."
+        self.assertEqual(len(bp.sentences(bp.prepare(text).prose)), 2)
+        self.assertIn("S12", ids(text))
+
+    def test_heading_directly_below_text_ends_the_paragraph(self):
+        text = "Experts agree this works.\n## Key facts\nIt is a game-changer. Let's circle back."
+        self.assertEqual(ids(text), {"E1", "P3", "W3"})
+        self.assertEqual(bp.scan(text)["clusters"], [])
+        self.assertEqual(bp.sentences(text), ["Experts agree this works.", "It is a game-changer.", "Let's circle back."])
+        self.assertEqual(bp.sentences("We are the\n#1 choice."), ["We are the #1 choice."])
+
+    def test_only_a_full_stop_marks_an_abbreviation(self):
+        self.assertEqual(len(bp.sentences("Do you need vitamin C? Ask a doctor.")), 2)
+        self.assertEqual(len(bp.sentences("It was Dr. Patel.")), 1)
+
+
+class RhythmNoteTests(unittest.TestCase):
+    def note(self, text):
+        return " ".join(n.split()[0] for n in bp.scan(text)["notes"])
+
+    def test_rhythm_notes(self):
+        plain = "The old boat left the small harbour before the sun came up today. "
+        uniform = "\n\n".join([plain * 4] * 5)
+        self.assertRegex(self.note(uniform), r"R2.*R3.*R4")
+        self.assertIn("R1", self.note(plain * 16 + "We packed bread, cheese, and apples. " * 5))
 
 
 if __name__ == "__main__":
