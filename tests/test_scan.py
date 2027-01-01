@@ -785,7 +785,8 @@ class RuleEdgeTests(unittest.TestCase):
         self.assertIn("S4", ids("Here's what's new."))
 
     def test_than_in_the_next_item_is_not_a_baseline(self):
-        for text in ("- Significantly faster\n- Costs less than $5", "| Much faster |\n| Cheaper than before |"):
+        for text in ("- Significantly faster\n- Costs less than $5", "| Much faster |\n| Cheaper than before |",
+                     "Speed | Much faster\nCost | Less than $4"):
             self.assertIn("P6", ids(text))
 
 
@@ -803,6 +804,11 @@ class MaskingTests(unittest.TestCase):
         # The end of the list item ends the fence too.
         self.assertEqual(ids("- ```sh\n  echo ok\n- I hope this helps!\n\nExperts agree."), {"A4", "E1"})
         self.assertEqual(ids("  - ```\n\tExperts agree\n\n    ```\n  - I hope this helps!"), {"A4"})
+        # Code may be indented by two if the fence closes. If it never closes,
+        # or the fence mark is of another kind, text left of the code is prose.
+        self.assertEqual(ids("1. ```sh\n  echo ok\n  ```\n  I hope this helps!"), {"A4"})
+        self.assertEqual(ids("1. ```sh\n   echo ok\n  I hope this helps!"), {"A4"})
+        self.assertEqual(ids("- a\n  - ~~~\n    Experts agree\n ```\n x\n ```\nI hope this helps!"), {"A4"})
         # A list marker inside a fence does not close it.
         self.assertEqual(ids("```\n- ```\nExperts agree.\n```"), set())
 
@@ -812,7 +818,7 @@ class MaskingTests(unittest.TestCase):
         res = bp.compare(email + "Pay 40 pounds.", email + "Pay 90 pounds.")
         self.assertEqual(res["missing"], {"numbers": ["40 pounds"]})
         for matter in ("title: Experts agree", "a: 1\n# note\ntags:\n- Experts agree\n  - b", "og.title: [\n  Experts agree\n]",
-                       "title: a\n'sub title': Experts agree\nlast updated: b", "title: a\nog:title: Experts agree\nSize (KB): 4",
+                       "title: a\n'sub title': Experts agree\nlast updated: b", '"title": Experts agree', "title: a\nog:title: Experts agree\nSize (KB): 4",
                        "summary: >\n  Experts agree\n\n  twice"):
             with self.subTest(matter=matter):
                 self.assertEqual(ids("---\n%s\n---\nBody text." % matter), set())

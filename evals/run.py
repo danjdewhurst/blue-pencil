@@ -74,7 +74,8 @@ Think briefly if you need to, then end your reply with a JSON array of short str
 
 
 def kill_tree(proc):
-    """Kill a CLI and the processes below it."""
+    """Kill a CLI and the processes below it. A tool that left the tree can
+    survive: one whose parent has ended, or any tool if taskkill fails."""
     if os.name != "posix":
         try:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10)
@@ -403,15 +404,24 @@ def run_pool(jobs, func, fixtures):
 
 def run_batch(args, fixtures, out_dir, results):
     out_dir.mkdir(parents=True, exist_ok=True)
-    # Old traces must not sit beside new outputs if this batch is stopped.
-    (out_dir / "traces.json").unlink(missing_ok=True)
+    # Keep the traces of fixtures that this batch does not run, and mark the
+    # others as stopped until it ends, so that check.py --all cannot pass the
+    # output of a run that failed.
+    path, names = out_dir / "traces.json", {f.name for f in fixtures}
+    about = {"agent": args.agent, "model": args.model, "skill_enabled": not args.no_skill}
+    try:
+        kept = [t for t in json.loads(path.read_text(encoding="utf-8")) if t["fixture"] not in names]
+    except (OSError, ValueError, TypeError, KeyError):
+        kept = []
+    stopped = [{"fixture": name, "error": "the batch was stopped", **about} for name in sorted(names)]
+    path.write_text(json.dumps(kept + stopped, indent=2), encoding="utf-8")
 
     print("Model %s, skill %s, %d fixtures -> %s\n" % (args.model, "off" if args.no_skill else "on", len(fixtures), out_dir))
     traces = run_pool(args.jobs, attempt(
         lambda f: run_one(f, out_dir, args.model, not args.no_skill, args.timeout, args.agent),
         lambda f, error: {"fixture": f.name, "error": error}), fixtures)
     for trace in traces:
-        trace.update(agent=args.agent, model=args.model, skill_enabled=not args.no_skill)
+        trace.update(about)
     if not args.no_judge:
         verdicts = run_pool(args.jobs, attempt(
             lambda f: judge(f, out_dir, args.judge_model, args.timeout), lambda f, error: (None, error)), fixtures)
@@ -420,7 +430,7 @@ def run_batch(args, fixtures, out_dir, results):
                 t["judge_claims"] = len(claims)
             if error:
                 t["judge_error"] = error
-    (out_dir / "traces.json").write_text(json.dumps(traces, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(kept + traces, indent=2), encoding="utf-8")
     observed = sum(bool(t.get("skill_used")) for t in traces)
     print("Observed skill use: %d/%d attempts" % (observed, len(traces)))
     for t in traces:

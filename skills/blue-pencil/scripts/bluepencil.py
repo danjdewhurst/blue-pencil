@@ -504,7 +504,7 @@ PATTERN_RULES = [
     Rule(
         "P6",
         "comparison with no baseline",
-        r"\b(?:significantly|dramatically|substantially|much|far|vastly|considerably)\s+(?:faster|slower|better|cheaper|easier|safer|more\s+(?!than\b)\w+|less\s+(?!than\b)\w+)\b(?!(?:[^.!?\n]|\n(?![ \t]*(?:\n|[-*+#>|]|\d+[.)][ \t]))){0,60}\bthan\b)"
+        r"\b(?:significantly|dramatically|substantially|much|far|vastly|considerably)\s+(?:faster|slower|better|cheaper|easier|safer|more\s+(?!than\b)\w+|less\s+(?!than\b)\w+)\b(?!(?:[^.!?\n]|\n(?![ \t]*(?:\n|[-*+#>|]|\d+[.)][ \t])|[^|\n]*\|)){0,60}\bthan\b)"
         r"|\b(?:a\s+)?(?:healthy|strong|solid|impressive)\s+(?:margin|growth|uptake|adoption|increase)\b"
         r"|\bwell\s+within\s+(?:range|limits|budget)\b",
         re.IGNORECASE,
@@ -780,6 +780,26 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
+def _closes_fence(line: str, fence: str) -> bool:
+    """A closing fence has the same mark, at least as long, and no info string (CommonMark)."""
+    m = _FENCE_RE.match(line)
+    return bool(m) and m.group(1).startswith(fence) and not line[m.end():].strip()
+
+
+def _list_fence_indent(lines: list, i: int, m: re.Match) -> int:
+    """The least indent of the code in a fence that opens on the list marker
+    of line i. It is the column of the fence, as in CommonMark. Code indented
+    less, but more than the marker, is also read if the fence closes later in
+    the list item, because many writers indent by two."""
+    least = _indent(lines[i]) + 1
+    for line in lines[i + 1 :]:
+        if _closes_fence(line, m.group(1)):
+            return least
+        if line.strip() and _indent(line) < least:
+            break
+    return len(lines[i][: m.start(1)].expandtabs(4))
+
+
 def prepare(text: str, keep_quotes: bool = False, *, mark_inline: bool = False) -> Prepared:
     """Blank out text that is not the writer's prose, keeping offsets.
 
@@ -804,20 +824,19 @@ def prepare(text: str, keep_quotes: bool = False, *, mark_inline: bool = False) 
     if len(lines) > 2 and lines[0].strip() == "---":
         close = next((i for i in range(1, len(lines)) if lines[i].strip() in ("---", "...")), 0)
         body = [l for l in lines[1:close] if l.strip() and not l.lstrip().startswith("#")]
-        in_front = bool(body and re.match(r"[\w.-]+\s*:", body[0]) and all(map(_YAML_LINE_RE.match, body)))
+        in_front = bool(body and re.match(r"(?:[\w.-]+|\"[^\"]*\"|'[^']*')\s*:", body[0]) and all(map(_YAML_LINE_RE.match, body)))
     for i, line in enumerate(lines):
         if in_front:
             out.append(_blank(line))
             if i > 0 and line.strip() in ("---", "..."):
                 in_front = False
             continue
-        m = _FENCE_RE.match(line) if in_fence else None
-        if in_fence and not m and line.strip() and _indent(line) < fence_indent:
+        closes = in_fence and _closes_fence(line, in_fence)
+        if in_fence and not closes and line.strip() and _indent(line) < fence_indent:
             in_fence = None  # the list item has ended, and its fence with it
         if in_fence:
             out.append(_blank(line))
-            # A closing fence has no info string (CommonMark).
-            if m and m.group(1)[0] == in_fence[0] and len(m.group(1)) >= len(in_fence) and not line[m.end():].strip():
+            if closes:
                 in_fence = None
             else:
                 code_lines.append(line)
@@ -828,7 +847,7 @@ def prepare(text: str, keep_quotes: bool = False, *, mark_inline: bool = False) 
         if m and not (m.group(1)[0] == "`" and "`" in line[m.end():]):
             in_fence = m.group(1)
             fence_line = i + 1
-            fence_indent = _indent(line) + 1 if line[: m.start(1)].strip() else 0
+            fence_indent = _list_fence_indent(lines, i, m) if line[: m.start(1)].strip() else 0
             out.append(_blank(line))
             continue
         if not keep_quotes and line.lstrip().startswith(">"):
@@ -1824,14 +1843,32 @@ def _scaled(value: decimal.Decimal, unit: str) -> decimal.Decimal:
 _UNDERSCORES_RE = re.compile(r"(?<!\w)_{1,3}(?=[^\s_])|(?<=[^\s_])_{1,3}(?!\w)")
 
 
-_CODE_OR_UNDERSCORES_RE = re.compile(r"(`[^`\n]+`)|" + _UNDERSCORES_RE.pattern)
+# Inline code, the end of a paragraph, or underscores that may mark emphasis.
+_CODE_OR_UNDERSCORES_RE = re.compile(r"`[^`\n]+`|\n[ \t]*\n|" + _UNDERSCORES_RE.pattern)
 
 
 def _mask_underscores(text: str) -> str:
-    """text with spaces for emphasis underscores, but not those in inline
-    code. An underscore counts as part of a word, so the patterns for facts
-    do not see "_20_"."""
-    return _CODE_OR_UNDERSCORES_RE.sub(lambda m: m.group(1) or " " * len(m.group(0)), text) if "_" in text else text
+    """text with spaces for each pair of emphasis underscores, but not those in
+    inline code. An underscore counts as part of a word, so the patterns for
+    facts do not see "_20_". One with no partner, as in "_id", is part of a name."""
+    if "_" not in text:
+        return text
+    spans, opened = [], {}
+    for m in _CODE_OR_UNDERSCORES_RE.finditer(text):
+        mark, (start, end) = m.group(0), m.span()
+        if mark[0] == "\n":
+            opened = {}
+        elif mark[0] == "_":
+            # Between punctuation marks, as in "_Done!_.", it can open or close.
+            if mark in opened and not text[start - 1].isspace():
+                spans += [opened.pop(mark), (start, end)]
+            elif end < len(text) and not text[end].isspace():
+                opened[mark] = (start, end)
+    out, done = [], 0
+    for start, end in sorted(spans):
+        out += [text[done:start], " " * (end - start)]
+        done = end
+    return "".join(out) + text[done:]
 
 
 def _fact_prep(text: str) -> Prepared:
@@ -2250,6 +2287,8 @@ def _is_range(text: str, prev, m) -> bool:
     days") when the first number is the smaller, in the same currency and
     unit, and neither is a percentage. Otherwise it is a sign: "2024 -5%",
     "3% -2%"."""
+    if m.group(1) == "\u2212":
+        return False  # a true minus sign, not a hyphen
     symbol, end = _currency_after(text, prev.end(), prev.group(2), prev.group(4))
     # A line break is not a range: "Step 1\n-5 points".
     if prev.end() == m.start() or text[end : m.start()].strip(" \t"):
@@ -2643,7 +2682,7 @@ def _contains_word(text: str, words: dict, phrase: str, suffix: str = "") -> boo
 # Letters of scripts that put spaces between words, digits and "_".
 _JOINED_RE = re.compile(r"[0-9A-Za-z_\u00c0-\u052f]{2}")
 _WORD_RUN_RE = re.compile(r"[0-9A-Za-z_\u00c0-\u052f]*")
-_PLURAL_END_RE = re.compile(r"e?s\b")
+_PLURAL_END_RE = re.compile(r"e?s\b(?!`)")  # "`tests`" is other code than "`test`"
 
 
 def _contains(text: str, item: str) -> bool:
@@ -2810,19 +2849,20 @@ def _quantity_contexts(number_clauses: list) -> tuple:
         plain = _norm_quotes(clause)  # the same length, and only for the keys
         numbers = list(_NUMBER_RE.finditer(clause))
         for i, m in enumerate(numbers):
-            value = _number_key(*m.groups())[0]
+            symbol, end = _currency_after(clause, m.end(), m.group(2), m.group(4))
+            value = _number_key(m.group(1), symbol, m.group(3), m.group(4))[0]
             bound = _BOUND_RE.search(clause, max(0, m.start() - _BOUND_WINDOW), m.start())
             op = _BOUNDS[_low(bound[1])] if bound else "unspecified"
             # Neighbouring numbers delimit the context so we never
             # copy an entire long clause once per number.
             before = slice(numbers[i - 1].end() if i else 0, bound.start() if bound else m.start())
-            after = slice(m.end(), numbers[i + 1].start() if i + 1 < len(numbers) else len(clause))
+            after = slice(end, numbers[i + 1].start() if i + 1 < len(numbers) else len(clause))
             subject = (plain[before].lower(), plain[after].lower())
             shown = clause[before].lower() + value.replace("|", " ") + clause[after].lower()
             limits[value].setdefault(subject, {})[op] = shown.strip()
             if len(numbers) == 1 and re.search(r"\w", plain[before] + plain[after]):
                 key = (plain[:m.start()].lower(), subject[1])
-                clauses[key][value] = (clause, m.group())
+                clauses[key][value] = (clause, clause[m.start():end])
     return limits, clauses
 
 
@@ -3012,14 +3052,17 @@ def _subject_warnings(old: str, new: str) -> list:
     with its prices swapped also reads as two changed subjects, but it is
     already a swap in the quantity warnings."""
     after = _view(new).subjects
-    swapped = {clause for clause, _ in _swaps(old, new)}
-    out = []
+    changed = []
     for key, entry in _view(old).subjects.items():
         other = after.get(key)
-        if entry and other and entry[0][0].isupper() and other[0][0].isupper() and not (
-                entry[0].casefold() == other[0].casefold() or _NUMBER_CLAUSE_RE.split(entry[1], maxsplit=1)[0] in swapped):
-            out.append({"before": entry[1], "after": other[1]})
-    return out
+        if entry and other and entry[0][0].isupper() and other[0][0].isupper() and entry[0].casefold() != other[0].casefold():
+            # The sentence with its first number left out, and the two subjects.
+            changed.append((_NUMBER_RE.sub("#", key, count=1), entry[0].casefold(), other[0].casefold(), entry[1], other[1]))
+    # A swap makes two such changes, one the reverse of the other.
+    swapped = {clause for clause, _ in _swaps(old, new)}
+    pairs = {change[:3] for change in changed}
+    return [{"before": a, "after": b} for rest, was, now, a, b in changed
+            if not (_NUMBER_CLAUSE_RE.split(a, maxsplit=1)[0] in swapped and (rest, now, was) in pairs)]
 
 
 # Expand only unambiguous forms in the comparison key. "Ain't", for

@@ -660,6 +660,10 @@ class TestCompare(unittest.TestCase):
         self.assertSame(old, old.replace("_", ""))
         self.assertSame(old.replace("_", ""), old)
         self.assertSame("Ask Sarah Jones.", "Ask _Sarah_ Jones.")
+        # An underscore with no partner in its paragraph is part of a name.
+        for name in ("_id", "id_"):
+            self.assertEqual(bp.compare("Use `id` here.", "Use %s here." % name)["missing"], {"code": ["id"]})
+        self.assertEqual(bp._mask_underscores("_Hi!_, (_a_) _b\n\nc_ and `_d_`"), " Hi! , ( a ) _b\n\nc_ and `_d_`")
         text = "Edit my_file_20.py, __init__ and `_a 20_`, or see https://x.org/_a_/_20_."
         self.assertSame(text, text)
         self.assertEqual(bp._mask_underscores("snake_case my_file_20.py"), "snake_case my_file_20.py")
@@ -699,6 +703,7 @@ class TestCompare(unittest.TestCase):
                 self.assertChange(old, new, kind, [gone], None)
         self.assertEqual(bp.compare("Use `80` here.", "Use 8080 here.")["missing"], {"code": ["80"]})
         self.assertChange("Use `id` here.", "Use `_id` here.", "code", ["id"], ["_id"])
+        self.assertChange("Run `test` now.", "Run `tests` now.", "code", ["test"], ["tests"])
         for old, new in [("Run `ls` now.", "First false, then ls."), ("Run `make` now.", "Run _make_ now."),
                          ("Use `--all`.", "Use tool--all."), ("Merge the `PR`s.", "Merge the PRs."),
                          ("使用`git`命令", "使用git命令"), ('He said "ship it!" now.', "He said ship it!")]:
@@ -710,7 +715,8 @@ class TestCompare(unittest.TestCase):
                                      ("It costs 5 €.", "It costs 5 £.", "5 €", "5 £"),
                                      ("We raised 5 million €.", "We raised $5m.", "5 million €", "$5m"),
                                      ("Send 5 $10 vouchers.", "Send 6 $10 vouchers.", "5", "6"),
-                                     ("Net changes: 20€ -30£.", "Net changes: 20€ 30£.", "-30£", "30£")]:
+                                     ("Net changes: 20€ -30£.", "Net changes: 20€ 30£.", "-30£", "30£"),
+                                     ("Net changes: 20€ −30€.", "Net changes: 20€ 30€.", "−30€", "30€")]:
             with self.subTest(old=old):
                 self.assertChange(old, new, "numbers", [gone], [came])
         for old, new in [("It costs 20€.", "It costs €20."), ("It costs 5 €.", "It costs five euros."),
@@ -1357,6 +1363,13 @@ class SubjectTests(unittest.TestCase):
                             "Team costs $50. Pro costs $20. Basic costs $200 a year.")
         self.assertEqual(result["subject_warnings"],
                          [{"before": "Team costs $200 a year", "after": "Basic costs $200 a year"}])
+        # A sentence that only shares a clause with the swap is still checked.
+        for name in ("Mia", "Tom"):
+            old = "Sarah paid $20, and got a key. Tom paid $50, and got a key. Sarah paid $20, and got a pass."
+            new = "Sarah paid $50, and got a key. Tom paid $20, and got a key. %s paid $20, and got a pass." % name
+            want = ["Sarah paid $20, and got a pass", name + " paid $20, and got a pass"]
+            self.assertEqual(bp.compare(old, new)["subject_warnings"], [dict(zip(("before", "after"), want))])
+            self.assertEqual(bp.compare(new, old)["subject_warnings"], [dict(zip(("before", "after"), want[::-1]))])
 
 
 class QuantityTests(unittest.TestCase):
@@ -1384,6 +1397,8 @@ class QuantityTests(unittest.TestCase):
         result = bp.compare(old, new)
         self.assertEqual(len(result["quantity_warnings"]), 2)
         self.assertIn("possible swap: The Team plan costs $20 -> $50", bp.render_compare(result))
+        self.assertEqual(bp.compare("Team costs 20€. Pro costs 30 pounds.", "Team costs 30 pounds. Pro costs 20€.")["quantity_warnings"],
+                         ["possible swap: Team costs 20€ -> 30 pounds", "possible swap: Pro costs 30 pounds -> 20€"])
         reordered = "The Pro plan costs $50. The Team plan costs $20."
         self.assertFalse(bp.compare(old, reordered)["quantity_warnings"])
 

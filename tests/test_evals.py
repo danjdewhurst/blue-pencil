@@ -907,14 +907,23 @@ class TestRunner(unittest.TestCase):
         self.run.claude_event({"type": "assistant", "message": {"content": ["x", block]}}, trace, "")
         self.assertTrue(trace["skill_used"])
 
-    def test_a_stopped_batch_leaves_no_stale_traces(self):
-        (self.out / "traces.json").write_text("stale", encoding="utf-8")
+    def test_a_stopped_batch_marks_its_fixtures_and_keeps_other_traces(self):
+        other = {"fixture": "pr-reply", "error": "claude exited with status 1"}
+        old = json.dumps([other, {"fixture": "launch-email"}])
+        for text, kept in ((old, [other]), ("stale", [])):
+            with self.subTest(traces=text):
+                (self.out / "traces.json").write_text(text, encoding="utf-8")
+                self.stop_batch()
+                traces = json.loads((self.out / "traces.json").read_text(encoding="utf-8"))
+                self.assertEqual(traces[:-1], kept)
+                self.assertEqual((traces[-1]["fixture"], traces[-1]["error"]), ("launch-email", "the batch was stopped"))
+
+    def stop_batch(self):
         with mock.patch.object(self.run, "run_one", side_effect=KeyboardInterrupt), \
                 mock.patch.object(self.run.shutil, "which", return_value="/bin/claude"), \
                 mock.patch.object(sys, "argv", ["run.py", "launch-email", "--no-judge", "--out", str(self.out)]), \
                 contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
             self.run.main()
-        self.assertFalse((self.out / "traces.json").exists())
 
     def test_an_unexpected_error_is_recorded_for_its_fixture(self):
         with mock.patch.object(self.run, "run_one", side_effect=AttributeError("odd event")), \
