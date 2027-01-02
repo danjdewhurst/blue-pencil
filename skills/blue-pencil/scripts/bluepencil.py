@@ -1687,7 +1687,7 @@ _MEASURE = (
 # range dash ("5 -10 days") or a sign ("2024 -5%"). A unit of two or more
 # letters may follow a hyphen: "7-day".
 _NUMBER_RE = re.compile(
-    r"(?<![\w.])(?:([-−])(?=" + _CURRENCY + r"|\.?\d))?(" + _CURRENCY + r")?(\d[\d,]*(?:\.\d+)?|\.\d+)"
+    r"(?<![\w.])(?:([-−])(?=" + _CURRENCY + r"|\.?\d))?(?:(" + _CURRENCY + r")[ \u00a0\u202f]?)?(\d[\d,]*(?:\.\d+)?|\.\d+)"
     r"(\s?(?:%|per\s?cent\b|percent\b|thousand\b|million\b|billion\b|trillion\b|bn\b|tn\b"
     r"|a\.m\.|p\.m\.|am\b|pm\b|" + _MEASURE + r"|k\b|m\b|b\b)|-(?=[a-z]{2})" + _MEASURE + r")?",
     re.IGNORECASE,
@@ -1703,7 +1703,7 @@ _TIME_RE = re.compile(
 # A symbol may come after the number too, "50€" or "50 €", but not when it
 # belongs to the next one: "5 $10 vouchers".
 _CURRENCY_AFTER_RE = re.compile(
-    r"(?:\s|-)(?:US\s)?(dollar|euro|pound|yen|rupee)s?\b|\s?(" + _CURRENCY + r")(?!\.?\d)", re.IGNORECASE
+    r"(?:\s|-)(?:US\s)?(dollar|euro|pound|yen|rupee)s?\b|\s?(" + _CURRENCY + r")(?![ \u00a0\u202f]?\.?\d)", re.IGNORECASE
 )
 _CURRENCY_WORDS = {"dollar": "$", "euro": "€", "pound": "£", "yen": "¥", "rupee": "₹"}
 _SCALE = {"thousand": 3, "k": 3, "million": 6, "m": 6, "billion": 9, "bn": 9, "b": 9, "trillion": 12, "tn": 12}

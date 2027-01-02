@@ -59,6 +59,8 @@ A capital letter at the start of a sentence does not show whether the word is a 
 
 The check skips sentences whose second word is a pronoun or article, such as “Click the button”, and common instructions such as “Restart Docker”. If the rest of the sentence changes too, look for the name yourself.
 
+The number check treats “£ 20” and “£20” as the same amount. Changing “£ 20” to “$ 20” changes the currency. In “5 $ 10 vouchers” the dollar sign belongs to 10.
+
 ## Limits of the fact lists
 
 The lists of missing and new facts leave out text in single quote marks, and quotations that run over a blank line or past 2,000 characters. A date such as 2025/03/04 is read as year, month, day. Emphasis on part of an amount, as in “**5** million”, splits it into two facts.
