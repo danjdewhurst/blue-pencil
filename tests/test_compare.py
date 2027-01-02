@@ -714,6 +714,12 @@ class TestCompare(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertSame(old, new)
 
+    def test_space_after_currency_symbol(self):
+        self.assertChange("It costs £ 20.", "It costs $ 20.", "numbers", ["£ 20"], ["$ 20"])
+        self.assertChange("Send 5 $ 10 vouchers.", "Send 6 $ 10 vouchers.", "numbers", ["5"], ["6"])
+        self.assertSame("It costs € 20.", "It costs €20.")
+        self.assertSame("It costs €\u00a020.", "It costs 20 euros.")
+
     def test_currency_symbol_after_the_number(self):
         for old, new, gone, came in [("It costs 20€.", "It costs 20£.", "20€", "20£"),
                                      ("It costs 5 €.", "It costs 5 £.", "5 €", "5 £"),
